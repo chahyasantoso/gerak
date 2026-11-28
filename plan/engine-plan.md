@@ -58,6 +58,9 @@ engine.onCall((call) => {}); // every call, stamped with its clock time
 
 - **Pose** is an offset from where the page's own layout puts the element. CSS owns the look and the layout.
 - **Move** is any function. Randomness is chosen by the app and passed in `params`, never drawn inside a move.
+  The `moves` library's moves that end return their exact end pose for 1 ms and then `null`, so the rest the engine
+  finds is that end pose; `springTo` and `kick` end once their motion is below a ten-thousandth of its size.
+  `moves` also exports the easing curves, the spring math, `mix`, `clamp` and `seeded`.
 - **Clock**: where time comes from and who asks for the next frame. `dom` gives the browser clock (`now` is
   `performance.now()`, `schedule` is `requestAnimationFrame`); `core` gives a manual clock (`schedule` only notes
   the request, and the caller moves `now` with `to(time)` or `step(ms)`, each running the ticks scheduled before it).
