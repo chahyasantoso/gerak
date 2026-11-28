@@ -10,5 +10,5 @@ Current project state only. Replace stale entries rather than append history.
 
 ## Next in line
 
-- **The engine plan (`plan/engine-plan.md`), slice 1:** the repository's packages, build and check script, and the
-  tests for E1–E10 written first.
+- **The engine plan (`plan/engine-plan.md`), slice 1:** the one package and its four folders, build and check script, and the
+  tests for E1–E11 written first.
