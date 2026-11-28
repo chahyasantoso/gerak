@@ -84,7 +84,8 @@ engine.onCall((call) => {}); // every call, stamped with its clock time
   dropped, so its `change` and `stop` do nothing.
 - **Start times**: a run starts at `at`, or now when `at` is absent or earlier than now. Before a run starts, `change`
   replaces its params and `stop` cancels it; once started, `change` begins a new start from the run's own pose and
-  speed, and `stop` freezes it.
+  speed, and `stop` freezes it. A property the run wrote that its changed move no longer returns stays where it was
+  at the change. Re-declaring a lane changes its mode and order from that call on and keeps its weight unless given.
 - **Start from current, per lane**: before a run takes over, the engine reads its lane's own pose at the run's start
   and 1 ms earlier, for the properties it takes over, and gives the move that pose and the speed between them. It
   never reads the element's combined pose, which would count other lanes twice. A move never reports its own speed.
@@ -93,10 +94,14 @@ engine.onCall((call) => {}); // every call, stamped with its clock time
 - **Rest**: when a run returns `null`, its last pose stays as its lane's rest pose until the lane is released, so nothing moves back.
   A move that returns `null` at a time returns `null` at every later time. For a run on the clock, the last pose is
   the move's pose at the last whole ms of its own time at which it returned one, found by the engine, so it does not
-  depend on which frame saw the `null`. For a run on a value, it is the pose at the last value it was given.
+  depend on which frame saw the `null`. For a run on a value, the run ends at the `set` whose number makes the move
+  return `null`, and rests at the pose for the number before it.
+- **Values over time**: the engine keeps each value's numbers with the times they were set, so a pose at a time
+  reads the number the value had then, whether or not a frame fell between two `set` calls.
 - **Frame**: on each tick the engine computes every moving element's pose, hands it to the writer, and schedules the
-  next tick only while something moves or a value-driven run is active; otherwise the loop sleeps. `run`, `change`
-  and `set` schedule a tick again.
+  next tick only while something moves or a value-driven run is active; otherwise the loop sleeps. A run moves
+  until its move returns `null`, so a move that holds a pose forever keeps the loop awake. `run`, `change` and `set`
+  schedule a tick again. Every call is emitted to `onCall`, even one on a removed element, which does nothing.
 
 ## Invariants
 

@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { Move, Pose, Start } from "../../src/core/index.ts";
 import { bench, drive, everyMs, largestStep, read, track, type Node } from "./bench.ts";
-import { glide } from "./fixtures.ts";
+import { glide, hold } from "./fixtures.ts";
 
 const REST: Pose = { x: 0, y: 0 };
 const MS = everyMs(0, 1100);
@@ -44,6 +44,31 @@ describe("E10: a replace lane takes over from where the element is and hands bac
     expect(largestStep(shown)).toBeLessThan(0.5);
     expect(b.writer.poseAt(node, 850)).toEqual(b.writer.poseAt(plain, 850));
     expect(b.writer.poseAt(node, 1100)).toEqual(b.writer.poseAt(plain, 1100));
+  });
+
+  it("a run started on the ms its lane empties starts from below, with no jump and no speed", () => {
+    for (const ms of [200, 0]) {
+      const b = bench();
+      const node: Node = { name: `emptied-${ms}` };
+      const el = b.engine.element(node, REST);
+      el.lane("hover", { mode: "replace", order: 2 });
+      el.run(hold, { pose: { x: 50 } }, { lane: "hover" });
+      const empties = 100 + ms;
+      const times = everyMs(0, 1200);
+      drive(
+        b.clock,
+        times,
+        new Map([
+          [100, () => el.release("hover", { ms })],
+          [empties, () => el.run(glide, { to: { x: 80 } }, { lane: "hover" })],
+        ]),
+      );
+      const shown = track(b, node, "x", times, REST);
+
+      expect(read(b, node, "x", 99, REST)).toBe(50);
+      expect(read(b, node, "x", 1200, REST)).toBeGreaterThan(75);
+      expect(largestStep(shown.slice(empties + 1))).toBeLessThan(0.5);
+    }
   });
 
   it("a run started during the release's fade brings the lane back with no jump", () => {

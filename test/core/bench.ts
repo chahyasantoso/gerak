@@ -2,6 +2,7 @@ import {
   createCollectingWriter,
   createEngine,
   createManualClock,
+  type Clock,
   type CollectingWriter,
   type Engine,
   type ManualClock,
@@ -22,6 +23,58 @@ export function bench(): Bench {
   return { clock, writer, engine: createEngine({ clock, writer }) };
 }
 
+/** A clock like a browser's: time moves without drawing, so a call can land between two frames. */
+export interface LooseClock extends Clock {
+  set(time: number): void;
+  frame(): void;
+}
+
+export function createLooseClock(): LooseClock {
+  let now = 0;
+  let waiting: (() => void)[] = [];
+  return {
+    now: () => now,
+    schedule: (tick) => {
+      if (!waiting.includes(tick)) waiting.push(tick);
+    },
+    set: (time) => {
+      now = time;
+    },
+    frame: () => {
+      const ticks = waiting;
+      waiting = [];
+      for (const tick of ticks) tick();
+    },
+  };
+}
+
+export interface LooseBench {
+  readonly clock: LooseClock;
+  readonly writer: CollectingWriter<Node>;
+  readonly engine: Engine<Node>;
+}
+
+export function looseBench(): LooseBench {
+  const clock = createLooseClock();
+  const writer = createCollectingWriter<Node>(clock);
+  return { clock, writer, engine: createEngine({ clock, writer }) };
+}
+
+/** Draws a frame at each frame time and makes each call at its own time without drawing one. */
+export function driveLoose(
+  clock: LooseClock,
+  frameTimes: readonly number[],
+  script: ReadonlyMap<number, () => void>,
+): void {
+  const draws = new Set(frameTimes);
+  const all = [...new Set([...frameTimes, ...script.keys()])].sort((a, b) => a - b);
+  for (const time of all) {
+    clock.set(time);
+    if (draws.has(time)) clock.frame();
+    script.get(time)?.();
+  }
+}
+
 /** Each frame time of a steady rate up to `until`, computed from its index so none drifts. */
 export function frames(hz: number, until: number): number[] {
   const times: number[] = [];
@@ -36,10 +89,8 @@ export function everyMs(from: number, until: number): number[] {
   return times;
 }
 
-/**
- * Moves the clock through the frame times and the script's times together, ascending; at each,
- * the tick runs first and then the script's calls for that time.
- */
+/** Moves the clock through the frame times and the script's times together, ascending; at each,
+ * the tick runs first and then the script's calls for that time. */
 export function drive(
   clock: ManualClock,
   times: readonly number[],
@@ -53,7 +104,13 @@ export function drive(
 }
 
 /** The property as last written for the node at or before `time`, or its rest value if never. */
-export function read(bench: Bench, node: Node, name: string, time: number, rest: Pose): number {
+export function read(
+  bench: Pick<Bench, "writer">,
+  node: Node,
+  name: string,
+  time: number,
+  rest: Pose,
+): number {
   const pose = bench.writer.poseAt(node, time) ?? rest;
   const value = pose[name] ?? rest[name];
   if (value === undefined) throw new Error(`no ${name} on ${node.name} at ${time}`);
@@ -62,7 +119,7 @@ export function read(bench: Bench, node: Node, name: string, time: number, rest:
 
 /** The property at each time. */
 export function track(
-  bench: Bench,
+  bench: Pick<Bench, "writer">,
   node: Node,
   name: string,
   times: readonly number[],

@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { Pose } from "../../src/core/index.ts";
-import { bench, drive, everyMs, read, type Node } from "./bench.ts";
+import { bench, drive, driveLoose, everyMs, looseBench, read, type Node } from "./bench.ts";
 import { follow, slide } from "./fixtures.ts";
 
 const REST: Pose = { x: 0 };
@@ -19,6 +19,44 @@ describe("E5: a run on a value follows the value's set calls", () => {
     }
 
     expect(seen).toEqual([10, 25, 5]);
+  });
+
+  it("ends at the set that makes the move return null, resting at the number before", () => {
+    const b = bench();
+    const node: Node = { name: "scrub-end" };
+    const scroll = b.engine.value(0);
+    b.engine.element(node, REST).run(follow, { until: 50 }, { time: scroll });
+    const seen: number[] = [];
+    for (const n of [20, 100, 30]) {
+      scroll.set(n);
+      b.clock.step(16);
+      seen.push(read(b, node, "x", b.clock.now(), REST));
+    }
+
+    expect(seen).toEqual([20, 20, 20]);
+    expect(b.clock.pending()).toBe(false);
+  });
+
+  it("ends the same way whether or not a frame falls between the sets", () => {
+    const settle = (frameTimes: readonly number[]): number => {
+      const b = looseBench();
+      const node: Node = { name: "scrub-frames" };
+      const scroll = b.engine.value(0);
+      b.engine.element(node, REST).run(follow, { until: 50 }, { time: scroll });
+      driveLoose(
+        b.clock,
+        frameTimes,
+        new Map([
+          [10, () => scroll.set(20)],
+          [12, () => scroll.set(100)],
+          [14, () => scroll.set(30)],
+        ]),
+      );
+      return read(b, node, "x", 32, REST);
+    };
+
+    expect(settle([16, 32])).toBe(20);
+    expect(settle([13, 16, 32])).toBe(20);
   });
 
   it("a set wakes a sleeping loop", () => {

@@ -1,6 +1,7 @@
 import { applyLane, identity } from "./compose.ts";
 import { envelopeAt, type FadeEvent } from "./envelope.ts";
-import type { LaneMode, Pose, Start, Value } from "./types.ts";
+import type { LaneMode, Pose, Start } from "./types.ts";
+import { valueAt, type ValueState } from "./value.ts";
 
 export type Step = (t: number, start: Start) => Pose | null;
 
@@ -9,9 +10,15 @@ interface Learned {
   readonly start: Start;
   readonly props: ReadonlySet<string>;
   rest: Pose | undefined;
-  ended: boolean;
-  last: Pose | undefined;
+  /** What earlier segments of the run wrote that this one does not, held where it was at the change. */
+  readonly held: Pose;
+  /** For a run on a value, the time of the set that made the move return null. */
+  endedAt: number | undefined;
 }
+
+export type LaneWeight =
+  | { readonly kind: "fixed"; readonly n: number }
+  | { readonly kind: "value"; readonly value: ValueState };
 
 export type Segment =
   | {
@@ -27,7 +34,7 @@ export interface RunState<N> {
   readonly seq: number;
   readonly lane: LaneState<N>;
   readonly startAt: number;
-  readonly time: Value | undefined;
+  readonly time: ValueState | undefined;
   segments: Segment[];
   /** Properties claimed by segments that were folded away. */
   readonly claimed: Set<string>;
@@ -39,7 +46,7 @@ export interface LaneState<N> {
   mode: LaneMode;
   order: number;
   readonly index: number;
-  weight: number | Value;
+  weight: LaneWeight;
   readonly runs: RunState<N>[];
   events: FadeEvent[];
   epoch: number;
@@ -60,7 +67,7 @@ export function createLane<N>(
   mode: LaneMode,
   order: number,
   index: number,
-  weight: number | Value,
+  weight: LaneWeight,
 ): LaneState<N> {
   return {
     name,
@@ -91,9 +98,14 @@ export function insertRun<N>(lane: LaneState<N>, run: RunState<N>): void {
   lane.runs.splice(i, 0, run);
 }
 
-function weightOf<N>(lane: LaneState<N>): number {
-  const weight = typeof lane.weight === "number" ? lane.weight : lane.weight.current;
-  return Math.min(1, Math.max(0, weight));
+function weightAt<N>(lane: LaneState<N>, time: number): number {
+  const weight = lane.weight;
+  switch (weight.kind) {
+    case "fixed":
+      return Math.min(1, Math.max(0, weight.n));
+    case "value":
+      return Math.min(1, Math.max(0, valueAt(weight.value, time)));
+  }
 }
 
 /** The element's pose at `time`: every lane below `stop` composed over the rest pose. */
@@ -104,7 +116,7 @@ export function compose<N>(element: ElementState<N>, time: number, stop?: LaneSt
     const envelope = envelopeAt(lane.events, time, lane.epoch);
     const own = lanePose(element, lane, time, undefined, envelope.epoch);
     if (Object.keys(own).length > 0)
-      pose = applyLane(pose, own, lane.mode, weightOf(lane) * envelope.weight);
+      pose = applyLane(pose, own, lane.mode, weightAt(lane, time) * envelope.weight);
   }
   return pose;
 }
@@ -114,10 +126,8 @@ interface Cut<N> {
   readonly before: number;
 }
 
-/**
- * A lane's own pose at `time`: for each property, the latest run that has claimed it. With a cut,
- * only the runs before the cut's run and that run's segments before `before` count.
- */
+/** A lane's own pose at `time`: for each property, the latest run that has claimed it. With a cut,
+ * only the runs before the cut's run and that run's segments before `before` count. */
 export function lanePose<N>(
   element: ElementState<N>,
   lane: LaneState<N>,
@@ -192,20 +202,27 @@ export function runPose<N>(
       return segment.frozen;
     case "move": {
       const learned = learn(element, run, i);
-      if (run.time !== undefined) {
-        if (learned.ended) return learned.last ?? pick(learned.start.pose, learned.props);
-        const pose = segment.step(run.time.current, learned.start);
-        if (pose === null) {
-          learned.ended = true;
-          return learned.last ?? pick(learned.start.pose, learned.props);
-        }
-        learned.last = pose;
-        return pose;
-      }
-      const t = time - segment.from;
-      return segment.step(t, learned.start) ?? restOf(segment.step, learned, t);
+      return {
+        ...learned.held,
+        ...movePose(segment.step, learned, run.time, time - segment.from, time),
+      };
     }
   }
+}
+
+function movePose(
+  step: Step,
+  learned: Learned,
+  value: ValueState | undefined,
+  t: number,
+  time: number,
+): Pose {
+  if (value === undefined) return step(t, learned.start) ?? restOf(step, learned, t);
+  if (!ended(learned, time)) {
+    const pose = step(valueAt(value, time), learned.start);
+    if (pose !== null) return pose;
+  }
+  return learned.rest ?? pick(learned.start.pose, learned.props);
 }
 
 /** Whether the run's segment at `time` is still moving: started, on the clock and not yet null. */
@@ -218,10 +235,44 @@ export function moving<N>(element: ElementState<N>, run: RunState<N>, time: numb
       return false;
     case "move": {
       const learned = learn(element, run, i);
-      if (run.time !== undefined) return !learned.ended;
+      if (run.time !== undefined) return !ended(learned, time);
       return segment.step(time - segment.from, learned.start) !== null;
     }
   }
+}
+
+function ended(learned: Learned, time: number): boolean {
+  return learned.endedAt !== undefined && time >= learned.endedAt;
+}
+
+/** Marks each run on `value` whose move returns null for the number set at `at` as ended there,
+ * resting at the pose it had for `before`, the number the value had until then. */
+export function endValueRuns<N>(
+  element: ElementState<N>,
+  value: ValueState,
+  at: number,
+  before: number,
+): void {
+  for (const lane of lanesInOrder(element))
+    for (const run of lane.runs) {
+      if (run.time !== value) continue;
+      const i = segmentAt(run, at, run.segments.length);
+      const segment = run.segments[i];
+      if (segment === undefined) continue;
+      switch (segment.kind) {
+        case "stop":
+          break;
+        case "move": {
+          const learned = learn(element, run, i);
+          if (learned.endedAt !== undefined) break;
+          if (segment.step(valueAt(value, at), learned.start) !== null) break;
+          learned.endedAt = at;
+          learned.rest =
+            segment.step(before, learned.start) ?? pick(learned.start.pose, learned.props);
+          break;
+        }
+      }
+    }
 }
 
 /** The pose at the last whole ms of the move's time at which it returned one; `t` is a time it returned null. */
@@ -257,10 +308,8 @@ function pick(pose: Pose, names: ReadonlySet<string>): Pose {
   return out;
 }
 
-/**
- * The segment's start, learned once: its lane's own pose and speed at the segment's start for each
- * property, where a property nothing in the lane has written comes from below, or is the identity.
- */
+/** The segment's start, learned once: its lane's own pose and speed at its start per property;
+ * one nothing in the lane has written comes from below, or is the identity. */
 export function learn<N>(element: ElementState<N>, run: RunState<N>, i: number): Learned {
   const segment = run.segments[i];
   if (segment === undefined) throw new RangeError(`gerak: run ${run.id} has no segment ${i}`);
@@ -280,8 +329,9 @@ function learnMove<N>(
 ): Learned {
   const lane = run.lane;
   const at = segment.from;
+  const epoch = envelopeAt(lane.events, at, lane.epoch).epoch;
   const viewAt = (time: number): Pose => {
-    const own = lanePose(element, lane, time, { run, before: i });
+    const own = lanePose(element, lane, time, { run, before: i }, epoch);
     const below = compose(element, time, lane);
     const names = new Set([
       ...Object.keys(element.rest),
@@ -299,12 +349,16 @@ function learnMove<N>(
     speed[name] = (value - (before[name] ?? value)) * 1000;
   const probe = segment.step(0, { at, pose: now, speed });
   const props = new Set(probe === null ? [] : Object.keys(probe));
+  const held: Pose = {};
+  if (i > 0)
+    for (const [name, value] of Object.entries(runPose(element, run, at, i) ?? {}))
+      if (!props.has(name)) held[name] = value;
   const learned: Learned = {
     start: { at, pose: pick(now, props), speed: pick(speed, props) },
     props,
+    held,
     rest: undefined,
-    ended: false,
-    last: undefined,
+    endedAt: undefined,
   };
   segment.learned = learned;
   return learned;
@@ -367,10 +421,8 @@ export function takenOver<N>(element: ElementState<N>, run: RunState<N>, time: n
   return true;
 }
 
-/**
- * Drops what no query at or after `time` can see: runs a release emptied out, runs a later run has
- * fully taken over, and segments a later segment replaced.
- */
+/** Drops what no query at or after `time` can see: runs a release emptied out, runs a later run
+ * has fully taken over, and segments a later segment replaced. */
 export function prune<N>(element: ElementState<N>, time: number): void {
   for (const lane of lanesInOrder(element)) {
     const envelope = envelopeAt(lane.events, time, lane.epoch);

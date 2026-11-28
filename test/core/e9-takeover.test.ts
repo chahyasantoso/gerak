@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { Pose } from "../../src/core/index.ts";
 import { bench, drive, everyMs, largestStep, read, track, type Node } from "./bench.ts";
-import { glide, shake, toss } from "./fixtures.ts";
+import { glide, hold, shake, toss } from "./fixtures.ts";
 
 const REST: Pose = { x: 0, y: 0 };
 
@@ -24,6 +24,30 @@ describe("E9: a new run takes over only its properties, from its own lane's pose
     ).toBeGreaterThan(5);
     for (const time of ms.filter((t) => t % 10 === 0))
       expect(read(b, node, "y", time, REST)).toBe(read(b, plain, "y", time, REST));
+  });
+
+  it("takeover is for good, and a property a change no longer returns stays where it was", () => {
+    const b = bench();
+    const node: Node = { name: "taken" };
+    const el = b.engine.element(node, REST);
+    const both: Pose = { x: 40, y: 60 };
+    const older = el.run(hold, { pose: { x: 10, y: 5 } });
+    const newer = el.run(hold, { pose: both }, { at: 100 });
+    drive(
+      b.clock,
+      everyMs(0, 400),
+      new Map([
+        [200, () => newer.change({ pose: { y: 70 } })],
+        [300, () => older.change({ pose: { x: 90, y: 90 } })],
+      ]),
+    );
+
+    expect(read(b, node, "x", 99, REST)).toBe(10);
+    expect(read(b, node, "x", 150, REST)).toBe(40);
+    expect(read(b, node, "x", 250, REST)).toBe(40);
+    expect(read(b, node, "y", 250, REST)).toBe(70);
+    expect(read(b, node, "x", 400, REST)).toBe(40);
+    expect(read(b, node, "y", 400, REST)).toBe(70);
   });
 
   it("a main re-target during a wobble shows no step of the wobble's size", () => {
