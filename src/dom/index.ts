@@ -30,18 +30,33 @@ export function cssTransform(pose: Pose): string {
   return parts.join(" ");
 }
 
+function cssName(name: string): string {
+  return isTransform(name) ? "transform" : name === "opacity" ? "opacity" : `--${name}`;
+}
+
 /** A writer for DOM elements: the transform properties as one `transform`, `opacity` as opacity,
- * any other number `n` as the CSS variable `--n`; `detach` takes the node out of the page. */
+ * any other number `n` as `--n`. It clears what a pose stops carrying and skips numbers that are not finite. */
 export function createDomWriter(): Writer<HTMLElement> {
+  const written = new WeakMap<HTMLElement, Set<string>>();
   return {
-    write: (node, pose) => {
+    write: (node, given) => {
+      const pose: Pose = {};
+      for (const [name, value] of Object.entries(given))
+        if (Number.isFinite(value)) pose[name] = value;
+      const now = new Set<string>();
       const transform = cssTransform(pose);
-      if (transform !== "") node.style.transform = transform;
+      if (transform !== "") {
+        node.style.transform = transform;
+        now.add("transform");
+      }
       for (const [name, value] of Object.entries(pose)) {
         if (isTransform(name)) continue;
-        if (name === "opacity") node.style.opacity = String(value);
-        else node.style.setProperty(`--${name}`, String(value));
+        node.style.setProperty(cssName(name), String(value));
+        now.add(cssName(name));
       }
+      for (const property of written.get(node) ?? [])
+        if (!now.has(property)) node.style.removeProperty(property);
+      written.set(node, now);
     },
     detach: (node) => {
       node.remove();

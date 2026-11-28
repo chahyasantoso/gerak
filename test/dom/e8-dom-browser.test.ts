@@ -23,6 +23,7 @@ const PAGE = `<!doctype html>
   </head>
   <body>
     <div id="box" style="width: 40px; height: 40px"></div>
+    <div id="probe"></div>
     <script type="module">
       import { createEngine } from "gerak";
       import { createDomWriter, createFrameClock } from "gerak/dom";
@@ -36,6 +37,12 @@ const PAGE = `<!doctype html>
           : { x: (40 * t) / 300, y: 10, rotate: 15, scale: 1.5, scaleX: 2, scaleY: 0.5, opacity: 0.5, glow: 0.7 };
       el.run(move, {});
       window.removeBox = () => el.remove();
+      const probe = document.getElementById("probe");
+      const direct = createDomWriter();
+      window.writeProbe = (pose) => {
+        direct.write(probe, pose);
+        return { transform: probe.style.transform, opacity: probe.style.opacity, glow: probe.style.getPropertyValue("--glow") };
+      };
       window.ready = true;
     </script>
   </body>
@@ -100,6 +107,35 @@ describe("E8: the DOM writer writes the pose, and the loop asks no frame while i
 
     expect(asked).toBeGreaterThan(5);
     expect(later).toBe(asked);
+  });
+
+  it("clears what a pose stops carrying, and leaves out numbers that are not finite", async () => {
+    const write = (pose: Record<string, number>) =>
+      page.evaluate((given) => {
+        const writeProbe = Reflect.get(window, "writeProbe");
+        return typeof writeProbe === "function" ? String(JSON.stringify(writeProbe(given))) : "";
+      }, pose);
+
+    expect(JSON.parse(await write({ x: 5, glow: 1, opacity: 0.5 }))).toEqual({
+      transform: "translate(5px, 0px)",
+      opacity: "0.5",
+      glow: "1",
+    });
+    expect(JSON.parse(await write({ rotate: 10 }))).toEqual({
+      transform: "rotate(10deg)",
+      opacity: "",
+      glow: "",
+    });
+    expect(JSON.parse(await write({ x: Number.NaN, rotate: 20 }))).toEqual({
+      transform: "rotate(20deg)",
+      opacity: "",
+      glow: "",
+    });
+    expect(JSON.parse(await write({ opacity: 1 }))).toEqual({
+      transform: "",
+      opacity: "1",
+      glow: "",
+    });
   });
 
   it("detach takes the node out of the page", async () => {

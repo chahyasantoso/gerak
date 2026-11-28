@@ -56,7 +56,8 @@ v.set(n); // a move with { time: v } reads v as its time
 engine.onCall((call) => {}); // every call, stamped with its clock time
 ```
 
-- **Pose** is an offset from where the page's own layout puts the element. CSS owns the look and the layout.
+- **Pose** is an offset from where the page's own layout puts the element. CSS owns the look and the layout; the
+  `dom` writer owns the element's inline `transform` and `opacity`, so a layout transform goes on a wrapper.
 - **Move** is any function. Randomness is chosen by the app and passed in `params`, never drawn inside a move.
   The `moves` library's moves that end return their exact end pose for 1 ms and then `null`, so the rest the engine
   finds is that end pose; `springTo` and `kick` end once their motion is below a ten-thousandth of its size.
