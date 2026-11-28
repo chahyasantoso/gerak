@@ -28,6 +28,7 @@ is one line, and a rule this file does not carry is not a rule.
 - A comment states behavior, in at most 3 lines and 200 characters, and cites nothing: no issue
   number, decision record, phase, slice or history reference.
 - Prettier formats code, not markdown: run `npm run format` before committing.
+- `npm run check` runs the format check, the typechecks, the build and the tests; run it before committing.
 - Never mix a formatting pass with a behavior change.
 - A plan holds current decisions only; git holds its revisions.
 - A plan's goal opens with who uses it and what they do with it, in one or two sentences, before what the code does.

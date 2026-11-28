@@ -83,6 +83,8 @@ engine.onCall((call) => {}); // every call, stamped with its clock time
   A property no run in the lane has written yet starts from what is below the lane for a `replace` lane (so a hover
   takes over from where the element is), and from 0, or 1 where the table multiplies, for an `add` lane.
 - **Rest**: when a run returns `null`, its last pose stays as its lane's rest pose until the lane is released, so nothing moves back.
+  The last pose is the move's pose at the last whole ms of its own time at which it returned one, found by the engine,
+  so it does not depend on which frame saw the `null`.
 - **Frame**: on each tick the engine computes every moving element's pose, hands it to the writer, and schedules the
   next tick only while something moves or a value-driven run is active; otherwise the loop sleeps. `run`, `change`
   and `set` schedule a tick again.
