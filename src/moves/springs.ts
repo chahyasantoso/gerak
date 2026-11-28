@@ -1,7 +1,9 @@
 import type { Move, Pose } from "../core/index.ts";
+import { checkFinite } from "./check.ts";
 import { spring, springMemory, type SpringOptions } from "./math/spring.ts";
 
-/** Options for the spring moves; the defaults ring a little and settle in about half a second. */
+/** Options for the spring moves; damping must be above 0. The defaults are close to critical:
+ * no ring, settled to the eye in about half a second. */
 export interface SpringParams {
   readonly stiffness?: number;
   readonly damping?: number;
@@ -20,8 +22,12 @@ const STIFFNESS = 170;
 const DAMPING = 26;
 const REST = 1e-4;
 
-function optionsOf(params: SpringParams): SpringOptions {
-  return { stiffness: params.stiffness ?? STIFFNESS, damping: params.damping ?? DAMPING };
+function optionsOf(name: string, params: SpringParams, targets: Pose): SpringOptions {
+  const options = { stiffness: params.stiffness ?? STIFFNESS, damping: params.damping ?? DAMPING };
+  checkFinite(name, { ...targets, ...options });
+  if (!(options.stiffness > 0) || !(options.damping > 0))
+    throw new RangeError(`${name}: stiffness and damping must be above 0.`);
+  return options;
 }
 
 /** Each property springs from `from` at `speed` to `to`; it lands on `to` exactly once its motion
@@ -48,7 +54,7 @@ function settle(t: number, from: Pose, speed: Pose, to: Pose, options: SpringOpt
 
 /** Springs each property of `to` there, from where it is and as fast as it is moving. */
 export const springTo: Move<SpringToParams> = (t, start, params) =>
-  settle(t, start.pose, start.speed, params.to, optionsOf(params));
+  settle(t, start.pose, start.speed, params.to, optionsOf("springTo", params, params.to));
 
 /** Adds `speed` to each named property's speed and springs it back to where it began: a knock
  * that rings and settles, for an `add` lane or on top of a pose at rest. */
@@ -59,5 +65,5 @@ export const kick: Move<KickParams> = (t, start, params) => {
     speed[name] = (start.speed[name] ?? 0) + added;
     home[name] = start.pose[name] ?? 0;
   }
-  return settle(t, home, speed, home, optionsOf(params));
+  return settle(t, home, speed, home, optionsOf("kick", params, params.speed));
 };

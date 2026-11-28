@@ -1,4 +1,5 @@
 import type { Move, Pose } from "../core/index.ts";
+import { checkFinite, checkMs } from "./check.ts";
 import { ease as curves, type Ease } from "./math/ease.ts";
 import { clamp, mix } from "./math/numbers.ts";
 
@@ -29,11 +30,6 @@ export interface ThrowOutParams {
   readonly fade?: boolean;
 }
 
-function checkMs(name: string, ms: number): void {
-  if (!(ms > 0 && Number.isFinite(ms)))
-    throw new RangeError(`${name}: ms must be a finite number above 0.`);
-}
-
 /** The share of the move done at `t`, or null once it has held its end for 1 ms. */
 function shareAt(t: number, ms: number): number | null {
   return t >= ms + 1 ? null : clamp(t / ms, 0, 1);
@@ -42,6 +38,7 @@ function shareAt(t: number, ms: number): number | null {
 /** Eases each property of `to` there over `ms`, from where it is; it sets its own speed. */
 export const easeTo: Move<EaseToParams> = (t, start, params) => {
   checkMs("easeTo", params.ms);
+  checkFinite("easeTo", params.to);
   const u = shareAt(t, params.ms);
   if (u === null) return null;
   if (u === 1) return { ...params.to };
@@ -52,10 +49,11 @@ export const easeTo: Move<EaseToParams> = (t, start, params) => {
   return pose;
 };
 
-/** Travels to `to` over `ms` along a path lifted by `height`, leaving at the speed it already had
- * and arriving at rest. */
+/** Travels to `to` over `ms` along a path lifted by `height` at its middle, leaving at the speed it
+ * already had and arriving at rest; the lift adds no speed at either end. */
 export const arc: Move<ArcParams> = (t, start, params) => {
   checkMs("arc", params.ms);
+  checkFinite("arc", { ...params.to, height: params.height });
   const u = shareAt(t, params.ms);
   if (u === null) return null;
   if (u === 1) return { ...params.to, y: params.to.y ?? start.pose.y ?? 0 };
@@ -70,7 +68,7 @@ export const arc: Move<ArcParams> = (t, start, params) => {
     const target = params.to[name] ?? from;
     pose[name] = h00 * from + h10 * seconds * (start.speed[name] ?? 0) + h01 * target;
   }
-  pose.y = (pose.y ?? 0) - params.height * 4 * u * (1 - u);
+  pose.y = (pose.y ?? 0) - params.height * 16 * u * u * (1 - u) * (1 - u);
   return pose;
 };
 
@@ -78,16 +76,18 @@ export const arc: Move<ArcParams> = (t, start, params) => {
  * `spin` and fading out, over `ms`: an exit for `remove`. */
 export const throwOut: Move<ThrowOutParams> = (t, start, params) => {
   checkMs("throwOut", params.ms);
+  const gravity = params.gravity ?? 1200;
+  const spin = params.spin ?? 0;
+  checkFinite("throwOut", { vx: params.vx, vy: params.vy, gravity, spin });
   const u = shareAt(t, params.ms);
   if (u === null) return null;
   const s = (u * params.ms) / 1000;
-  const gravity = params.gravity ?? 1200;
   const pose: Pose = {
     x: (start.pose.x ?? 0) + ((start.speed.x ?? 0) + params.vx) * s,
     y: (start.pose.y ?? 0) + ((start.speed.y ?? 0) + params.vy) * s + 0.5 * gravity * s * s,
   };
   if (params.spin !== undefined)
-    pose.rotate = (start.pose.rotate ?? 0) + ((start.speed.rotate ?? 0) + params.spin) * s;
+    pose.rotate = (start.pose.rotate ?? 0) + ((start.speed.rotate ?? 0) + spin) * s;
   if (params.fade ?? true) pose.opacity = (start.pose.opacity ?? 1) * (1 - u);
   return pose;
 };

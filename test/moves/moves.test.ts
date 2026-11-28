@@ -127,6 +127,31 @@ describe("arc", () => {
     expect(Math.abs(speedAt(arc, 499.98, from, params, "x"))).toBeLessThan(1);
     expect(endOf(arc, from, params)).toBe(501);
   });
+
+  it("adds no speed in y at either end, whatever its height", () => {
+    const falling = start({ x: 0, y: 0 }, { x: 0, y: 90 });
+    const high = { to: { x: 100, y: 0 }, ms: 500, height: 200 };
+    expect(speedAt(arc, 0, falling, high, "y")).toBeCloseTo(90, 0);
+    expect(Math.abs(speedAt(arc, 499.98, falling, high, "y"))).toBeLessThan(1);
+  });
+});
+
+describe("bad params", () => {
+  const from = start({ x: 0, y: 0 });
+
+  it("refuse a spring that never settles", () => {
+    expect(() => springTo(0, from, { to: { x: 1 }, damping: 0 })).toThrow(RangeError);
+    expect(() => kick(0, from, { speed: { x: 1 }, damping: 0 })).toThrow(RangeError);
+    expect(() => springTo(0, start({ x: 1 }), { to: { x: 1 }, stiffness: -1 })).toThrow(RangeError);
+  });
+
+  it("refuse numbers that are not finite, instead of drawing NaN", () => {
+    expect(() => springTo(0, from, { to: { x: Number.NaN } })).toThrow(RangeError);
+    expect(() => kick(0, from, { speed: { x: Number.POSITIVE_INFINITY } })).toThrow(RangeError);
+    expect(() => easeTo(0, from, { to: { x: Number.NaN }, ms: 100 })).toThrow(RangeError);
+    expect(() => arc(0, from, { to: { x: 1 }, ms: 100, height: Number.NaN })).toThrow(RangeError);
+    expect(() => throwOut(0, from, { vx: Number.NaN, vy: 0, ms: 100 })).toThrow(RangeError);
+  });
 });
 
 describe("throwOut", () => {
@@ -176,6 +201,26 @@ describe("the moves on the engine", () => {
     expect(Math.max(...xs)).toBeGreaterThan(70);
     expect(largestStep(xs)).toBeLessThan(0.5);
     expect(largestSpeedStep(xs)).toBeLessThan(0.02);
+  });
+
+  it("an arc re-targeted mid-flight keeps pose and speed continuous", () => {
+    const b = bench();
+    const node: Node = { name: "cookie" };
+    const rest: Pose = { x: 0, y: 0 };
+    const el = b.engine.element(node, rest);
+    const flight = el.run(arc, { to: { x: 120, y: 40 }, ms: 600, height: 50 });
+    const ms = everyMs(0, 1200);
+    drive(
+      b.clock,
+      ms,
+      new Map([[250, () => flight.change({ to: { x: 60, y: 40 }, ms: 500, height: 20 })]]),
+    );
+    for (const name of ["x", "y"]) {
+      const values = track(b, node, name, ms, rest);
+      expect(largestStep(values), name).toBeLessThan(0.5);
+      expect(largestSpeedStep(values), name).toBeLessThan(0.02);
+    }
+    expect(read(b, node, "x", 1200, rest)).toBe(60);
   });
 
   it("each move that ends rests exactly on its end pose, whatever the frame rate", () => {
