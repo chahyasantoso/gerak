@@ -14,7 +14,7 @@ Current project state only. Replace stale entries rather than append history.
   and the frame clock in `dom`.
 - **Inert:** `createEngine` accepts every call and moves nothing; `createDomWriter` writes nothing; `replay` makes no
   call. `moves` exports nothing.
-- **Tests:** E1–E10 are written and red, each failing at its own presence assertion against the inert engine. E11
+- **Tests:** E1–E10 (22 tests) are written and red, each failing at its own presence assertion against the inert engine. E11
   (core and moves compile without DOM or ambient types, and import only core and moves) is green, and goes red on a
   `document` reference, a `../dom` import or a `node:` import. The package test (exports load in Node, a user's file
   typechecks against `dist`, the bin runs) is green. `npm run check` is red at `test` until the slices that build

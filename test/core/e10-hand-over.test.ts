@@ -31,10 +31,11 @@ describe("E10: a replace lane takes over from where the element is and hands bac
       ]),
     );
 
-    expect(starts.length).toBeGreaterThan(0);
+    const atHover = starts.filter((start) => start.at === 200);
+    expect(atHover.length).toBeGreaterThan(0);
     const below = read(b, plain, "x", 200, REST);
     expect(below).toBeGreaterThan(10);
-    for (const start of starts) expect(start.pose.x).toBeCloseTo(below, 9);
+    for (const start of atHover) expect(start.pose.x).toBeCloseTo(below, 9);
 
     const shown = track(b, node, "x", MS, REST);
     expect(

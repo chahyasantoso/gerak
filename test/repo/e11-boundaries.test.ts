@@ -12,7 +12,7 @@ function sources(directory: string): string[] {
   return readdirSync(directory, { withFileTypes: true }).flatMap((entry) => {
     const path = join(directory, entry.name);
     if (entry.isDirectory()) return sources(path);
-    return entry.name.endsWith(".ts") ? [path] : [];
+    return /\.(ts|mts|cts|tsx|js|mjs|cjs|jsx)$/.test(entry.name) ? [path] : [];
   });
 }
 
@@ -68,8 +68,13 @@ describe("E11: core and moves know no browser and no tooling", () => {
       const libs = config.options.lib ?? [];
 
       expect(libs.length).toBeGreaterThan(0);
-      expect(libs.filter((lib) => /dom/i.test(lib))).toEqual([]);
+      expect(libs.filter((lib) => !/^lib\.es[\w.]*\.d\.ts$/i.test(lib))).toEqual([]);
       expect(config.options.types).toEqual([]);
+      const compiled = new Set(config.fileNames.map((name) => resolve(name)));
+      const uncompiled = sources(join(ROOT, "src", folder)).filter(
+        (file) => !compiled.has(resolve(file)),
+      );
+      expect(uncompiled.map((file) => relative(ROOT, file))).toEqual([]);
 
       const program = ts.createProgram(config.fileNames, config.options);
       const problems = ts

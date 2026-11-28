@@ -59,10 +59,12 @@ engine.onCall((call) => {}); // every call, stamped with its clock time
 - **Pose** is an offset from where the page's own layout puts the element. CSS owns the look and the layout.
 - **Move** is any function. Randomness is chosen by the app and passed in `params`, never drawn inside a move.
 - **Clock**: where time comes from and who asks for the next frame. `dom` gives the browser clock (`now` is
-  `performance.now()`, `schedule` is `requestAnimationFrame`); `core` gives a manual clock (the caller sets `now`,
-  `schedule` only notes the request, `step(ms)` moves on). A call is stamped with `clock.now()` when it is made.
-- **Writer**: how a pose reaches the screen. The `dom` writer turns `x`, `y`, `rotate` and `scale` into one
-  `transform`, `opacity` into opacity and any other number into a CSS variable, and `detach` removes the node.
+  `performance.now()`, `schedule` is `requestAnimationFrame`); `core` gives a manual clock (`schedule` only notes
+  the request, and the caller moves `now` with `to(time)` or `step(ms)`, each running the ticks scheduled before it).
+  A call is stamped with `clock.now()` when it is made.
+- **Writer**: how a pose reaches the screen. The `dom` writer turns `x`, `y` (px), `rotate` (deg) and `scale` into
+  one `transform`, translate first, then rotate, then scale; `opacity` into opacity; and any other number `n` into
+  the CSS variable `--n`. `detach` removes the node.
   `core` gives a collecting writer that only stores each frame's poses, for tests and replay checks.
 - **Lane**: a named layer on an element; each lane holds the runs that move it. A run goes in `main` unless it
   names another lane, and a lane named in `run` without being declared is an `add` lane. Same lane: a new run
