@@ -11,8 +11,8 @@ any number the app provides. Whenever a movement starts or changes, the element 
 fast it is moving. Movements on one element combine, movements on different elements can be timed against each other,
 and the same calls at the same times always give the same frames.
 
-The code is a fresh repository with four packages: `core` (the engine, with no DOM), `moves` (a library of moves),
-`dom` (the browser clock and writer) and `tools` (render, replay, jump check).
+The code is a fresh repository holding one package, `gerak`, in four folders: `core` (the engine, with no DOM),
+`moves` (a library of moves), `dom` (the browser clock and writer) and `tools` (render, replay, jump check).
 
 ## Repository
 
@@ -103,6 +103,7 @@ Each has one owner and a test that fails before the change.
 | E6 | A finished run leaves its last pose; a removed element plays its exit and then leaves the engine and the writer. | `core` engine | after `null` the pose stays; after an exit the writer is told to detach the node once |
 | E7 | Replaying recorded calls on a fresh engine with a manual clock gives the same frames. | `tools` replay | record a scripted session, replay it, compare every frame |
 | E8 | The DOM writer writes transform, opacity and CSS variables, and the loop schedules no tick while nothing moves. | `dom` | a browser test: poses reach the node; no frame is requested while idle |
+| E11 | `core` and `moves` know no browser and no tooling: they compile without DOM types and import nothing from `dom` or `tools`. | the repository | `core` and `moves` have their own `tsconfig` without the `"dom"` lib; a repo test reads their imports |
 
 ## Decisions
 
@@ -121,6 +122,10 @@ Each has one owner and a test that fails before the change.
    element belongs to one engine.
 8. **Docs: one page read whole** (`engine.md`: the model, the four ideas, the rules above) plus a generated reference
    for `moves`.
+9. **One package, four folders.** `gerak` exports `gerak` (the engine), `gerak/moves` and `gerak/dom`, and its bin
+   runs the tools (`npx gerak render | replay | check`). Playwright is an optional peer dependency, so a page that
+   only imports the engine never installs it. A part becomes its own package only when it brings a dependency the
+   rest must not carry, such as `three` for a three.js writer.
 
 ## Not in this plan
 
@@ -141,7 +146,7 @@ One pull request for the plan. Each slice gets its own cold review.
 
 | Slice | Scope | Done when |
 | --- | --- | --- |
-| 1 | The repository: packages, build, `AGENTS.md`, the check script; tests first for E1–E10 | each test fails for its reason |
+| 1 | The repository: the one package with its four folders and exports, build, `AGENTS.md`, the check script; tests first for E1–E11 | each test fails for its reason; E11 green |
 | 2 | `core`: engine, element, run, change, stop, remove, lanes (modes, order, weight, release) with per-property takeover, value, `at`, `onCall`, manual clock, collecting writer | E1–E6, E9 and E10 green |
 | 3 | `moves`: `springTo`, `easeTo`, `throwOut`, `kick`, `arc`, the easing curves, with the copied math | each move's unit tests green |
 | 4 | `dom`: frame clock, writer, sleep | E8 green in Chromium |
