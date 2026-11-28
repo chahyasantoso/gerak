@@ -9,7 +9,10 @@
     "node": ">=24"
   },
   "files": [
-    "dist"
+    "dist",
+    "docs/engine.md",
+    "docs/moves.md",
+    "docs/AGENTS.user.md"
   ],
   "exports": {
     ".": {
@@ -31,8 +34,10 @@
   "scripts": {
     "build": "node scripts/build.mjs",
     "check": "node scripts/check.mjs",
+    "examples": "node scripts/build.mjs && node scripts/examples.mjs",
     "format": "prettier . --write --log-level warn",
     "format:check": "prettier . --check --log-level warn",
+    "reference": "node scripts/reference.mjs",
     "typecheck": "tsc -p tsconfig.json && tsc -p src/core/tsconfig.json && tsc -p src/moves/tsconfig.json",
     "test": "vitest run"
   },

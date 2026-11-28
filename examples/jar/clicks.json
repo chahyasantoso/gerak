@@ -1,0 +1,50 @@
+{
+  "track": "[data-cookie]",
+  "name": "data-cookie",
+  "leaving": "data-leaving",
+  "bursts": [
+    [
+      ["#add", 0],
+      ["#add", 80],
+      ["#add", 80]
+    ],
+    [
+      ["#add", 0],
+      ["#remove", 120]
+    ],
+    [
+      ["#add", 0],
+      ["#add", 90],
+      ["#remove", 90]
+    ],
+    [
+      ["#seal", 0],
+      ["#add", 100]
+    ],
+    [["#seal", 0]],
+    [
+      ["#add", 0],
+      ["#add", 50],
+      ["#add", 50],
+      ["#add", 50],
+      ["#add", 50]
+    ],
+    [
+      ["#remove", 0],
+      ["#remove", 70],
+      ["#add", 70]
+    ],
+    [
+      ["#remove", 0],
+      ["#add", 60],
+      ["#remove", 60],
+      ["#add", 60]
+    ],
+    [
+      ["#remove", 0],
+      ["#remove", 60],
+      ["#remove", 60]
+    ]
+  ],
+  "settle": 2500
+}

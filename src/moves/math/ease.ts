@@ -50,8 +50,8 @@ export function backEase(options: {
 
 const SETTLED = 0.001;
 
-/** A spring from 0 settling on 1, fitted to the span; lower `damping` rings more. Feed it to values,
- * not to a move's progress. */
+/** A spring from 0 settling on 1, fitted to the span; lower `damping` rings more. As `easeTo`'s
+ * `ease` it overshoots and settles within `ms`. */
 export function springEase(options: SpringOptions): Ease {
   const settle = springMemory(options, SETTLED) / 2;
   if (!Number.isFinite(settle)) throw new RangeError("springEase: damping must be above 0.");
