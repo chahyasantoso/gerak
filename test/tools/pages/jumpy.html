@@ -1,0 +1,28 @@
+<!doctype html>
+<html>
+  <head>
+    <style>
+      #stage {
+        position: relative;
+        height: 300px;
+      }
+      .box {
+        position: absolute;
+        left: 20px;
+        top: 20px;
+        width: 40px;
+        height: 40px;
+        background: #852;
+      }
+    </style>
+  </head>
+  <body>
+    <button id="add">Add</button>
+    <button id="shift">Shift</button>
+    <div id="stage"></div>
+    <script type="module">
+      import { start } from "./boxes.js";
+      start({ jumpy: true });
+    </script>
+  </body>
+</html>

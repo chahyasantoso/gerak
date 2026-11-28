@@ -200,6 +200,8 @@ export function createEngine<N>(options: EngineOptions<N>): Engine<N> {
     };
 
     emit({ kind: "element", time: clock.now(), element: id, node, rest: { ...rest } });
+    state.written = { ...state.rest };
+    writer.write(node, state.written);
     schedule();
 
     return {

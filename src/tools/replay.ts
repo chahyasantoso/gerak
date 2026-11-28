@@ -1,4 +1,15 @@
-import type { Call, Engine, ManualClock, Writer } from "../core/index.ts";
+import {
+  createEngine,
+  type Call,
+  type Element,
+  type Engine,
+  type LaneOptions,
+  type ManualClock,
+  type Run,
+  type RunOptions,
+  type Value,
+  type Writer,
+} from "../core/index.ts";
 
 export interface Recording<N> {
   readonly calls: readonly Call<N>[];
@@ -21,8 +32,88 @@ export interface ReplayOptions<N> {
   readonly times: readonly number[];
 }
 
-/** Makes the recorded calls on a fresh engine. It makes none and draws no frame. */
+function known<T>(map: ReadonlyMap<number, T>, id: number, what: string): T {
+  const found = map.get(id);
+  if (found === undefined) throw new RangeError(`replay: no ${what} ${id} was recorded before it`);
+  return found;
+}
+
+/** Makes the recorded calls on a fresh engine, moving the clock through `times` and each call's
+ * time; at a time both visited, the tick runs before the calls, as when they were recorded. */
 export function replay<N>(calls: readonly Call<N>[], options: ReplayOptions<N>): void {
-  void calls;
-  void options;
+  const engine = createEngine({ clock: options.clock, writer: options.writer });
+  const elements = new Map<number, Element<N>>();
+  const runs = new Map<number, Run<unknown>>();
+  const values = new Map<number, Value>();
+
+  const apply = (call: Call<N>): void => {
+    switch (call.kind) {
+      case "element":
+        elements.set(call.element, engine.element(call.node, call.rest));
+        break;
+      case "lane": {
+        const lane: { -readonly [K in keyof LaneOptions]: LaneOptions[K] } = { mode: call.mode };
+        if (call.order !== undefined) lane.order = call.order;
+        if (call.weight !== undefined)
+          switch (call.weight.kind) {
+            case "fixed":
+              lane.weight = call.weight.n;
+              break;
+            case "value":
+              lane.weight = known(values, call.weight.value, "value");
+              break;
+          }
+        known(elements, call.element, "element").lane(call.name, lane);
+        break;
+      }
+      case "release":
+        known(elements, call.element, "element").release(call.name, { ms: call.ms });
+        break;
+      case "run": {
+        const element = known(elements, call.element, "element");
+        const runOptions: { -readonly [K in keyof RunOptions]: RunOptions[K] } = {
+          lane: call.lane,
+        };
+        if (call.at !== undefined) runOptions.at = call.at;
+        if (call.value !== undefined) runOptions.time = known(values, call.value, "value");
+        runs.set(
+          call.run,
+          call.bound((move, params) => element.run(move, params, runOptions)),
+        );
+        break;
+      }
+      case "change":
+        known(runs, call.run, "run").change(call.params);
+        break;
+      case "stop":
+        known(runs, call.run, "run").stop();
+        break;
+      case "remove": {
+        const element = known(elements, call.element, "element");
+        if (call.exit === undefined) element.remove();
+        else call.exit((move, params) => element.remove(move, params));
+        break;
+      }
+      case "value":
+        values.set(call.value, engine.value(call.initial));
+        break;
+      case "set":
+        known(values, call.value, "value").set(call.n);
+        break;
+    }
+  };
+
+  const times = [...new Set([...options.times, ...calls.map((call) => call.time)])].sort(
+    (a, b) => a - b,
+  );
+  let next = 0;
+  for (const time of times) {
+    if (time > options.clock.now()) options.clock.to(time);
+    while (next < calls.length) {
+      const call = calls[next];
+      if (call === undefined || call.time > time) break;
+      apply(call);
+      next += 1;
+    }
+  }
 }

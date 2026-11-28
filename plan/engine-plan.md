@@ -106,6 +106,10 @@ engine.onCall((call) => {}); // every call, stamped with its clock time
   next tick only while something moves or a value-driven run is active; otherwise the loop sleeps. A run moves
   until its move returns `null`, so a move that holds a pose forever keeps the loop awake. `run`, `change` and `set`
   schedule a tick again. Every call is emitted to `onCall`, even one on a removed element, which does nothing.
+  `element` writes the rest pose at once, so a new element never shows at its layout place for a frame.
+- **Tools**: `check` plays a click script in Chromium slow and then overlapping, and reports followed elements
+  that jump between frames or settle elsewhere than the slow run; `replay` plays it on virtual time at 60 and 30 fps
+  and compares every shared frame; `render` draws a page on virtual time into one PNG per frame.
 
 ## Invariants
 

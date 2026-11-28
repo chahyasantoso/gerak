@@ -6,7 +6,8 @@ Current project state only. Replace stale entries rather than append history.
 
 ## Now
 
-- **Branch `engine-plan`, slices 1 to 4 of `plan/engine-plan.md` committed, no pull request yet.**
+- **Branch `engine-plan`, slices 1 to 5 of `plan/engine-plan.md` committed, no pull request yet.** Slice 5's
+  last condition, the jar page checking clean, waits on slice 6.
 - **The package:** `gerak` in `src/core`, `src/moves`, `src/dom`, `src/tools`; exports `gerak`, `gerak/moves`,
   `gerak/dom`; bin `gerak` (names `render | replay | check`, each not built). `npm run build` compiles `src` to
   `dist`; `npm run check` runs format check, typechecks, build and tests and stops at the first red step.
@@ -18,11 +19,12 @@ Current project state only. Replace stale entries rather than append history.
   `clamp` and `seeded`, the math copied from the previous repository with its tests; each move has unit tests.
 - **`dom` is built:** the frame clock and the DOM writer (one `transform` in translate, rotate, scale order,
   `opacity`, other numbers as `--name`, `detach` removes the node). E8 is green in Chromium.
-- **`tools`:** `record` is built; `replay` makes no call, and the bin's commands are not built.
-- **Red, failing at its own assertion:** E7 (replay writes no frames).
-- **E11** and the package test are green. `npm run check` is red at `test` until `tools` lands.
+- **`tools` is built:** `record` and `replay` (E7 green), and the bin: `gerak check` (a click script played slow
+  and overlapping in Chromium, reporting jumps and settled places), `gerak replay` (virtual time at 60 and 30 fps,
+  every shared frame compared) and `gerak render` (virtual time, one PNG per frame), with tests on fixture pages.
+- **`npm run check` is green:** E1–E11, the package test and every unit test.
 
 ## Next in line
 
-- **Slice 3 and 4 cold reviews**, then **slice 5:** `tools` (replay, render frames, jump check from a click
-  script), turning E7 green.
+- **Slice 5 cold review**, then **slice 6:** `engine.md`, the `moves` reference, the `AGENTS.md` a user's project
+  gets, and the jar and reel written by hand, both checking clean.

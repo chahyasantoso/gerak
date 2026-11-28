@@ -1,0 +1,299 @@
+import type { Browser, Page } from "playwright-core";
+
+/** A click script: which elements to follow, and bursts of clicks, each followed by a settle. */
+export interface Script {
+  /** Selector of the elements to follow, such as `[data-cookie]`. */
+  readonly track: string;
+  /** Attribute naming each followed element; elements with the same value are the same one. */
+  readonly name: string;
+  /** Attribute an element carries while it leaves; its jumps are reported apart. */
+  readonly leaving?: string;
+  /** Each burst is a list of [selector to click, ms after the previous click]. */
+  readonly bursts: readonly (readonly (readonly [string, number])[])[];
+  /** ms to wait after each burst; default 2500. */
+  readonly settle?: number;
+  /** A move above this many px between two frames is a jump; default 40. */
+  readonly jump?: number;
+  /** Settled places further apart than this many px differ; default 8. */
+  readonly near?: number;
+}
+
+export interface Place {
+  readonly x: number;
+  readonly y: number;
+  readonly leaving: boolean;
+}
+
+/** Where each followed element's centre is, by its name. */
+export type Seen = Record<string, Place>;
+
+export interface Frame {
+  readonly t: number;
+  readonly seen: Seen;
+}
+
+export interface Session {
+  readonly frames: readonly Frame[];
+  readonly settled: readonly Seen[];
+  readonly errors: readonly string[];
+}
+
+export async function launch(): Promise<Browser> {
+  let loaded: typeof import("playwright-core");
+  try {
+    loaded = await import("playwright-core");
+  } catch {
+    throw new Error(
+      "gerak: the tools need playwright-core; install it with `npm i -D playwright-core`",
+    );
+  }
+  return loaded.chromium.launch();
+}
+
+/** Replaces the page's clock: `performance.now()` reads a time the tool sets, and an animation
+ * frame runs only when the tool draws one. */
+export const VIRTUAL_TIME = `(() => {
+  let now = 0;
+  let queue = [];
+  let id = 0;
+  performance.now = () => now;
+  window.requestAnimationFrame = (callback) => { id += 1; queue.push({ id, callback }); return id; };
+  window.cancelAnimationFrame = (handle) => { queue = queue.filter((entry) => entry.id !== handle); };
+  window.__gerakTime = (to, draw) => {
+    now = to;
+    if (!draw) return;
+    const ready = queue;
+    queue = [];
+    for (const entry of ready) entry.callback(now);
+  };
+})();`;
+
+/** Gives the page `__gerakRead(track, name, leaving)`, the shown followed elements' centres, and
+ * `__gerakFollow(...)`, which keeps one reading per animation frame in `__gerakFrames`. */
+const READ = `(() => {
+  const read = (track, name, leaving) => {
+    const seen = {};
+    for (const element of document.querySelectorAll(track)) {
+      const box = element.getBoundingClientRect();
+      let shown = box.width > 0 && box.height > 0;
+      for (let node = element; shown && node; node = node.parentElement) {
+        const style = getComputedStyle(node);
+        if (style.display === "none" || style.visibility === "hidden" || Number(style.opacity) < 0.05)
+          shown = false;
+      }
+      const key = element.getAttribute(name);
+      if (shown && key !== null)
+        seen[key] = { x: box.x + box.width / 2, y: box.y + box.height / 2,
+          leaving: Boolean(leaving) && element.hasAttribute(leaving) };
+    }
+    return seen;
+  };
+  window.__gerakRead = read;
+  window.__gerakFrames = [];
+  window.__gerakFollow = (track, name, leaving) => {
+    const tick = (t) => {
+      window.__gerakFrames.push({ t, seen: read(track, name, leaving) });
+      requestAnimationFrame(tick);
+    };
+    requestAnimationFrame(tick);
+  };
+})();`;
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === "object" && value !== null;
+}
+
+function toSeen(value: unknown): Seen {
+  const seen: Seen = {};
+  if (!isRecord(value)) return seen;
+  for (const [name, place] of Object.entries(value)) {
+    if (!isRecord(place)) continue;
+    const { x, y, leaving } = place;
+    if (typeof x === "number" && typeof y === "number")
+      seen[name] = { x, y, leaving: leaving === true };
+  }
+  return seen;
+}
+
+function toFrames(value: unknown): Frame[] {
+  if (!Array.isArray(value)) return [];
+  const frames: Frame[] = [];
+  for (const entry of value)
+    if (isRecord(entry) && typeof entry.t === "number")
+      frames.push({ t: entry.t, seen: toSeen(entry.seen) });
+  return frames;
+}
+
+/** Calls a function the init scripts put on the page's window, with JSON arguments. */
+function callPage(page: Page, name: string, args: readonly unknown[]): Promise<unknown> {
+  return page.evaluate(
+    ({ name, args }) => {
+      const found: unknown = Reflect.get(window, name);
+      return typeof found === "function" ? Reflect.apply(found, window, args) : undefined;
+    },
+    { name, args },
+  );
+}
+
+async function readSeen(page: Page, script: Script): Promise<Seen> {
+  return toSeen(await callPage(page, "__gerakRead", [script.track, script.name, script.leaving]));
+}
+
+export interface Jump {
+  readonly name: string;
+  readonly px: number;
+  readonly at: number;
+  readonly leaving: boolean;
+}
+
+/** Every move of a followed element above `limit` px between two neighbouring frames. */
+export function jumps(frames: readonly Frame[], limit: number): Jump[] {
+  const found: Jump[] = [];
+  for (let i = 1; i < frames.length; i += 1) {
+    const before = frames[i - 1];
+    const after = frames[i];
+    if (before === undefined || after === undefined) continue;
+    for (const [name, now] of Object.entries(after.seen)) {
+      const was = before.seen[name];
+      if (was === undefined) continue;
+      const px = Math.hypot(now.x - was.x, now.y - was.y);
+      if (px > limit)
+        found.push({ name, px: Math.round(px), at: Math.round(after.t), leaving: now.leaving });
+    }
+  }
+  return found;
+}
+
+/** What differs between two readings: missing, extra, or further apart than `near` px. */
+export function differences(got: Seen, want: Seen, near: number): string[] {
+  const found: string[] = [];
+  for (const [name, place] of Object.entries(want)) {
+    const there = got[name];
+    if (there === undefined) found.push(`${name} is missing`);
+    else {
+      const off = Math.hypot(there.x - place.x, there.y - place.y);
+      if (off > near) found.push(`${name} is ${Math.round(off)} px off`);
+    }
+  }
+  for (const name of Object.keys(got)) if (want[name] === undefined) found.push(`${name} is extra`);
+  return found;
+}
+
+async function open(browser: Browser, url: string, virtual: boolean): Promise<[Page, string[]]> {
+  const page = await browser.newPage({ viewport: { width: 1280, height: 800 } });
+  const errors: string[] = [];
+  page.on("pageerror", (error) => errors.push(String(error)));
+  if (virtual) await page.addInitScript(VIRTUAL_TIME);
+  await page.addInitScript(READ);
+  await page.goto(url, { waitUntil: "load" });
+  return [page, errors];
+}
+
+/** The centre of each element the script clicks. */
+async function targets(
+  page: Page,
+  script: Script,
+): Promise<Map<string, readonly [number, number]>> {
+  const centres = new Map<string, readonly [number, number]>();
+  for (const burst of script.bursts)
+    for (const [selector] of burst) {
+      if (centres.has(selector)) continue;
+      const box = await page.locator(selector).first().boundingBox();
+      if (box === null) throw new Error(`gerak: nothing to click at ${selector}`);
+      centres.set(selector, [box.x + box.width / 2, box.y + box.height / 2]);
+    }
+  return centres;
+}
+
+/** Plays the script in real time, reading the followed elements on every animation frame; `slow`
+ * spaces every click by the settle time, so nothing overlaps. */
+export async function realSession(
+  browser: Browser,
+  url: string,
+  script: Script,
+  slow: boolean,
+): Promise<Session> {
+  const [page, errors] = await open(browser, url, false);
+  await page.waitForTimeout(500);
+  const centres = await targets(page, script);
+  await callPage(page, "__gerakFollow", [script.track, script.name, script.leaving]);
+  const settle = script.settle ?? 2500;
+  const settled: Seen[] = [];
+  for (const burst of script.bursts) {
+    for (const [selector, wait] of burst) {
+      await page.waitForTimeout(slow && wait > 0 ? settle : wait);
+      const centre = centres.get(selector);
+      if (centre !== undefined) await page.mouse.click(centre[0], centre[1]);
+    }
+    await page.waitForTimeout(settle);
+    settled.push(await readSeen(page, script));
+  }
+  const frames = toFrames(await page.evaluate(() => Reflect.get(window, "__gerakFrames")));
+  await page.close();
+  return { frames, settled, errors };
+}
+
+/** Plays the script on virtual time: a frame every `1000 / fps` ms, each click at its own time
+ * between frames, and the followed elements read after every frame. */
+export async function virtualSession(
+  browser: Browser,
+  url: string,
+  script: Script,
+  fps: number,
+): Promise<Session> {
+  const [page, errors] = await open(browser, url, true);
+  const centres = await targets(page, script);
+  const frames: Frame[] = [];
+  const settled: Seen[] = [];
+  const step = 1000 / fps;
+  let drawn = 0;
+  const drawUntil = async (time: number): Promise<void> => {
+    while ((drawn + 1) * step <= time) {
+      drawn += 1;
+      await callPage(page, "__gerakTime", [drawn * step, true]);
+      frames.push({ t: drawn * step, seen: await readSeen(page, script) });
+    }
+  };
+  const settle = script.settle ?? 2500;
+  let clickAt = 0;
+  for (const burst of script.bursts) {
+    for (const [selector, wait] of burst) {
+      clickAt += wait;
+      await drawUntil(clickAt);
+      await callPage(page, "__gerakTime", [clickAt, false]);
+      const centre = centres.get(selector);
+      if (centre !== undefined) await page.mouse.click(centre[0], centre[1]);
+    }
+    clickAt += settle;
+    await drawUntil(clickAt);
+    settled.push(await readSeen(page, script));
+  }
+  await page.close();
+  return { frames, settled, errors };
+}
+
+/** Draws the page on virtual time at `fps` for `ms`, handing each frame's screenshot to `keep`. */
+export async function render(
+  browser: Browser,
+  url: string,
+  options: {
+    readonly ms: number;
+    readonly fps: number;
+    readonly width: number;
+    readonly height: number;
+  },
+  keep: (index: number, png: Buffer) => Promise<void>,
+): Promise<number> {
+  const page = await browser.newPage({
+    viewport: { width: options.width, height: options.height },
+  });
+  await page.addInitScript(VIRTUAL_TIME);
+  await page.goto(url, { waitUntil: "load" });
+  const count = Math.floor((options.ms * options.fps) / 1000) + 1;
+  for (let index = 0; index < count; index += 1) {
+    await callPage(page, "__gerakTime", [(index * 1000) / options.fps, true]);
+    await keep(index, await page.screenshot({ animations: "disabled" }));
+  }
+  await page.close();
+  return count;
+}
