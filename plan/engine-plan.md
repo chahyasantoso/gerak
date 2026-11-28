@@ -85,8 +85,9 @@ engine.onCall((call) => {}); // every call, stamped with its clock time
   A property no run in the lane has written yet starts from what is below the lane for a `replace` lane (so a hover
   takes over from where the element is), and from 0, or 1 where the table multiplies, for an `add` lane.
 - **Rest**: when a run returns `null`, its last pose stays as its lane's rest pose until the lane is released, so nothing moves back.
-  The last pose is the move's pose at the last whole ms of its own time at which it returned one, found by the engine,
-  so it does not depend on which frame saw the `null`.
+  A move that returns `null` at a time returns `null` at every later time. For a run on the clock, the last pose is
+  the move's pose at the last whole ms of its own time at which it returned one, found by the engine, so it does not
+  depend on which frame saw the `null`. For a run on a value, it is the pose at the last value it was given.
 - **Frame**: on each tick the engine computes every moving element's pose, hands it to the writer, and schedules the
   next tick only while something moves or a value-driven run is active; otherwise the loop sleeps. `run`, `change`
   and `set` schedule a tick again.
@@ -98,7 +99,7 @@ Each has one owner and a test that fails before the change.
 | # | Invariant | Owner | Test |
 | --- | --- | --- | --- |
 | E1 | An element's pose at a time depends only on the calls made and their times, never on which frames were drawn. | `core` engine | the same calls stepped at 60 Hz, at 144 Hz and at random gaps give equal poses at the same times |
-| E2 | A run started or changed mid-motion keeps the pose and the speed continuous at the switch. | `core` engine | three `springTo` runs 80 ms apart, and a `change` mid-ease: no pose step above 0.5 px between 1 ms samples, and speed steps only by what the new move sets |
+| E2 | A run started or changed mid-motion keeps the pose and the speed continuous at the switch. | `core` engine | three spring runs 80 ms apart, and a `change` mid-ease: no pose step above 0.5 px between 1 ms samples, and speed steps only by what the new move sets |
 | E3 | Lanes compose by order: `replace` lanes blend over what is below by weight, `add` lanes combine by the one table. | `core` compose | a `wobble` lane adds to `main`'s `x`; a fade lane multiplies `opacity`; a `walk` lane at weight 0.3 gives 30% of the way from `main`'s pose to its own |
 | E10 | A `replace` lane takes over from where the element is and, released, hands back with no jump. | `core` compose | a hover lane's first run starts at the pose below it; `release(hover, { ms: 200 })` shows no step above 0.5 px between 1 ms samples, and ends showing `main` exactly |
 | E9 | A new run takes over only the properties it returns, and starts from its own lane's pose and speed. | `core` engine | an `x`-only spring started mid-arc leaves the arc's `y` unchanged; a `main` re-target during a wobble shows no step of the wobble's size |
