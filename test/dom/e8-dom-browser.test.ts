@@ -28,10 +28,12 @@ const PAGE = `<!doctype html>
       import { createDomWriter, createFrameClock } from "gerak/dom";
       const engine = createEngine({ clock: createFrameClock(), writer: createDomWriter() });
       const node = document.getElementById("box");
-      const rest = { x: 0, y: 0, rotate: 0, scale: 1, opacity: 1, glow: 0 };
+      const rest = { x: 0, y: 0, rotate: 0, scale: 1, scaleX: 1, scaleY: 1, opacity: 1, glow: 0 };
       const el = engine.element(node, rest);
       const move = (t) =>
-        t > 300 ? null : { x: (40 * t) / 300, y: 10, rotate: 15, scale: 1.5, opacity: 0.5, glow: 0.7 };
+        t > 300
+          ? null
+          : { x: (40 * t) / 300, y: 10, rotate: 15, scale: 1.5, scaleX: 2, scaleY: 0.5, opacity: 0.5, glow: 0.7 };
       el.run(move, {});
       window.removeBox = () => el.remove();
       window.ready = true;
@@ -64,7 +66,7 @@ afterAll(async () => {
 });
 
 describe("E8: the DOM writer writes the pose, and the loop asks no frame while idle", () => {
-  it("writes x, y, rotate and scale as one transform, opacity, and a CSS variable", async () => {
+  it("writes x, y, rotate and the scales as one transform, opacity, and a CSS variable", async () => {
     const written = await page.evaluate(() => {
       const node = document.getElementById("box");
       if (node === null) return null;
@@ -73,7 +75,8 @@ describe("E8: the DOM writer writes the pose, and the loop asks no frame while i
       return {
         x: matrix.e,
         y: matrix.f,
-        scale: Math.hypot(matrix.a, matrix.b),
+        across: Math.hypot(matrix.a, matrix.b),
+        down: Math.hypot(matrix.c, matrix.d),
         rotate: (Math.atan2(matrix.b, matrix.a) * 180) / Math.PI,
         opacity: Number(style.opacity),
         glow: node.style.getPropertyValue("--glow").trim(),
@@ -83,7 +86,8 @@ describe("E8: the DOM writer writes the pose, and the loop asks no frame while i
     expect(written).not.toBeNull();
     expect(written?.x).toBeCloseTo(40, 3);
     expect(written?.y).toBeCloseTo(10, 3);
-    expect(written?.scale).toBeCloseTo(1.5, 3);
+    expect(written?.across).toBeCloseTo(3, 3);
+    expect(written?.down).toBeCloseTo(0.75, 3);
     expect(written?.rotate).toBeCloseTo(15, 3);
     expect(written?.opacity).toBeCloseTo(0.5, 3);
     expect(written?.glow).toBe("0.7");

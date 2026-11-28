@@ -62,8 +62,8 @@ engine.onCall((call) => {}); // every call, stamped with its clock time
   `performance.now()`, `schedule` is `requestAnimationFrame`); `core` gives a manual clock (`schedule` only notes
   the request, and the caller moves `now` with `to(time)` or `step(ms)`, each running the ticks scheduled before it).
   A call is stamped with `clock.now()` when it is made.
-- **Writer**: how a pose reaches the screen. The `dom` writer turns `x`, `y` (px), `rotate` (deg) and `scale` into
-  one `transform`, translate first, then rotate, then scale; `opacity` into opacity; and any other number `n` into
+- **Writer**: how a pose reaches the screen. The `dom` writer turns `x`, `y` (px), `rotate` (deg), `scale`, `scaleX`
+  and `scaleY` into one `transform`, translate first, then rotate, then the scales in that order; `opacity` into opacity; and any other number `n` into
   the CSS variable `--n`. `detach` removes the node.
   `core` gives a collecting writer that only stores each frame's poses, for tests and replay checks.
 - **Lane**: a named layer on an element; each lane holds the runs that move it. A run goes in `main` unless it
