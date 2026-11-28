@@ -8,8 +8,9 @@ Current project state only. Replace stale entries rather than append history.
 
 - **Branch `engine-plan`, slices 1 to 6 of `plan/engine-plan.md` committed, no pull request yet.**
 - **The package:** `gerak` in `src/core`, `src/moves`, `src/dom`, `src/tools`; exports `gerak`, `gerak/moves`,
-  `gerak/dom`; bin `gerak` with `check`, `replay` and `render`. It ships `docs/engine.md`, `docs/moves.md` and
-  `docs/AGENTS.user.md`.
+  `gerak/dom`; bin `gerak` with `check`, `replay` and `render`. It ships `docs/engine.md` (11.2k characters, its moves
+  section generated from the source) and `docs/AGENTS.user.md`, which names it as the only document and names the
+  one check that is enough for each kind of page.
 - **`core`:** the engine (elements, lanes with modes, order, weight and release, runs with `at`, `time`, `change`
   and `stop`, removal with an exit, values kept with their set times, `onCall`), the manual clock and the
   collecting writer. A new element gets its rest pose at once.

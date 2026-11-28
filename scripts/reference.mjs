@@ -4,16 +4,15 @@ import ts from "typescript";
 
 const root = fileURLToPath(new URL("..", import.meta.url));
 const entry = `${root}src/moves/index.ts`;
-const target = `${root}docs/moves.md`;
+const target = `${root}docs/engine.md`;
+const START = "<!-- moves: written from the source by npm run reference -->";
+const END = "<!-- end of moves -->";
 
-const GROUPS = [
-  ["Moves", ["springTo", "easeTo", "arc", "kick", "throwOut"]],
-  ["Curves", ["ease", "backEase", "springEase"]],
-  ["Math", ["spring", "springMemory", "mix", "clamp", "seeded"]],
-];
+const MOVES = ["springTo", "easeTo", "arc", "kick", "throwOut"];
+const FUNCTIONS = ["backEase", "springEase", "seeded", "mix", "clamp", "spring", "springMemory"];
 
-/** The reference page for `gerak/moves`, written from the exports' types and doc comments. */
-export function reference() {
+/** The moves section of `engine.md`, written from `gerak/moves`' types and doc comments. */
+export function movesSection() {
   const program = ts.createProgram([entry], {
     module: ts.ModuleKind.NodeNext,
     moduleResolution: ts.ModuleResolutionKind.NodeNext,
@@ -24,97 +23,70 @@ export function reference() {
     noEmit: true,
   });
   const checker = program.getTypeChecker();
-  const source = program.getSourceFile(entry);
-  const module = checker.getSymbolAtLocation(source);
+  const module = checker.getSymbolAtLocation(program.getSourceFile(entry));
   const exports = new Map(
     checker.getExportsOfModule(module).map((symbol) => {
       const real = symbol.flags & ts.SymbolFlags.Alias ? checker.getAliasedSymbol(symbol) : symbol;
       return [symbol.getName(), real];
     }),
   );
-  const doc = (symbol) => ts.displayPartsToString(symbol.getDocumentationComment(checker)).trim();
-  const flat = (text) => text.replace(/\s+/g, " ");
-  const lines = [
-    "# gerak/moves",
-    "",
-    "Every export of `gerak/moves`, generated from its source. [engine.md](engine.md) explains how moves run;",
-    "each move here is `(t, start, params) => pose | null`, passed to `element.run(move, params)`.",
-    "",
-  ];
-  const params = (name) => exports.get(`${name[0].toUpperCase()}${name.slice(1)}Params`);
-  for (const [title, names] of GROUPS) {
-    lines.push(`## ${title}`, "");
-    for (const name of names) {
-      const symbol = exports.get(name);
-      if (symbol === undefined) throw new Error(`reference: gerak/moves has no export ${name}`);
-      const declaration = symbol.valueDeclaration ?? symbol.declarations?.[0];
-      const type = checker.getTypeOfSymbolAtLocation(symbol, declaration);
-      lines.push(`### \`${name}\``, "", doc(symbol), "");
-      const shape = title === "Moves" ? params(name) : undefined;
-      if (shape !== undefined) {
-        lines.push(`\`${name}(t, start, params)\`, with params:`, "");
-        const declared = checker.getDeclaredTypeOfSymbol(shape);
-        for (const member of checker.getPropertiesOfType(declared)) {
-          const memberType = checker.getTypeOfSymbolAtLocation(member, declaration);
-          const optional = member.flags & ts.SymbolFlags.Optional ? "?" : "";
-          const note = doc(member);
-          lines.push(
-            `- \`${member.getName()}${optional}: ${flat(checker.typeToString(memberType))}\`${note ? ` — ${note}` : ""}`,
-          );
-        }
-        if (shape.getName() === "SpringToParams" || shape.getName() === "KickParams") {
-          const base = exports.get("SpringParams");
-          if (base !== undefined && doc(base)) lines.push("", doc(base));
-        }
-      } else if (name === "ease") {
-        lines.push(
-          `Curves: ${checker
-            .getPropertiesOfType(type)
-            .map((p) => `\`${p.getName()}\``)
-            .join(", ")}.`,
-        );
-      } else {
-        lines.push("```ts", `${name}: ${flat(checker.typeToString(type))}`, "```");
-      }
-      lines.push("");
-    }
-  }
-  lines.push("## Types", "");
-  for (const name of ["Ease", "SpringOptions", "SpringState"]) {
+  const get = (name) => {
     const symbol = exports.get(name);
-    if (symbol === undefined) throw new Error(`reference: gerak/moves has no type ${name}`);
-    const declared = checker.getDeclaredTypeOfSymbol(symbol);
-    const members = checker.getPropertiesOfType(declared);
-    const shape =
-      members.length === 0
-        ? flat(checker.typeToString(declared, undefined, ts.TypeFormatFlags.InTypeAlias))
-        : `{ ${members
-            .map((member) => {
-              const declaration = member.valueDeclaration ?? member.declarations?.[0];
-              return `${member.getName()}: ${flat(checker.typeToString(checker.getTypeOfSymbolAtLocation(member, declaration)))}`;
-            })
-            .join("; ")} }`;
+    if (symbol === undefined) throw new Error(`reference: gerak/moves has no export ${name}`);
+    return symbol;
+  };
+  const doc = (symbol) =>
+    ts.displayPartsToString(symbol.getDocumentationComment(checker)).trim().replace(/\s+/g, " ");
+  const typeOf = (symbol) =>
+    checker.getTypeOfSymbolAtLocation(symbol, symbol.valueDeclaration ?? symbol.declarations?.[0]);
+
+  const lines = [START, ""];
+  const said = new Set();
+  for (const name of MOVES) {
+    const shape = get(`${name[0].toUpperCase()}${name.slice(1)}Params`);
+    const members = checker.getPropertiesOfType(checker.getDeclaredTypeOfSymbol(shape));
+    const keys = members.map(
+      (m) => `${m.getName()}${m.flags & ts.SymbolFlags.Optional ? "?" : ""}`,
+    );
+    const notes = members
+      .map((m) => (doc(m) ? `\`${m.getName()}\`: ${doc(m)}` : ""))
+      .filter((note) => note !== "" && !said.has(note));
+    for (const note of notes) said.add(note);
     lines.push(
-      `### \`${name}\``,
-      "",
-      doc(symbol),
-      "",
-      "```ts",
-      `type ${name} = ${shape}`,
-      "```",
-      "",
+      `- **\`${name}\`** \`{ ${keys.join(", ")} }\`. ${doc(get(name))} ${notes.join(" ")}`.trim(),
     );
   }
-  return `${lines.join("\n").trimEnd()}\n`;
+  lines.push("", `Spring moves: ${doc(get("SpringParams"))}`, "");
+  const curves = checker.getPropertiesOfType(typeOf(get("ease"))).map((p) => p.getName());
+  lines.push(
+    `Curves, each \`(u) => number\`: \`ease.\` ${curves.map((c) => `\`${c}\``).join(", ")}.`,
+  );
+  for (const name of FUNCTIONS) {
+    const symbol = get(name);
+    const [signature] = checker.getSignaturesOfType(typeOf(symbol), ts.SignatureKind.Call);
+    const args =
+      signature === undefined ? "" : signature.parameters.map((p) => p.getName()).join(", ");
+    lines.push(`- \`${name}(${args})\`: ${doc(symbol)}`);
+  }
+  lines.push("", END);
+  return lines.join("\n");
+}
+
+/** `engine.md` with its moves section rewritten. */
+export function withMoves(page) {
+  const start = page.indexOf(START);
+  const end = page.indexOf(END);
+  if (start < 0 || end < start) throw new Error("reference: engine.md has no moves markers");
+  return `${page.slice(0, start)}${movesSection()}${page.slice(end + END.length)}`;
 }
 
 if (process.argv[1] === fileURLToPath(import.meta.url)) {
-  const text = reference();
+  const current = readFileSync(target, "utf8");
+  const next = withMoves(current);
   if (process.argv.includes("--check")) {
-    const current = readFileSync(target, "utf8");
-    if (current !== text) {
-      console.error("docs/moves.md is out of date; run npm run reference");
+    if (current !== next) {
+      console.error("docs/engine.md's moves section is out of date; run npm run reference");
       process.exitCode = 1;
     }
-  } else writeFileSync(target, text);
+  } else writeFileSync(target, next);
 }

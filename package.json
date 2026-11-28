@@ -11,7 +11,6 @@
   "files": [
     "dist",
     "docs/engine.md",
-    "docs/moves.md",
     "docs/AGENTS.user.md"
   ],
   "exports": {
