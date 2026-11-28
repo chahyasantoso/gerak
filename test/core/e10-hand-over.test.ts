@@ -45,4 +45,29 @@ describe("E10: a replace lane takes over from where the element is and hands bac
     expect(b.writer.poseAt(node, 850)).toEqual(b.writer.poseAt(plain, 850));
     expect(b.writer.poseAt(node, 1100)).toEqual(b.writer.poseAt(plain, 1100));
   });
+
+  it("a run started during the release's fade brings the lane back with no jump", () => {
+    const b = bench();
+    const node: Node = { name: "re-hovered" };
+    const plain: Node = { name: "main-only" };
+    const el = b.engine.element(node, REST);
+    const reference = b.engine.element(plain, REST);
+    el.lane("hover", { mode: "replace", order: 2 });
+    el.run(glide, { to: { x: 40 } });
+    reference.run(glide, { to: { x: 40 } });
+    const ms = everyMs(0, 2000);
+    drive(
+      b.clock,
+      ms,
+      new Map([
+        [200, () => el.run(glide, { to: { x: 80 } }, { lane: "hover" })],
+        [600, () => el.release("hover", { ms: 200 })],
+        [700, () => el.run(glide, { to: { x: 70 } }, { lane: "hover" })],
+      ]),
+    );
+
+    expect(largestStep(track(b, node, "x", ms, REST))).toBeLessThan(0.5);
+    expect(read(b, node, "x", 2000, REST)).toBeCloseTo(70, 1);
+    expect(read(b, node, "x", 2000, REST) - read(b, plain, "x", 2000, REST)).toBeGreaterThan(20);
+  });
 });

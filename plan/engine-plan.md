@@ -63,9 +63,9 @@ engine.onCall((call) => {}); // every call, stamped with its clock time
   the request, and the caller moves `now` with `to(time)` or `step(ms)`, each running the ticks scheduled before it).
   A call is stamped with `clock.now()` when it is made.
 - **Writer**: how a pose reaches the screen. The `dom` writer turns `x`, `y` (px), `rotate` (deg), `scale`, `scaleX`
-  and `scaleY` into one `transform`, translate first, then rotate, then the scales in that order; `opacity` into opacity; and any other number `n` into
-  the CSS variable `--n`. `detach` removes the node.
-  `core` gives a collecting writer that only stores each frame's poses, for tests and replay checks.
+  and `scaleY` into one `transform`, translate first, then rotate, then the scales in that order; `opacity` into
+  opacity; and any other number `n` into the CSS variable `--n`. `detach` removes the node. `core` gives a
+  collecting writer that only stores each frame's poses, for tests and replay checks.
 - **Lane**: a named layer on an element; each lane holds the runs that move it. A run goes in `main` unless it
   names another lane, and a lane named in `run` without being declared is an `add` lane. Same lane: a new run
   re-targets. Different lanes: they compose, so a wobble adds on top of the travel and neither cancels the other.
@@ -75,10 +75,16 @@ engine.onCall((call) => {}); // every call, stamped with its clock time
   - An `add` lane combines into what is below it by one table: `scale`, `scaleX`, `scaleY` and `opacity` multiply;
     every other number adds.
   - `release(lane, { ms })` fades the lane's weight to 0 over `ms` and then empties it, so what is below shows
-    again with no jump.
+    again with no jump. A run started in the lane during the fade turns the weight back up at the same rate, so a
+    quick re-hover returns with no jump; a run started after the lane emptied starts it afresh.
 - **Replace per property**: a new run takes over, in its lane, only the properties it returns; older runs in that
   lane keep moving the rest. The engine learns a move's properties by calling it once at `t = 0`. A cookie still
-  arcing in keeps dropping in `y` while a new spring shifts its `x`.
+  arcing in keeps dropping in `y` while a new spring shifts its `x`. Takeover is for good: once a later run has
+  returned a property, no older run in that lane shows it again, and a run with every property taken over is
+  dropped, so its `change` and `stop` do nothing.
+- **Start times**: a run starts at `at`, or now when `at` is absent or earlier than now. Before a run starts, `change`
+  replaces its params and `stop` cancels it; once started, `change` begins a new start from the run's own pose and
+  speed, and `stop` freezes it.
 - **Start from current, per lane**: before a run takes over, the engine reads its lane's own pose at the run's start
   and 1 ms earlier, for the properties it takes over, and gives the move that pose and the speed between them. It
   never reads the element's combined pose, which would count other lanes twice. A move never reports its own speed.
@@ -101,7 +107,7 @@ Each has one owner and a test that fails before the change.
 | E1 | An element's pose at a time depends only on the calls made and their times, never on which frames were drawn. | `core` engine | the same calls stepped at 60 Hz, at 144 Hz and at random gaps give equal poses at the same times |
 | E2 | A run started or changed mid-motion keeps the pose and the speed continuous at the switch. | `core` engine | three spring runs 80 ms apart, and a `change` mid-ease: no pose step above 0.5 px between 1 ms samples, and speed steps only by what the new move sets |
 | E3 | Lanes compose by order: `replace` lanes blend over what is below by weight, `add` lanes combine by the one table. | `core` compose | a `wobble` lane adds to `main`'s `x`; a fade lane multiplies `opacity`; a `walk` lane at weight 0.3 gives 30% of the way from `main`'s pose to its own |
-| E10 | A `replace` lane takes over from where the element is and, released, hands back with no jump. | `core` compose | a hover lane's first run starts at the pose below it; `release(hover, { ms: 200 })` shows no step above 0.5 px between 1 ms samples, and ends showing `main` exactly |
+| E10 | A `replace` lane takes over from where the element is and, released, hands back with no jump. | `core` compose | a hover lane's first run starts at the pose below it; `release(hover, { ms: 200 })` shows no step above 0.5 px between 1 ms samples, and ends showing `main` exactly; a hover run started during the fade brings the lane back with no such step |
 | E9 | A new run takes over only the properties it returns, and starts from its own lane's pose and speed. | `core` engine | an `x`-only spring started mid-arc leaves the arc's `y` unchanged; a `main` re-target during a wobble shows no step of the wobble's size |
 | E4 | A run with a later `at` starts exactly then. | `core` engine | six runs staggered by 80 ms each start at their time to the ms |
 | E5 | A run on a value follows the value's `set` calls. | `core` value | a move on `engine.value` reads the set numbers in order; a `set` wakes a sleeping loop |
