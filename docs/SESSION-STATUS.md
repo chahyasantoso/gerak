@@ -22,4 +22,5 @@ Current project state only. Replace stale entries rather than append history.
 
 ## Next in line
 
-- **Slice 1 cold review**, then **slice 2:** the `core` engine, turning E1–E6, E9 and E10 green.
+- **Slice 2:** the `core` engine, turning E1–E6, E9 and E10 green. Slice 1's cold review is done and its fixes are
+  committed.
