@@ -1,0 +1,34 @@
+# Agent instructions
+
+Rules only. Nothing here narrates: no incident story, no history, no rationale. A rule worth keeping
+is one line, and a rule this file does not carry is not a rule.
+
+## Read these first, in this order
+
+1. [docs/SESSION-STATUS.md](docs/SESSION-STATUS.md) is the only document allowed to claim what has
+   landed, and it states current state only. Rewrite the entry your slice makes stale rather than
+   appending one beside it, and verify a claim against the pull request or the tree before writing it.
+2. [plan/engine-plan.md](plan/engine-plan.md) is the plan being built.
+
+## Reference
+
+- `C:\Data\dev\motion5\motion5` is the previous repository. Copy from it only what the plan names, each piece
+  with its tests; never import from it.
+- `C:\Data\dev\motion5\agent-cost-jar-measure` holds the jar brief, the defect script and the plain baseline
+  for the measure.
+
+## Rules
+
+- Write the invariant first, name its single owner, and add the test that fails without the change.
+- One owner per question. Two owners for one question is the defect this project cares most about.
+- Read a closed union with an exhaustive `switch` over every member, never with a predicate chain or
+  a ternary whose else arm nobody wrote down.
+- No `any` and no unchecked cast.
+- Never weaken a failing test, and delete a gate's test only in the commit that deletes the gate.
+- A comment states behavior, in at most 3 lines and 200 characters, and cites nothing: no issue
+  number, decision record, phase, slice or history reference.
+- Prettier formats code, not markdown: run `npm run format` before committing.
+- Never mix a formatting pass with a behavior change.
+- A plan holds current decisions only; git holds its revisions.
+- A plan's goal opens with who uses it and what they do with it, in one or two sentences, before what the code does.
+- Write and edit files with the file tools, not a shell heredoc.
