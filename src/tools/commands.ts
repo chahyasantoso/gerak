@@ -11,7 +11,8 @@ import {
   type Script,
   type Session,
 } from "./page.ts";
-import { serve } from "./serve.ts";
+import { serve, type Served } from "./serve.ts";
+import type { Browser } from "playwright-core";
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null;
@@ -39,8 +40,8 @@ export function parseScript(text: string): Script {
     return burst.map((click: unknown): readonly [string, number] => {
       if (!Array.isArray(click)) throw new TypeError("gerak: a click is [selector, ms]");
       const [selector, wait] = click;
-      if (typeof selector !== "string" || typeof wait !== "number")
-        throw new TypeError("gerak: a click is [selector, ms]");
+      if (typeof selector !== "string" || typeof wait !== "number" || !(wait >= 0))
+        throw new TypeError("gerak: a click is [selector, ms], with ms 0 or more");
       return [selector, wait];
     });
   });
@@ -57,6 +58,8 @@ export function parseScript(text: string): Script {
 
 export interface SessionReport {
   readonly frames: number;
+  /** The most followed elements any frame showed; a check that followed none is not clean. */
+  readonly followed: number;
   readonly pageErrors: readonly string[];
   readonly jumps: number;
   readonly jumpsStaying: number;
@@ -83,6 +86,7 @@ function summary(session: Session, script: Script, reference?: Session): Session
         );
   return {
     frames: session.frames.length,
+    followed: Math.max(0, ...session.frames.map((frame) => Object.keys(frame.seen).length)),
     pageErrors: session.errors,
     jumps: found.length,
     jumpsStaying: found.filter((jump) => !jump.leaving).length,
@@ -93,26 +97,40 @@ function summary(session: Session, script: Script, reference?: Session): Session
 
 function cleanOf(report: SessionReport): boolean {
   return (
-    report.pageErrors.length === 0 && report.jumpsStaying === 0 && report.settledOff.length === 0
+    report.followed > 0 &&
+    report.pageErrors.length === 0 &&
+    report.jumpsStaying === 0 &&
+    report.settledOff.length === 0
   );
+}
+
+/** Serves `root`, opens Chromium, and hands both to `use`; closes them however `use` ends. */
+async function withBrowser<T>(
+  root: string,
+  use: (browser: Browser, served: Served) => Promise<T>,
+): Promise<T> {
+  const served = await serve(root);
+  let browser: Browser | undefined;
+  try {
+    browser = await launch();
+    return await use(browser, served);
+  } finally {
+    await browser?.close();
+    await served.close();
+  }
 }
 
 /** Plays the script in a real browser twice, slow and overlapping: clean when no followed element
  * jumps, no page error happens, and the overlapping clicks settle where the slow ones did. */
-export async function checkPage(root: string, path: string, script: Script): Promise<CheckReport> {
-  const served = await serve(root);
-  const browser = await launch();
-  try {
+export function checkPage(root: string, path: string, script: Script): Promise<CheckReport> {
+  return withBrowser(root, async (browser, served) => {
     const url = new URL(path, served.url).href;
     const reference = await realSession(browser, url, script, true);
     const fast = await realSession(browser, url, script, false);
     const slow = summary(reference, script);
     const overlapping = summary(fast, script, reference);
     return { clean: cleanOf(slow) && cleanOf(overlapping), slow, overlapping };
-  } finally {
-    await browser.close();
-    await served.close();
-  }
+  });
 }
 
 export interface ReplayReport {
@@ -123,14 +141,8 @@ export interface ReplayReport {
 
 /** Plays the script on virtual time twice at 60 fps and once at 30 fps: the same clicks at the same
  * times must place every followed element the same at every shared frame. */
-export async function replayPage(
-  root: string,
-  path: string,
-  script: Script,
-): Promise<ReplayReport> {
-  const served = await serve(root);
-  const browser = await launch();
-  try {
+export function replayPage(root: string, path: string, script: Script): Promise<ReplayReport> {
+  return withBrowser(root, async (browser, served) => {
     const url = new URL(path, served.url).href;
     const first = await virtualSession(browser, url, script, 60);
     const again = await virtualSession(browser, url, script, 60);
@@ -147,17 +159,20 @@ export async function replayPage(
         for (const d of differences(shared.seen, frame.seen, 0.5))
           found.push(`frame ${i} at ${Math.round(frame.t)} ms, at 30 fps: ${d}`);
     });
+    if (again.frames.length !== first.frames.length)
+      found.push(
+        `the second run drew ${again.frames.length} frames, the first ${first.frames.length}`,
+      );
     for (const errors of [first.errors, again.errors, half.errors])
       for (const error of errors) found.push(`page error: ${error}`);
+    const followed = Math.max(0, ...first.frames.map((frame) => Object.keys(frame.seen).length));
+    if (followed === 0) found.push(`no frame showed an element matching ${script.track}`);
     return {
       same: found.length === 0,
       frames: first.frames.length,
       differences: found.slice(0, 20),
     };
-  } finally {
-    await browser.close();
-    await served.close();
-  }
+  });
 }
 
 /** Renders the page on virtual time into numbered PNG files in `out`; returns how many. */
@@ -173,16 +188,11 @@ export async function renderPage(
   },
 ): Promise<number> {
   await mkdir(options.out, { recursive: true });
-  const served = await serve(root);
-  const browser = await launch();
-  try {
-    return await render(browser, new URL(path, served.url).href, options, (index, png) =>
+  return withBrowser(root, (browser, served) =>
+    render(browser, new URL(path, served.url).href, options, (index, png) =>
       writeFile(join(options.out, `frame-${String(index).padStart(5, "0")}.png`), png),
-    );
-  } finally {
-    await browser.close();
-    await served.close();
-  }
+    ),
+  );
 }
 
 export async function readScript(file: string): Promise<Script> {

@@ -56,20 +56,24 @@ export const VIRTUAL_TIME = `(() => {
   let now = 0;
   let queue = [];
   let id = 0;
+  const cancelled = new Set();
   performance.now = () => now;
   window.requestAnimationFrame = (callback) => { id += 1; queue.push({ id, callback }); return id; };
-  window.cancelAnimationFrame = (handle) => { queue = queue.filter((entry) => entry.id !== handle); };
+  window.cancelAnimationFrame = (handle) => { cancelled.add(handle); };
   window.__gerakTime = (to, draw) => {
     now = to;
     if (!draw) return;
     const ready = queue;
     queue = [];
-    for (const entry of ready) entry.callback(now);
+    for (const entry of ready) {
+      if (cancelled.delete(entry.id)) continue;
+      try { entry.callback(now); } catch (error) { setTimeout(() => { throw error; }); }
+    }
   };
 })();`;
 
-/** Gives the page `__gerakRead(track, name, leaving)`, the shown followed elements' centres, and
- * `__gerakFollow(...)`, which keeps one reading per animation frame in `__gerakFrames`. */
+/** Gives the page `__gerakRead(track, name, leaving)`, the followed elements' centres, and
+ * `__gerakFollow(...)`, which reads once per frame after every animation callback of that frame. */
 const READ = `(() => {
   const read = (track, name, leaving) => {
     const seen = {};
@@ -92,7 +96,7 @@ const READ = `(() => {
   window.__gerakFrames = [];
   window.__gerakFollow = (track, name, leaving) => {
     const tick = (t) => {
-      window.__gerakFrames.push({ t, seen: read(track, name, leaving) });
+      setTimeout(() => window.__gerakFrames.push({ t, seen: read(track, name, leaving) }), 0);
       requestAnimationFrame(tick);
     };
     requestAnimationFrame(tick);
@@ -146,18 +150,20 @@ export interface Jump {
   readonly leaving: boolean;
 }
 
-/** Every move of a followed element above `limit` px between two neighbouring frames. */
+/** Every move of a followed element above `limit` px between two neighbouring frames; a frame later
+ * than 1/60 s allows that many times the limit, so a slow frame is not a jump. */
 export function jumps(frames: readonly Frame[], limit: number): Jump[] {
   const found: Jump[] = [];
   for (let i = 1; i < frames.length; i += 1) {
     const before = frames[i - 1];
     const after = frames[i];
     if (before === undefined || after === undefined) continue;
+    const allowed = limit * Math.max(1, (after.t - before.t) / (1000 / 60));
     for (const [name, now] of Object.entries(after.seen)) {
       const was = before.seen[name];
       if (was === undefined) continue;
       const px = Math.hypot(now.x - was.x, now.y - was.y);
-      if (px > limit)
+      if (px > allowed)
         found.push({ name, px: Math.round(px), at: Math.round(after.t), leaving: now.leaving });
     }
   }
@@ -185,8 +191,14 @@ async function open(browser: Browser, url: string, virtual: boolean): Promise<[P
   page.on("pageerror", (error) => errors.push(String(error)));
   if (virtual) await page.addInitScript(VIRTUAL_TIME);
   await page.addInitScript(READ);
-  await page.goto(url, { waitUntil: "load" });
+  await loaded(page, url);
   return [page, errors];
+}
+
+/** Opens the page and waits until its network is quiet and its fonts are ready. */
+async function loaded(page: Page, url: string): Promise<void> {
+  await page.goto(url, { waitUntil: "networkidle" });
+  await page.evaluate(() => document.fonts.ready.then(() => undefined));
 }
 
 /** The centre of each element the script clicks. */
@@ -200,7 +212,12 @@ async function targets(
       if (centres.has(selector)) continue;
       const box = await page.locator(selector).first().boundingBox();
       if (box === null) throw new Error(`gerak: nothing to click at ${selector}`);
-      centres.set(selector, [box.x + box.width / 2, box.y + box.height / 2]);
+      const x = box.x + box.width / 2;
+      const y = box.y + box.height / 2;
+      const view = page.viewportSize();
+      if (view !== null && (x < 0 || y < 0 || x > view.width || y > view.height))
+        throw new Error(`gerak: ${selector} is outside the ${view.width}x${view.height} page`);
+      centres.set(selector, [x, y]);
     }
   return centres;
 }
@@ -214,7 +231,7 @@ export async function realSession(
   slow: boolean,
 ): Promise<Session> {
   const [page, errors] = await open(browser, url, false);
-  await page.waitForTimeout(500);
+  await page.waitForTimeout(1000);
   const centres = await targets(page, script);
   await callPage(page, "__gerakFollow", [script.track, script.name, script.leaving]);
   const settle = script.settle ?? 2500;
@@ -248,7 +265,7 @@ export async function virtualSession(
   const step = 1000 / fps;
   let drawn = 0;
   const drawUntil = async (time: number): Promise<void> => {
-    while ((drawn + 1) * step <= time) {
+    while ((drawn + 1) * step <= time + 1e-6) {
       drawn += 1;
       await callPage(page, "__gerakTime", [drawn * step, true]);
       frames.push({ t: drawn * step, seen: await readSeen(page, script) });
@@ -288,7 +305,7 @@ export async function render(
     viewport: { width: options.width, height: options.height },
   });
   await page.addInitScript(VIRTUAL_TIME);
-  await page.goto(url, { waitUntil: "load" });
+  await loaded(page, url);
   const count = Math.floor((options.ms * options.fps) / 1000) + 1;
   for (let index = 0; index < count; index += 1) {
     await callPage(page, "__gerakTime", [(index * 1000) / options.fps, true]);

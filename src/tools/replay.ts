@@ -32,14 +32,17 @@ export interface ReplayOptions<N> {
   readonly times: readonly number[];
 }
 
+/** A recording that names an element, run or value no earlier call made. */
+export class ReplayError extends Error {}
+
 function known<T>(map: ReadonlyMap<number, T>, id: number, what: string): T {
   const found = map.get(id);
-  if (found === undefined) throw new RangeError(`replay: no ${what} ${id} was recorded before it`);
+  if (found === undefined) throw new ReplayError(`replay: no ${what} ${id} was recorded before it`);
   return found;
 }
 
-/** Makes the recorded calls on a fresh engine, moving the clock through `times` and each call's
- * time; at a time both visited, the tick runs before the calls, as when they were recorded. */
+/** Makes the recorded calls on a fresh engine: a frame at each of `times`, each call at its own time
+ * without one, and at a time with both, the frame first. A call that threw when recorded is skipped. */
 export function replay<N>(calls: readonly Call<N>[], options: ReplayOptions<N>): void {
   const engine = createEngine({ clock: options.clock, writer: options.writer });
   const elements = new Map<number, Element<N>>();
@@ -103,16 +106,24 @@ export function replay<N>(calls: readonly Call<N>[], options: ReplayOptions<N>):
     }
   };
 
+  const frames = new Set(options.times);
   const times = [...new Set([...options.times, ...calls.map((call) => call.time)])].sort(
     (a, b) => a - b,
   );
   let next = 0;
   for (const time of times) {
-    if (time > options.clock.now()) options.clock.to(time);
+    if (frames.has(time)) {
+      if (time > options.clock.now()) options.clock.to(time);
+    } else if (time > options.clock.now()) options.clock.set(time);
     while (next < calls.length) {
       const call = calls[next];
       if (call === undefined || call.time > time) break;
-      apply(call);
+      try {
+        apply(call);
+      } catch (error) {
+        // The engine threw for this call when it was recorded too, and changed nothing.
+        if (error instanceof ReplayError) throw error;
+      }
       next += 1;
     }
   }

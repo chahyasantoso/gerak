@@ -1,8 +1,13 @@
 import { describe, expect, it } from "vitest";
-import { createCollectingWriter, createManualClock, type Pose } from "../../src/core/index.ts";
+import {
+  createCollectingWriter,
+  createManualClock,
+  type Move,
+  type Pose,
+} from "../../src/core/index.ts";
 import { record, replay } from "../../src/tools/index.ts";
-import { bench, drive, frames, type Node } from "../core/bench.ts";
-import { fade, glide, shake, slide } from "../core/fixtures.ts";
+import { bench, drive, driveLoose, frames, looseBench, type Node } from "../core/bench.ts";
+import { fade, follow, glide, shake, slide } from "../core/fixtures.ts";
 
 const REST: Pose = { x: 0, y: 0, opacity: 1 };
 
@@ -35,6 +40,43 @@ describe("E7: replaying recorded calls on a fresh engine with a manual clock giv
     expect(recording.calls.length).toBeGreaterThanOrEqual(10);
     expect(b.writer.writes.length).toBeGreaterThan(50);
 
+    const clock = createManualClock(0);
+    const writer = createCollectingWriter<Node>(clock);
+    replay(recording.calls, { clock, writer, times });
+
+    expect(writer.writes).toEqual(b.writer.writes);
+    expect(writer.detached).toEqual(b.writer.detached);
+  });
+
+  it("replays calls made between frames, and skips a call whose move threw", () => {
+    const b = looseBench();
+    const recording = record(b.engine);
+    const card: Node = { name: "card" };
+    const el = b.engine.element(card, REST);
+    const scrub = b.engine.value(0);
+    const broken: Move<null> = () => {
+      throw new Error("boom");
+    };
+    const times = frames(60, 600);
+    driveLoose(
+      b.clock,
+      times,
+      new Map([
+        [10.5, () => el.run(glide, { to: { x: 80 } })],
+        [
+          40.2,
+          () => {
+            expect(() => el.run(broken, null)).toThrow("boom");
+          },
+        ],
+        [55.1, () => el.run(follow, { until: 500 }, { lane: "scrub", time: scrub })],
+        [70.7, () => scrub.set(30)],
+        [300.3, () => el.remove(fade, { ms: 100 })],
+      ]),
+    );
+    recording.stop();
+
+    expect(b.writer.writes.length).toBeGreaterThan(20);
     const clock = createManualClock(0);
     const writer = createCollectingWriter<Node>(clock);
     replay(recording.calls, { clock, writer, times });

@@ -27,8 +27,30 @@ function numberFlag(args: readonly string[], name: string, otherwise: number): n
   return value;
 }
 
+/** The words that are not flags or a flag's value. */
+function positionals(args: readonly string[]): string[] {
+  const words: string[] = [];
+  for (let i = 0; i < args.length; i += 1) {
+    const word = args[i];
+    if (word === undefined) continue;
+    if (word.startsWith("--")) i += 1;
+    else words.push(word);
+  }
+  return words;
+}
+
+function size(args: readonly string[]): readonly [number, number] {
+  const given = flag(args, "size") ?? "1280x720";
+  const match = /^(\d+)x(\d+)$/.exec(given);
+  const width = Number(match?.[1]);
+  const height = Number(match?.[2]);
+  if (!(width > 0 && height > 0))
+    throw new RangeError("gerak: --size is WIDTHxHEIGHT, as 1280x720");
+  return [width, height];
+}
+
 async function main(args: readonly string[]): Promise<number> {
-  const [word, folder, page, scriptFile] = args;
+  const [word, folder, page, scriptFile] = positionals(args);
   if (!isCommand(word) || folder === undefined || page === undefined) {
     console.error(USAGE);
     return 2;
@@ -47,13 +69,13 @@ async function main(args: readonly string[]): Promise<number> {
       return report.same ? 0 : 1;
     }
     case "render": {
-      const [width, height] = (flag(args, "size") ?? "1280x720").split("x").map(Number);
+      const [width, height] = size(args);
       const count = await renderPage(folder, page, {
         ms: numberFlag(args, "ms", 1000),
         fps: numberFlag(args, "fps", 30),
         out: flag(args, "out") ?? "frames",
-        width: width ?? 1280,
-        height: height ?? 720,
+        width,
+        height,
       });
       console.log(`rendered ${count} frames`);
       return 0;

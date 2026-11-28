@@ -3,8 +3,8 @@ import { createDomWriter, createFrameClock } from "/dist/dom/index.js";
 import { springTo } from "/dist/moves/index.js";
 
 // A row of boxes: Add springs a new box into the next slot, Shift moves every box one slot right.
-// With `jumpy`, Shift also sets the new place at once, behind the engine's back, and each box
-// lands a random few px off.
+// With `jumpy`, Shift snaps each box to its new place with a move that ignores where it is, and
+// each box lands a random few px off.
 export function start({ jumpy }) {
   const engine = createEngine({ clock: createFrameClock(), writer: createDomWriter() });
   const stage = document.getElementById("stage");
@@ -24,8 +24,8 @@ export function start({ jumpy }) {
     shift += 1;
     boxes.forEach((el, index) => {
       if (jumpy) {
-        el.node.style.transform = `translate(${place(index).x}px, 0px)`;
-        el.run(springTo, { to: { x: place(index).x + Math.random() * 4, y: 0 } });
+        const snapped = { x: place(index).x + Math.random() * 4, y: 0 };
+        el.run((t) => (t > 0 ? null : snapped), {});
       } else el.run(springTo, { to: place(index) });
     });
   });

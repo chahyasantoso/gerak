@@ -29,7 +29,13 @@ export async function serve(root: string): Promise<Served> {
   if (vite !== undefined) return vite;
   const base = resolve(root);
   const server = createServer((request, response) => {
-    const path = decodeURIComponent(new URL(request.url ?? "/", "http://local").pathname);
+    let path: string;
+    try {
+      path = decodeURIComponent(new URL(request.url ?? "/", "http://local").pathname);
+    } catch {
+      response.writeHead(400).end();
+      return;
+    }
     let file = normalize(join(base, path));
     if (file !== base && !file.startsWith(base + sep)) {
       response.writeHead(403).end();
@@ -43,31 +49,49 @@ export async function serve(root: string): Promise<Served> {
       return;
     }
     response.writeHead(200, { "content-type": TYPES[extname(file)] ?? "application/octet-stream" });
-    createReadStream(file).pipe(response);
+    const stream = createReadStream(file);
+    stream.on("error", () => response.destroy());
+    stream.pipe(response);
   });
   await new Promise<void>((done) => server.listen(0, "127.0.0.1", done));
-  const address: AddressInfo | string | null = server.address();
-  const port = typeof address === "object" && address !== null ? address.port : 0;
   return {
-    url: `http://127.0.0.1:${port}/`,
-    close: () => new Promise<void>((done) => server.close(() => done())),
+    url: `http://127.0.0.1:${portOf(server.address())}/`,
+    close: () =>
+      new Promise<void>((done) => {
+        server.closeAllConnections();
+        server.close(() => done());
+      }),
   };
 }
 
-interface ViteServer {
-  listen(): Promise<unknown>;
-  close(): Promise<void>;
-  readonly resolvedUrls: { readonly local: readonly string[] } | null;
+function portOf(address: AddressInfo | string | null): number {
+  if (address === null || typeof address === "string")
+    throw new Error("gerak: the page server is not listening on a port");
+  return address.port;
 }
 
-function isViteModule(value: unknown): value is {
-  createServer(options: object): Promise<ViteServer>;
-} {
-  return (
-    typeof value === "object" &&
-    value !== null &&
-    typeof Reflect.get(value, "createServer") === "function"
-  );
+/** Calls `object[name](...args)` and awaits it; throws when it is not a method. */
+async function callMethod(
+  object: unknown,
+  name: string,
+  args: readonly unknown[],
+): Promise<unknown> {
+  if (typeof object !== "object" || object === null)
+    throw new TypeError(`gerak: no ${name} to call`);
+  const method: unknown = Reflect.get(object, name);
+  if (typeof method !== "function") throw new TypeError(`gerak: Vite has no ${name}`);
+  const result: unknown = await Reflect.apply(method, object, args);
+  return result;
+}
+
+function firstLocalUrl(server: unknown): string | undefined {
+  if (typeof server !== "object" || server === null) return undefined;
+  const urls: unknown = Reflect.get(server, "resolvedUrls");
+  if (typeof urls !== "object" || urls === null) return undefined;
+  const local: unknown = Reflect.get(urls, "local");
+  if (!Array.isArray(local)) return undefined;
+  const first: unknown = local[0];
+  return typeof first === "string" ? first : undefined;
 }
 
 async function viteOf(root: string): Promise<Served | undefined> {
@@ -78,13 +102,17 @@ async function viteOf(root: string): Promise<Served | undefined> {
     return undefined;
   }
   const loaded: unknown = await import(pathToFileURL(entry).href);
-  if (!isViteModule(loaded)) return undefined;
-  const server = await loaded.createServer({ root, logLevel: "silent", server: { port: 0 } });
-  await server.listen();
-  const url = server.resolvedUrls?.local[0];
+  const server = await callMethod(loaded, "createServer", [
+    { root, logLevel: "silent", server: { port: 0 } },
+  ]);
+  await callMethod(server, "listen", []);
+  const close = async (): Promise<void> => {
+    await callMethod(server, "close", []);
+  };
+  const url = firstLocalUrl(server);
   if (url === undefined) {
-    await server.close();
+    await close();
     return undefined;
   }
-  return { url, close: () => server.close() };
+  return { url, close };
 }

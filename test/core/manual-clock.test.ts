@@ -43,6 +43,18 @@ describe("the manual clock", () => {
     expect(runs).toBe(1);
   });
 
+  it("moves without a tick on set, leaving the tick for the next move", () => {
+    const clock = createManualClock();
+    const seen: number[] = [];
+    clock.schedule(() => seen.push(clock.now()));
+    clock.set(7);
+
+    expect(seen).toEqual([]);
+    expect(clock.pending()).toBe(true);
+    clock.to(16);
+    expect(seen).toEqual([16]);
+  });
+
   it("never moves back", () => {
     const clock = createManualClock(10);
 

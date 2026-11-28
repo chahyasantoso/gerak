@@ -35,6 +35,21 @@ describe("gerak check: the clicks played slow and overlapping", () => {
     expect(report.clean).toBe(true);
   });
 
+  it("is not clean when it follows nothing", async () => {
+    const nothing = parseScript(
+      JSON.stringify({
+        track: "[data-none]",
+        name: "data-none",
+        bursts: [[["#add", 0]]],
+        settle: 200,
+      }),
+    );
+    const report = await checkPage(ROOT, "test/tools/pages/smooth.html", nothing);
+
+    expect(report.slow.followed).toBe(0);
+    expect(report.clean).toBe(false);
+  });
+
   it("finds the jumps on a page that sets places at once", async () => {
     const report = await checkPage(ROOT, "test/tools/pages/jumpy.html", SCRIPT);
 
