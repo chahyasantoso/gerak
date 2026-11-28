@@ -73,7 +73,7 @@ export const VIRTUAL_TIME = `(() => {
 })();`;
 
 /** Gives the page `__gerakRead(track, name, leaving)`, the followed elements' centres, and
- * `__gerakFollow(...)`, which reads once per frame after every animation callback of that frame. */
+ * `__gerakFollow(...)`, which reads once per frame, after its animation callbacks, stamped when read. */
 const READ = `(() => {
   const read = (track, name, leaving) => {
     const seen = {};
@@ -95,8 +95,8 @@ const READ = `(() => {
   window.__gerakRead = read;
   window.__gerakFrames = [];
   window.__gerakFollow = (track, name, leaving) => {
-    const tick = (t) => {
-      setTimeout(() => window.__gerakFrames.push({ t, seen: read(track, name, leaving) }), 0);
+    const tick = () => {
+      setTimeout(() => window.__gerakFrames.push({ t: performance.now(), seen: read(track, name, leaving) }), 0);
       requestAnimationFrame(tick);
     };
     requestAnimationFrame(tick);
@@ -231,9 +231,9 @@ export async function realSession(
   slow: boolean,
 ): Promise<Session> {
   const [page, errors] = await open(browser, url, false);
+  await callPage(page, "__gerakFollow", [script.track, script.name, script.leaving]);
   await page.waitForTimeout(1000);
   const centres = await targets(page, script);
-  await callPage(page, "__gerakFollow", [script.track, script.name, script.leaving]);
   const settle = script.settle ?? 2500;
   const settled: Seen[] = [];
   for (const burst of script.bursts) {

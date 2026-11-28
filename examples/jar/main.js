@@ -23,9 +23,9 @@ function slot(index, count) {
   return { x: (column - (inRow - 1) / 2) * GAP, y: -row * GAP };
 }
 
-function settle() {
+function settle(except) {
   jar.forEach((cookie, index) => {
-    if (!cookie.arriving) cookie.el.run(springTo, { to: slot(index, jar.length) });
+    if (cookie !== except) cookie.el.run(springTo, { to: slot(index, jar.length) });
   });
 }
 
@@ -37,12 +37,11 @@ function add() {
   node.dataset.cookie = String(serial);
   base.append(node);
   const el = engine.element(node, { x: 0, y: -330, rotate: -50 });
-  const cookie = { el, node, arriving: true };
+  const cookie = { el, node };
   jar.push(cookie);
   const target = slot(jar.length - 1, jar.length);
   el.run(arc, { to: { ...target, rotate: 0 }, ms: 650, height: 70 });
-  settle();
-  cookie.arriving = false;
+  settle(cookie);
 }
 
 function burst(node) {

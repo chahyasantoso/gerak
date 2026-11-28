@@ -2,14 +2,17 @@ import type { Move, Pose } from "../core/index.ts";
 import { checkFinite } from "./check.ts";
 import { spring, springMemory, type SpringOptions } from "./math/spring.ts";
 
-/** Options for the spring moves; damping must be above 0. The defaults are close to critical:
- * no ring, settled to the eye in about half a second. */
+/** A unit-mass spring. It rings when damping is below `2 * sqrt(stiffness)`; the defaults, 170 and
+ * 26, sit just under that: no visible ring, settled to the eye in about half a second. */
 export interface SpringParams {
+  /** Pull towards the target per second squared, per unit away; above 0. Default 170. */
   readonly stiffness?: number;
+  /** Drag on the speed per second; above 0. Default 26. */
   readonly damping?: number;
 }
 
 export interface SpringToParams extends SpringParams {
+  /** Where each named property goes. */
   readonly to: Pose;
 }
 

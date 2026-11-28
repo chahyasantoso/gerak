@@ -1,6 +1,7 @@
 # gerak/moves
 
-Generated from the source by `npm run reference`; [engine.md](engine.md) explains how moves run.
+Every export of `gerak/moves`, generated from its source. [engine.md](engine.md) explains how moves run;
+each move here is `(t, start, params) => pose | null`, passed to `element.run(move, params)`.
 
 ## Moves
 
@@ -10,12 +11,12 @@ Springs each property of `to` there, from where it is and as fast as it is movin
 
 `springTo(t, start, params)`, with params:
 
-- `to: Pose`
-- `stiffness?: number | undefined`
-- `damping?: number | undefined`
+- `to: Pose` — Where each named property goes.
+- `stiffness?: number` — Pull towards the target per second squared, per unit away; above 0. Default 170.
+- `damping?: number` — Drag on the speed per second; above 0. Default 26.
 
-Options for the spring moves; damping must be above 0. The defaults are close to critical:
-no ring, settled to the eye in about half a second.
+A unit-mass spring. It rings when damping is below `2 * sqrt(stiffness)`; the defaults, 170 and
+26, sit just under that: no visible ring, settled to the eye in about half a second.
 
 ### `easeTo`
 
@@ -23,19 +24,19 @@ Eases each property of `to` there over `ms`, from where it is; it sets its own s
 
 `easeTo(t, start, params)`, with params:
 
-- `to: Pose`
-- `ms: number`
-- `ease?: Ease | undefined` — Default `cubicInOut`.
+- `to: Pose` — Where each named property goes.
+- `ms: number` — How long it takes, in ms; above 0.
+- `ease?: Ease` — A curve from `ease`, `backEase` or `springEase`, or any (u) => number; default `ease.cubicInOut`.
 
 ### `arc`
 
-Travels to `to` over `ms` along a path lifted by `height` at its middle, leaving at the speed it
-already had and arriving at rest; the lift adds no speed at either end.
+Travels to `to` over `ms` along a path lifted by `height`, leaving at the speed it had and arriving
+at rest. It always moves `y`, so it takes `y` over even when `to` has none.
 
 `arc(t, start, params)`, with params:
 
-- `to: Pose`
-- `ms: number`
+- `to: Pose` — Where each named property goes; a `y` left out stays where it is, but the path still lifts.
+- `ms: number` — How long it takes, in ms; above 0.
 - `height: number` — How far the path lifts above the straight line at its middle, in px; up is negative `y`.
 
 ### `kick`
@@ -46,11 +47,11 @@ that rings and settles, for an `add` lane or on top of a pose at rest.
 `kick(t, start, params)`, with params:
 
 - `speed: Pose` — Units per second added to each property's speed; the spring brings it back to where it began.
-- `stiffness?: number | undefined`
-- `damping?: number | undefined`
+- `stiffness?: number` — Pull towards the target per second squared, per unit away; above 0. Default 170.
+- `damping?: number` — Drag on the speed per second; above 0. Default 26.
 
-Options for the spring moves; damping must be above 0. The defaults are close to critical:
-no ring, settled to the eye in about half a second.
+A unit-mass spring. It rings when damping is below `2 * sqrt(stiffness)`; the defaults, 170 and
+26, sit just under that: no visible ring, settled to the eye in about half a second.
 
 ### `throwOut`
 
@@ -59,12 +60,12 @@ Flies off from where it is with its own speed plus `vx`, `vy`, falling under gra
 
 `throwOut(t, start, params)`, with params:
 
-- `vx: number` — Speed added to the element's own, in px per second.
-- `vy: number`
-- `ms: number`
-- `gravity?: number | undefined` — Pull down in px per second squared; default 1200.
-- `spin?: number | undefined` — Turn in degrees per second, added to the element's own; default none.
-- `fade?: boolean | undefined` — Whether opacity falls to 0 over the throw; default true.
+- `vx: number` — Speed added to the element's own in x, in px per second.
+- `vy: number` — Speed added to the element's own in y, in px per second; up is negative.
+- `ms: number` — How long the throw lasts, in ms; above 0.
+- `gravity?: number` — Pull down in px per second squared; default 1200.
+- `spin?: number` — Turn in degrees per second, added to the element's own; default none.
+- `fade?: boolean` — Whether opacity falls to 0 over the throw; default true.
 
 ## Curves
 
@@ -134,4 +135,30 @@ it, never `Math.random()`.
 
 ```ts
 seeded: (seed: number) => () => number
+```
+
+## Types
+
+### `Ease`
+
+A curve from progress 0 to 1 onto eased progress, 0 at 0 and 1 at 1; back and elastic overshoot.
+
+```ts
+type Ease = (u: number) => number
+```
+
+### `SpringOptions`
+
+A unit-mass spring: pull towards its goal per second squared, and drag on its speed per second.
+
+```ts
+type SpringOptions = { stiffness: number; damping: number }
+```
+
+### `SpringState`
+
+Where a spring is from its goal, and how fast it moves, in units and units a second.
+
+```ts
+type SpringState = { offset: number; speed: number }
 ```

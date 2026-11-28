@@ -19,6 +19,7 @@ export function reference() {
     moduleResolution: ts.ModuleResolutionKind.NodeNext,
     target: ts.ScriptTarget.ES2023,
     strict: true,
+    exactOptionalPropertyTypes: true,
     allowImportingTsExtensions: true,
     noEmit: true,
   });
@@ -36,7 +37,8 @@ export function reference() {
   const lines = [
     "# gerak/moves",
     "",
-    "Generated from the source by `npm run reference`; [engine.md](engine.md) explains how moves run.",
+    "Every export of `gerak/moves`, generated from its source. [engine.md](engine.md) explains how moves run;",
+    "each move here is `(t, start, params) => pose | null`, passed to `element.run(move, params)`.",
     "",
   ];
   const params = (name) => exports.get(`${name[0].toUpperCase()}${name.slice(1)}Params`);
@@ -76,6 +78,32 @@ export function reference() {
       }
       lines.push("");
     }
+  }
+  lines.push("## Types", "");
+  for (const name of ["Ease", "SpringOptions", "SpringState"]) {
+    const symbol = exports.get(name);
+    if (symbol === undefined) throw new Error(`reference: gerak/moves has no type ${name}`);
+    const declared = checker.getDeclaredTypeOfSymbol(symbol);
+    const members = checker.getPropertiesOfType(declared);
+    const shape =
+      members.length === 0
+        ? flat(checker.typeToString(declared, undefined, ts.TypeFormatFlags.InTypeAlias))
+        : `{ ${members
+            .map((member) => {
+              const declaration = member.valueDeclaration ?? member.declarations?.[0];
+              return `${member.getName()}: ${flat(checker.typeToString(checker.getTypeOfSymbolAtLocation(member, declaration)))}`;
+            })
+            .join("; ")} }`;
+    lines.push(
+      `### \`${name}\``,
+      "",
+      doc(symbol),
+      "",
+      "```ts",
+      `type ${name} = ${shape}`,
+      "```",
+      "",
+    );
   }
   return `${lines.join("\n").trimEnd()}\n`;
 }

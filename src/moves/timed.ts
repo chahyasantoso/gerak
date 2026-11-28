@@ -4,23 +4,29 @@ import { ease as curves, type Ease } from "./math/ease.ts";
 import { clamp, mix } from "./math/numbers.ts";
 
 export interface EaseToParams {
+  /** Where each named property goes. */
   readonly to: Pose;
+  /** How long it takes, in ms; above 0. */
   readonly ms: number;
-  /** Default `cubicInOut`. */
+  /** A curve from `ease`, `backEase` or `springEase`, or any (u) => number; default `ease.cubicInOut`. */
   readonly ease?: Ease;
 }
 
 export interface ArcParams {
+  /** Where each named property goes; a `y` left out stays where it is, but the path still lifts. */
   readonly to: Pose;
+  /** How long it takes, in ms; above 0. */
   readonly ms: number;
   /** How far the path lifts above the straight line at its middle, in px; up is negative `y`. */
   readonly height: number;
 }
 
 export interface ThrowOutParams {
-  /** Speed added to the element's own, in px per second. */
+  /** Speed added to the element's own in x, in px per second. */
   readonly vx: number;
+  /** Speed added to the element's own in y, in px per second; up is negative. */
   readonly vy: number;
+  /** How long the throw lasts, in ms; above 0. */
   readonly ms: number;
   /** Pull down in px per second squared; default 1200. */
   readonly gravity?: number;
@@ -49,8 +55,8 @@ export const easeTo: Move<EaseToParams> = (t, start, params) => {
   return pose;
 };
 
-/** Travels to `to` over `ms` along a path lifted by `height` at its middle, leaving at the speed it
- * already had and arriving at rest; the lift adds no speed at either end. */
+/** Travels to `to` over `ms` along a path lifted by `height`, leaving at the speed it had and arriving
+ * at rest. It always moves `y`, so it takes `y` over even when `to` has none. */
 export const arc: Move<ArcParams> = (t, start, params) => {
   checkMs("arc", params.ms);
   checkFinite("arc", { ...params.to, height: params.height });

@@ -12,6 +12,8 @@ This project moves its elements with gerak.
 - Draw random numbers in the app with `seeded` from `gerak/moves` and pass them in params, never `Math.random()`
   inside a move.
 - Time motions against each other with `at`, computed from `clock.now()`.
-- Take an element away with `remove(exit, params)`; the node leaves the page when its exit ends.
-- Check a page with `npx gerak check <folder> <page> <script.json>`, with a click script whose clicks overlap, and
-  fix every jump and settle difference it reports.
+- Take an element away with `remove(exit, params)`, or `remove()` with no exit; the node leaves the page when its
+  exit ends.
+- Check a page with `npx gerak check <folder> <page> <script.json>` (it needs `playwright-core`), with a click
+  script whose clicks overlap, written as `engine.md` "Checking a page" says, and fix every jump, settle difference
+  and page error it reports. `npx gerak replay` checks that the same clicks give the same motion at any frame rate.

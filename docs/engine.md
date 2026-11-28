@@ -27,8 +27,9 @@ from where the page's own layout puts the element, so CSS keeps the look and the
 that order: translate, then rotate, then the scales. `opacity` becomes opacity. Any other number `n` becomes the CSS
 variable `--n` on the element, for your CSS to use (`filter: blur(calc(var(--blur) * 1px))`).
 
-- gerak owns the element's inline `transform` and `opacity`. Do not set them yourself on an element the engine
-  moves; put a layout transform (`translate(-50%, -50%)`) on a wrapper element instead.
+- The writer sets the inline `transform`, `opacity` and `--n` properties the pose carries, and clears those it set
+  when a pose stops carrying them. Do not set `transform` or `opacity` yourself on an element the engine moves, and
+  give it no CSS `transition` on them; put a layout transform (`translate(-50%, -50%)`) on a wrapper element.
 - An element turns and scales around its CSS `transform-origin`; set it in CSS (`transform-origin: 0 50%` turns a
   bar around its left end).
 
@@ -40,11 +41,21 @@ variable `--n` on the element, for your CSS to use (`filter: blur(calc(var(--blu
 - `params` is whatever the app passed to `run`.
 - It returns the pose for the properties it moves, or `null` once it is finished. Once it returns `null` it must
   return `null` for every later `t`.
+- The properties it moves are the keys it returns at `t = 0`, and it returns the same keys at every `t`.
+  `start.pose` and `start.speed` hold those properties; read them to start from where the element is.
+- A move that never returns `null` keeps the engine drawing every frame until the run is stopped, taken over or
+  its lane released.
 - It is pure: the same arguments give the same pose. Randomness comes in through `params`, drawn by the app with
   `seeded(seed)` from `gerak/moves`, never `Math.random()` inside a move.
 
 The moves in `gerak/moves` cover travel (`springTo`, `easeTo`, `arc`), knocks (`kick`) and exits (`throwOut`). A move
-of your own is an ordinary function: `const sway = (t, start, { amp }) => ({ rotate: amp * Math.sin(t / 200) })`.
+of your own is an ordinary function:
+
+```js
+const sway = (t, start, { amp }) => ({ rotate: amp * Math.sin(t / 200) }); // for an add lane; never ends
+const nudge = (t, start, { by, ms }) =>
+  t > ms ? null : { x: start.pose.x + by * Math.min(1, t / ms) }; // from where it is; rests at + by
+```
 
 **Element.** `engine.element(node, rest)` hands a DOM node to the engine with its rest pose, which it writes at
 once. The element is then moved by runs:
@@ -57,7 +68,8 @@ run.stop();                                            // freeze it where it is
 card.remove(throwOut, { vx: 200, vy: -500, ms: 600 }); // play an exit, then take the node out of the page
 ```
 
-`remove()` with no exit takes the node out at the next frame. After `remove`, calls on the element do nothing.
+`remove()` with no exit takes the node out at the next frame. Taking it out is `node.remove()`; its attributes are
+left as they were. After `remove`, calls on the element do nothing. Hand each node to the engine once.
 
 **Engine.** It holds the elements, draws a frame whenever something moves, and sleeps when nothing does. `run`,
 `change`, `release`, `remove` and a value's `set` wake it.
@@ -125,7 +137,8 @@ makes runs at set times.
 
 ## Values
 
-`engine.value(n)` is a number the app provides: a scroll position, a slider, a drag. `value.set(n)` changes it.
+`engine.value(n)` is a number the app provides: a scroll position, a slider, a drag. `value.set(n)` changes it and
+`value.current` reads it.
 
 - `run(move, params, { time: value })` drives the move by the value's number instead of the clock: `t` is the
   number. The run ends at the `set` whose number makes the move return `null`, and rests at the pose for the number
@@ -139,8 +152,9 @@ were drawn. A page that only calls gerak from its own events and timers therefor
 at 144 Hz and on a slow machine, and `gerak replay` can check it.
 
 - `engine.onCall((call) => ...)` sees every call, stamped with its clock time.
-- A reel is a page on a manual clock: `createManualClock()` from `gerak`, moved with `clock.to(ms)` or
-  `clock.step(ms)`, each running the frame that was asked for. `gerak render` draws any gerak page on virtual time.
+- A reel is an ordinary gerak page on `createFrameClock()`: `gerak render` takes over the page's time and draws it
+  frame by frame. In code without a browser, `createManualClock()` from `gerak` is the clock: `clock.to(ms)` and
+  `clock.step(ms)` move time and draw the frame that was asked for, and `clock.set(ms)` moves it without one.
 
 ## Checking a page
 
@@ -154,19 +168,31 @@ script:
   "name": "data-cookie",
   "leaving": "data-leaving",
   "bursts": [[["#add", 0], ["#add", 80], ["#add", 80]], [["#remove", 0]]],
-  "settle": 2500
+  "settle": 2500,
+  "jump": 40,
+  "near": 8
 }
 ```
 
 - `track` selects the elements to follow and `name` is the attribute that names each one; `leaving` marks an element
-  on its way out. Each burst is a list of `[selector to click, ms after the previous click]`, followed by `settle` ms.
-- `npx gerak check <folder> <page> <script.json>` plays the clicks slowly, then overlapping, and fails on any followed
-  element that moves more than `jump` px (default 40) between two frames while not leaving, on a page error, or on
-  an element that settles more than `near` px (default 8) from where the slow run put it.
-- `npx gerak replay <folder> <page> <script.json>` plays the clicks on virtual time at 60 and at 30 fps and fails
-  when a followed element differs between runs or frame rates.
-- `npx gerak render <folder> <page> --ms 3000 --fps 30 --out frames` writes one PNG per frame on virtual time.
+  on its way out. Each burst is a list of `[selector to click, ms after the previous click]`, followed by `settle` ms
+  (default 2500). `jump` defaults to 40 px and `near` to 8 px.
+- The page opens at 1280 by 800 and every clicked element must lie inside it. A followed element is seen by the
+  centre of its bounding box, and only while it has a size and an opacity of 0.05 or more, itself and its parents.
+- `npx gerak check <folder> <page> <script.json>` plays the clicks twice: slowly, with every click after a wait above
+  0 spaced by `settle`, and then overlapping, as written. It fails when a followed element without the `leaving`
+  attribute moves more than `jump` px between two frames (more on a frame later than 1/60 s, in proportion), on a
+  page error, when an element settles more than `near` px from where the slow run put it, or when no element was
+  followed at all. It prints `{ clean, slow, overlapping }`; each session has `frames`, `followed` (the most
+  elements a frame showed), `pageErrors`, `jumps`, `jumpsStaying` (the ones that fail), `worst` (the biggest jumps)
+  and `settledOff` (what settled elsewhere, by burst).
+- `npx gerak replay <folder> <page> <script.json>` plays the clicks on virtual time twice at 60 fps and once at 30 fps
+  and fails when a followed element differs between the two 60 fps runs at all, or by more than 0.5 px from the
+  30 fps run at a shared frame. It prints `{ same, frames, differences }`.
+- `npx gerak render <folder> <page> --ms 3000 --fps 30 --size 640x360 --out frames` writes
+  `frame-00000.png` and on, `ms * fps / 1000 + 1` frames from 0 ms, on virtual time; the defaults are 1000 ms,
+  30 fps, 1280x720 and `frames`. It prints how many frames it rendered.
 - Virtual time covers `performance.now()` and animation frames, which is all gerak reads. Timers, `Date.now()` and
   CSS transitions or animations still run on real time, so a page that times its motion with them is not repeatable.
 
-Each prints a JSON report; the exit code is 0 when clean.
+Each exits 0 when clean.
