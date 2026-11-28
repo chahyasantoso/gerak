@@ -250,8 +250,15 @@ export function createEngine<N>(options: EngineOptions<N>): Engine<N> {
             state.lanes.find((candidate) => candidate.name === laneName) ??
             declare(state, laneName, "add", undefined, undefined);
           const startAt = Math.max(runOptions.at ?? now, now);
-          runState = begin(lane, runId, (t, start) => move(t, start, params), startAt, time);
-          after(now);
+          const made = begin(lane, runId, (t, start) => move(t, start, params), startAt, time);
+          try {
+            after(now);
+          } catch (error) {
+            drop(made);
+            after(now);
+            throw error;
+          }
+          runState = made;
         }
         return {
           change: (next: P): void => {

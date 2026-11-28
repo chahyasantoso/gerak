@@ -19,6 +19,8 @@ export function valueAt(value: ValueState, time: number): number {
 
 /** Sets the value at `at`, forgetting what no time at or after `keepFrom` can read. */
 export function setValue(value: ValueState, at: number, n: number, keepFrom: number): void {
+  const last = value.history.at(-1);
+  if (last !== undefined && last.at === at) value.history.pop();
   value.history.push({ at, n });
   let first = 0;
   for (let i = 0; i < value.history.length; i += 1) {

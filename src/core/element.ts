@@ -353,12 +353,14 @@ function learnMove<N>(
   if (i > 0)
     for (const [name, value] of Object.entries(runPose(element, run, at, i) ?? {}))
       if (!props.has(name)) held[name] = value;
+  const begun: Start = { at, pose: pick(now, props), speed: pick(speed, props) };
+  const done = run.time !== undefined && segment.step(valueAt(run.time, at), begun) === null;
   const learned: Learned = {
-    start: { at, pose: pick(now, props), speed: pick(speed, props) },
+    start: begun,
     props,
     held,
     rest: undefined,
-    endedAt: undefined,
+    endedAt: done ? at : undefined,
   };
   segment.learned = learned;
   return learned;

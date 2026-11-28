@@ -59,6 +59,20 @@ describe("E5: a run on a value follows the value's set calls", () => {
     expect(settle([13, 16, 32])).toBe(20);
   });
 
+  it("a run on a value already past its end rests at once and lets the loop sleep", () => {
+    for (const at of [0, 100]) {
+      const b = bench();
+      const node: Node = { name: `past-${at}` };
+      const scroll = b.engine.value(100);
+      b.engine.element(node, REST).run(follow, { until: 50 }, { time: scroll, at });
+      drive(b.clock, everyMs(0, 50), new Map([[50, () => scroll.set(120)]]));
+      drive(b.clock, everyMs(51, 300));
+
+      expect(b.clock.pending()).toBe(false);
+      expect(read(b, node, "x", 300, REST)).toBe(0);
+    }
+  });
+
   it("a set wakes a sleeping loop", () => {
     const b = bench();
     const node: Node = { name: "settled" };
