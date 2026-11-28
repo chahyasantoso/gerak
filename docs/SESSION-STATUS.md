@@ -24,27 +24,31 @@ Current project state only. Replace stale entries rather than append history.
   (`agent-cost-jar-measure/harness/score.mjs`) rates the hand-written jar at 0 slot defects and 0 jumps in both
   sessions.
 - **Every slice from 1 to 6 has had its cold review, with its findings fixed and tested.**
-- **The measure (slice 7), one run per arm, Sonnet 5.5 at medium effort, tokens counted from each agent's transcript
-  as the jar measure counts them (context at the last turn plus its output; every run starts near 41.6k):**
+- **The measure (slice 7), Sonnet 5.5 at medium effort, tokens counted from each agent's transcript as the jar
+  measure counts them (context at the last turn plus its output). Every run starts near 41.6k: about 25.4k of
+  Claude Code's system prompt and tool definitions, and 16.3k of per-agent context (skills listing, instructions,
+  agent and tool listings), the same for every arm. Run 2 of each gerak arm used the one shorter `engine.md` and
+  the user `AGENTS.md` that names it as the only document and names the one check.**
 
   | Brief | Arm | End tokens | Turns | Tool calls | Defects |
   | --- | --- | --- | --- | --- | --- |
   | Jar | plain | 56.5k | 9 | 10 | 0 slot defects, 0 jumps in both scorer sessions |
-  | Jar | gerak | 72.0k | 9 | 12 | 0 slot defects, 0 jumps in both scorer sessions |
+  | Jar | gerak, run 1 | 72.0k | 9 | 12 | 0 slot defects, 0 jumps in both scorer sessions |
+  | Jar | gerak, run 2 | 57.1k | 6 | 9 | 0 slot defects, 0 jumps in both scorer sessions |
   | Reel | plain | 51.2k | 6 | 7 | none: 91 frames, the same bytes on a second render |
-  | Reel | gerak | 58.6k | 9 | 11 | none: 91 frames, the same bytes on a second render |
+  | Reel | gerak, run 1 | 58.6k | 9 | 11 | none: 91 frames, the same bytes on a second render |
+  | Reel | gerak, run 2 | 65.0k | 7 | 11 | none: 91 frames, the same bytes on a second render |
 
-  - **The bar is not met:** gerak costs 15.5k more than plain on the jar and 7.4k more on the reel, with equal
-    defects. The earlier gerak jar cost 135.8k.
-  - **Where the gerak arms spent it:** reading the docs. On the jar, `engine.md` (12.6k characters), `moves.md`
-    (5.9k), `AGENTS.md` (1.3k) and a glob that listed 16k characters of files; on the reel, `engine.md` and
-    `moves.md` (17.3k) and a frame montage it looked at. The gerak jar's `main.js` is 3.5k characters against
-    plain's 6.0k, and it passed its first check where plain needed three rounds; one gerak retry came from Git Bash
-    rewriting `/index.html`.
+  - **The bar is not met on the reel, and the jar sits within 1%:** run 2 of the jar costs 0.6k more than plain,
+    in fewer turns, with equal defects; the reel costs 13.8k more. The earlier gerak jar cost 135.8k.
+  - **Where run 2 spent it:** the docs read fell from 19.8k characters to 12.4k (`engine.md` and `AGENTS.md`). The
+    reel run's first look at its folder was `Glob '*'`, which matches at every depth and listed 16.2k characters of
+    `node_modules`, and it then viewed two frames; the jar run made no glob but still wrote one probe script beside
+    `gerak check`. One run per arm swings by several thousand tokens on calls like these.
   - The arms, briefs, scorer output and transcripts are in this session's scratchpad (`m/`) and transcript folder.
 
 ## Next in line
 
-- **The owner's call on the measure:** the bar is not met. A second run, or a change aimed at the reading cost,
-  waits on the owner's go.
+- **The owner's call on the measure:** the jar is at parity and the reel is not; any further change or run waits
+  on the owner's go.
 - **The plan's pull request:** the repository has no remote yet; it opens once one exists.
