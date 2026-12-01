@@ -6,15 +6,15 @@ Current project state only. Replace stale entries rather than append history.
 
 ## Now
 
-- **Branch `engine-plan`:** slices 1 to 7 of `plan/engine-plan.md`, Gap 1 (`follow`) of `plan/gaps-plan.md` and the `measure/` harness committed; no pull request yet.
+- **Branch `engine-plan`:** slices 1 to 7 of `plan/engine-plan.md`, Gap 1 (`follow`) of `plan/gaps-plan.md` and the `measure/` harness; open in [PR #1](https://github.com/chahyasantoso/gerak/pull/1) (`engine-plan` -> `main`) on [`chahyasantoso/gerak`](https://github.com/chahyasantoso/gerak).
 - **The package:** `gerak` in `src/core`, `src/moves`, `src/dom`, `src/tools`; exports `gerak`, `gerak/moves`, `gerak/dom`; bin `gerak` with `check`, `replay` and `render`. Ships `docs/engine.md` (moves section generated from the source) and `docs/AGENTS.user.md`.
 - **`core`:** the engine (elements with `id`, `world.poseOf(element, time)` with loop and horizon checks, cross-element settle/relearn with rollback on throw, deferred detach after compose, lanes with modes, order, weight and release, runs with `at`, `time`, `change` and `stop`, removal with an exit, values kept with their set times, `onCall`), the manual clock and the collecting writer. A new element gets its rest pose at once.
 - **`moves`:** `springTo`, `kick`, `easeTo`, `arc`, `throwOut`, `follow`, the easing curves, the spring math, `mix`, `clamp` and `seeded`.
 - **`dom`:** the frame clock and the DOM writer, which clears what a pose stops carrying.
-- **`tools`:** `record` and `replay`, and the bin's `check`, `replay` and `render` (deterministic `beginFrame` capture, `pageerror` check, `--verify`, `--sheet`).
+- **`tools`:** `record` and `replay`, and the bin's `check`, `replay` and `render` (concurrent `check`/`replay` sessions, batched `virtualSession`, deterministic `beginFrame` capture, `pageerror` check, `--verify`, `--sheet`).
 - **Gaps plan:** `plan/gaps-plan.md` tracks Gaps 1–12; Gap 1 (`follow` / `world.poseOf`) is implemented and verified (E12 + `follow` + replay tests green, cold review clean); Gaps 2–12 remain open.
 - **Measure (`measure/`):** in-repo harness holding `briefs/jar.md`, `briefs/reel.md`, `briefs/showcase.md` (identical 22 s, 6-act, 50-part storyboard including ink line and helix), `score-jar.mjs`, `score-showcase.mjs` (verified in Chromium by `test/measure/score-showcase.test.ts`), `count.py` (Claude and Antigravity transcripts) and `results.md`.
-- **Gates:** `npm run check` (`format:check`, `typecheck`, `build`, `test`) and `npm run examples` (jar and reel check and replay in Chromium) pass.
+- **Gates:** `npm run check` (`format:check`, `typecheck`, `build`, `test`) and `npm run examples` (parallel runner + `1200 ms` jar settle; `36.1 s`) pass.
 - **Recorded runs (Jar & Reel, Sonnet 5.5 at medium effort; start context ~41.6k):**
 
   | Brief | Arm | End tokens | Turns | Tool calls | Defects |
@@ -38,4 +38,4 @@ Current project state only. Replace stale entries rather than append history.
 
 ## Next in line
 
-- **The owner's call on next work:** optional multi-run Showcase median, next Gaps 2–12 from `plan/gaps-plan.md`, and opening the plan's pull request once a remote exists.
+- **The owner's call on next work:** review/merge [PR #1](https://github.com/chahyasantoso/gerak/pull/1), optional multi-run Showcase median, and next Gaps 2–12 from `plan/gaps-plan.md`.
