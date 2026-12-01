@@ -175,6 +175,38 @@ scroll.cross(0.5, (direction) => (direction === "forward" ? openPanel() : closeP
 - `stagger(i, count, { each, from? })` from `gerak/moves` returns `each` times item `i`'s distance from `from`
   (`"start"` default, `"end"`, `"center"` with both middle items at 0 for an even `count`, or a numeric index).
 
+## Timeline
+
+```js
+import { createTimeline } from "gerak";
+import { createDomWriter, createFrameClock, scrubber } from "gerak/dom";
+import { easeTo } from "gerak/moves";
+
+const timeline = createTimeline({
+  clock: createFrameClock(),
+  writer: createDomWriter(),
+  ms: 3000,
+  loop: true,
+  build: (engine) => {
+    const title = engine.element(node, { x: 0, opacity: 0 });
+    title.run(easeTo, { to: { opacity: 1 }, ms: 400 }, { at: 200 });
+  },
+});
+timeline.play();
+const removeBar = scrubber(timeline);
+```
+
+- A build runs `build(engine)` on a fresh manual clock at `0`; every `at` in `build` is a scene time in ms. Calls on
+  that engine after `build` returns are lost at the next build.
+- `remove` has no `at`, so in `build` it takes the node out at scene time `0`; leave a scene by running to `opacity: 0`
+  or out of view so the node stays in the page for every scene time.
+- `createTimeline` builds and shows `0`, paused. `play()` plays from `time` (at `ms` without `loop`, it first shows `0`);
+  `pause()` stops advancing; `seek(time)` clamps to `[0, ms]` and shows it at once (`RangeError` for non-finite input);
+  with `loop: true` the scene wraps at `ms` and rebuilds on wrap or backward seek. `onTime(fn)` listens to every shown
+  time, `play` and `pause`.
+- `scrubber(timeline, { parent? })` from `gerak/dom` appends a fixed bottom bar with play/pause, a `0..ms` range input
+  that pauses and seeks, and the time in ms; its returned function removes the bar and its listener.
+
 ## Same calls, same frames
 
 A pose depends only on the calls and the times they were made, never on which frames were drawn: a page draws the
