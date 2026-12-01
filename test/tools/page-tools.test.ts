@@ -529,3 +529,259 @@ describe("gerak render: a page drawn on virtual time", () => {
     }
   });
 });
+
+describe("E25: loaded() awaits window.__gerakReady before frame 0", () => {
+  it("waits for ready promises (including chained ones) before rendering frame 0", async () => {
+    const dir = await mkdtemp(join(tmpdir(), "gerak-ready-pass-"));
+    try {
+      await writeFile(
+        join(dir, "index.html"),
+        `<!doctype html><html><body style="margin:0;background:#000"><div id="m" style="width:80px;height:80px;background:#000"></div><script>
+          window.__gerakReady = [
+            new Promise((resolve) => setTimeout(() => {
+              window.__gerakReady.push(new Promise((done) => setTimeout(() => {
+                document.getElementById("m").style.background = "#22c55e";
+                done();
+              }, 300)));
+              resolve();
+            }, 400)),
+          ];
+        </script></body></html>`,
+      );
+      await writeFile(
+        join(dir, "expected.html"),
+        `<!doctype html><html><body style="margin:0;background:#000"><div id="m" style="width:80px;height:80px;background:#22c55e"></div></body></html>`,
+      );
+      const options = { ms: 30, fps: 30, width: 120, height: 120 };
+      const report = await renderPage(dir, "index.html", { ...options, out: join(dir, "got") });
+      await renderPage(dir, "expected.html", { ...options, out: join(dir, "want") });
+
+      expect(report.clean).toBe(true);
+      const got = await readFile(join(dir, "got", "frame-00000.png"));
+      const want = await readFile(join(dir, "want", "frame-00000.png"));
+      expect(got.equals(want)).toBe(true);
+    } finally {
+      await rm(dir, { recursive: true, force: true });
+    }
+  });
+
+  it("records a rejected ready promise as a page error and fails clean", async () => {
+    const dir = await mkdtemp(join(tmpdir(), "gerak-ready-reject-"));
+    try {
+      await writeFile(
+        join(dir, "index.html"),
+        `<!doctype html><html><body><script>
+          window.__gerakReady = [
+            new Promise((_, reject) => setTimeout(() => reject(new Error("asset failed")), 700)),
+          ];
+        </script></body></html>`,
+      );
+      const report = await renderPage(dir, "index.html", {
+        ms: 30,
+        fps: 30,
+        width: 120,
+        height: 120,
+        out: join(dir, "frames"),
+      });
+
+      expect(report.clean).toBe(false);
+      expect(report.pageErrors.some((e) => e.includes("asset failed"))).toBe(true);
+    } finally {
+      await rm(dir, { recursive: true, force: true });
+    }
+  });
+
+  it("throws the timeout message when a ready promise never settles", async () => {
+    const dir = await mkdtemp(join(tmpdir(), "gerak-ready-timeout-"));
+    try {
+      await writeFile(
+        join(dir, "index.html"),
+        `<!doctype html><html><body><script>
+          window.__gerakReady = [new Promise(() => {})];
+        </script></body></html>`,
+      );
+      await expect(
+        renderPage(dir, "index.html", {
+          ms: 30,
+          fps: 30,
+          width: 120,
+          height: 120,
+          out: join(dir, "frames"),
+          readyTimeoutMs: 200,
+        }),
+      ).rejects.toThrow(/ready\(\) promises did not settle in 15 s.*requestAnimationFrame/i);
+    } finally {
+      await rm(dir, { recursive: true, force: true });
+    }
+  });
+});
+
+describe("E26: scroll, hover and post-scroll clicks in checkPage and replayPage", () => {
+  const scrollScript = () =>
+    parseScript(
+      JSON.stringify({
+        track: "[data-item]",
+        name: "data-item",
+        bursts: [
+          [
+            { scroll: 1, ms: 400 },
+            { scroll: 0, after: 50, ms: 400 },
+          ],
+        ],
+        settle: 200,
+      }),
+    );
+
+  it("is clean scrolling 0 -> 1 -> 0 over plain, sticky, and scroll-driven elements", async () => {
+    const report = await checkPage(ROOT, "test/tools/pages/scroll.html", scrollScript());
+
+    expect(report.clean).toBe(true);
+    expect(report.slow.jumpsStaying).toBe(0);
+    expect(report.overlapping.jumpsStaying).toBe(0);
+  });
+
+  it("reports a jump when an element steps 200 px at mid-scroll", async () => {
+    const report = await checkPage(ROOT, "test/tools/pages/scroll.html?jump=1", scrollScript());
+
+    expect(report.clean).toBe(false);
+    expect(report.slow.jumpsStaying).toBeGreaterThan(0);
+    expect(report.slow.worst.some((j) => j.name === "driven")).toBe(true);
+  });
+
+  it("supports hover and clicking a target that only enters the viewport after a scroll", async () => {
+    const script = parseScript(
+      JSON.stringify({
+        track: "[data-item]",
+        name: "data-item",
+        bursts: [
+          [
+            { hover: "#hover-btn", after: 0 },
+            { scroll: 1, after: 50, ms: 300 },
+            { click: "#bottom-btn", after: 50 },
+          ],
+        ],
+        settle: 200,
+      }),
+    );
+
+    const check = await checkPage(ROOT, "test/tools/pages/scroll.html", script);
+    expect(check.clean).toBe(true);
+
+    const replay = await replayPage(ROOT, "test/tools/pages/scroll.html", script);
+    expect(replay.same).toBe(true);
+  });
+
+  it("reports longestGap and idleFrames on real sessions without affecting clean", async () => {
+    const report = await checkPage(ROOT, "test/tools/pages/scroll.html", scrollScript());
+
+    expect(report.clean).toBe(true);
+    expect(report.slow.longestGap).toBeGreaterThan(0);
+    expect(report.slow.idleFrames).toBe(0);
+    expect(report.overlapping.longestGap).toBeGreaterThan(0);
+    expect(report.overlapping.idleFrames).toBe(0);
+  });
+
+  it("supports --sizes on gerak check and gerak replay from the CLI", async () => {
+    const dir = await mkdtemp(join(tmpdir(), "gerak-sizes-cli-"));
+    const scriptPath = join(dir, "scroll.json");
+    try {
+      await writeFile(
+        scriptPath,
+        JSON.stringify({
+          track: "[data-item]",
+          name: "data-item",
+          bursts: [
+            [
+              { scroll: 1, ms: 200 },
+              { scroll: 0, after: 50, ms: 200 },
+            ],
+          ],
+          settle: 200,
+        }),
+      );
+      const checkRun = spawnSync(
+        process.execPath,
+        [
+          join(ROOT, "dist/tools/bin.js"),
+          "check",
+          ROOT,
+          "test/tools/pages/scroll.html",
+          scriptPath,
+          "--sizes",
+          "1000x700,800x600",
+        ],
+        { cwd: ROOT, encoding: "utf8" },
+      );
+      expect(checkRun.status, checkRun.stderr).toBe(0);
+      const checkData: unknown = JSON.parse(checkRun.stdout.trim());
+      expect(checkData).toMatchObject({
+        clean: true,
+        sizes: {
+          "1000x700": { clean: true },
+          "800x600": { clean: true },
+        },
+      });
+
+      const replayRun = spawnSync(
+        process.execPath,
+        [
+          join(ROOT, "dist/tools/bin.js"),
+          "replay",
+          ROOT,
+          "test/tools/pages/scroll.html",
+          scriptPath,
+          "--sizes",
+          "1000x700,800x600",
+        ],
+        { cwd: ROOT, encoding: "utf8" },
+      );
+      expect(replayRun.status, replayRun.stderr).toBe(0);
+      const replayData: unknown = JSON.parse(replayRun.stdout.trim());
+      expect(replayData).toMatchObject({
+        clean: true,
+        sizes: {
+          "1000x700": { same: true },
+          "800x600": { same: true },
+        },
+      });
+    } finally {
+      await rm(dir, { recursive: true, force: true });
+    }
+  });
+});
+
+describe("E27: scrub(keyframes) on scrollValue passes checkPage and catches a keyframe step", () => {
+  const scrollScript = () =>
+    parseScript(
+      JSON.stringify({
+        track: "[data-item]",
+        name: "data-item",
+        bursts: [
+          [
+            { scroll: 1, ms: 400 },
+            { scroll: 0, after: 50, ms: 400 },
+          ],
+        ],
+        settle: 200,
+      }),
+    );
+
+  it("is clean scrolling 0 -> 1 -> 0 with smooth keyframes", async () => {
+    const report = await checkPage(ROOT, "test/tools/pages/scrub-scroll.html", scrollScript());
+
+    expect(report.clean).toBe(true);
+    expect(report.slow.jumpsStaying).toBe(0);
+    expect(report.slow.idleFrames).toBeLessThanOrEqual(1);
+  });
+
+  it("reports a jump when keyframes step 300 px at equal at", async () => {
+    const report = await checkPage(
+      ROOT,
+      "test/tools/pages/scrub-scroll.html?step=1",
+      scrollScript(),
+    );
+
+    expect(report.clean).toBe(false);
+    expect(report.slow.jumpsStaying).toBeGreaterThan(0);
+  });
+});

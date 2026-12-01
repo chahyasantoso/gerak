@@ -1,6 +1,11 @@
 import type { Browser, CDPSession, Page } from "playwright-core";
 
-/** A click script: which elements to follow, and bursts of clicks, each followed by a settle. */
+export type Step =
+  | { readonly kind: "click"; readonly selector: string; readonly after: number }
+  | { readonly kind: "hover"; readonly selector: string; readonly after: number }
+  | { readonly kind: "scroll"; readonly to: number; readonly after: number; readonly ms: number };
+
+/** A script: which elements to follow, and bursts of steps, each followed by a settle. */
 export interface Script {
   /** Selector of the elements to follow, such as `[data-cookie]`. */
   readonly track: string;
@@ -8,8 +13,8 @@ export interface Script {
   readonly name: string;
   /** Attribute an element carries while it leaves; its jumps are reported apart. */
   readonly leaving?: string;
-  /** Each burst is a list of [selector to click, ms after the previous click]. */
-  readonly bursts: readonly (readonly (readonly [string, number])[])[];
+  /** Each burst is a list of click, hover, or scroll steps. */
+  readonly bursts: readonly (readonly Step[])[];
   /** ms to wait after each burst; default 2500. */
   readonly settle?: number;
   /** A move above this many px between two frames is a jump; default 40. */
@@ -30,12 +35,19 @@ export type Seen = Record<string, Place>;
 export interface Frame {
   readonly t: number;
   readonly seen: Seen;
+  readonly scrollY?: number;
+}
+
+export interface Viewport {
+  readonly width: number;
+  readonly height: number;
 }
 
 export interface Session {
   readonly frames: readonly Frame[];
   readonly settled: readonly Seen[];
   readonly errors: readonly string[];
+  readonly idleFrames?: number;
 }
 
 const DETERMINISTIC_ARGS = [
@@ -102,12 +114,36 @@ const READ = `(() => {
   };
   window.__gerakRead = read;
   window.__gerakFrames = [];
+  const nativeRaf = window.requestAnimationFrame.bind(window);
+  let ownRaf = false;
+  window.__gerakRafTimes = [];
+  window.requestAnimationFrame = (callback) => {
+    if (!ownRaf) window.__gerakRafTimes.push(performance.now());
+    return nativeRaf(callback);
+  };
+  const askOwn = (callback) => {
+    ownRaf = true;
+    try {
+      return window.requestAnimationFrame(callback);
+    } finally {
+      ownRaf = false;
+    }
+  };
+  window.__gerakOwnRaf = askOwn;
   window.__gerakFollow = (track, name, leaving) => {
     const tick = () => {
-      setTimeout(() => window.__gerakFrames.push({ t: performance.now(), seen: read(track, name, leaving) }), 0);
-      requestAnimationFrame(tick);
+      setTimeout(
+        () =>
+          window.__gerakFrames.push({
+            t: performance.now(),
+            seen: read(track, name, leaving),
+            scrollY: window.scrollY,
+          }),
+        0,
+      );
+      askOwn(tick);
     };
-    requestAnimationFrame(tick);
+    askOwn(tick);
   };
 })();`;
 
@@ -131,8 +167,10 @@ function toFrames(value: unknown): Frame[] {
   if (!Array.isArray(value)) return [];
   const frames: Frame[] = [];
   for (const entry of value)
-    if (isRecord(entry) && typeof entry.t === "number")
-      frames.push({ t: entry.t, seen: toSeen(entry.seen) });
+    if (isRecord(entry) && typeof entry.t === "number") {
+      const scrollY = typeof entry.scrollY === "number" ? entry.scrollY : 0;
+      frames.push({ t: entry.t, seen: toSeen(entry.seen), scrollY });
+    }
   return frames;
 }
 
@@ -166,7 +204,8 @@ export function jumps(frames: readonly Frame[], limit: number): Jump[] {
     const before = frames[i - 1];
     const after = frames[i];
     if (before === undefined || after === undefined) continue;
-    const allowed = limit * Math.max(1, (after.t - before.t) / (1000 / 60));
+    const scrollDelta = Math.abs((after.scrollY ?? 0) - (before.scrollY ?? 0));
+    const allowed = limit * Math.max(1, (after.t - before.t) / (1000 / 60)) + scrollDelta;
     for (const [name, now] of Object.entries(after.seen)) {
       const was = before.seen[name];
       if (was === undefined) continue;
@@ -193,124 +232,304 @@ export function differences(got: Seen, want: Seen, near: number): string[] {
   return found;
 }
 
-async function open(browser: Browser, url: string, virtual: boolean): Promise<[Page, string[]]> {
-  const page = await browser.newPage({ viewport: { width: 1280, height: 800 } });
+async function open(
+  browser: Browser,
+  url: string,
+  virtual: boolean,
+  viewport: Viewport = { width: 1280, height: 800 },
+  readyTimeoutMs?: number,
+): Promise<[Page, string[]]> {
+  const page = await browser.newPage({ viewport });
   const errors: string[] = [];
   page.on("pageerror", (error) => errors.push(String(error)));
   if (virtual) await page.addInitScript(VIRTUAL_TIME);
   await page.addInitScript(READ);
-  await loaded(page, url);
+  await loaded(page, url, errors, readyTimeoutMs);
   return [page, errors];
 }
 
-/** Opens the page and waits until its network is quiet and its fonts are ready. */
-async function loaded(page: Page, url: string): Promise<void> {
+/** Opens the page and waits until network, fonts, and window.__gerakReady promises settle. */
+async function loaded(
+  page: Page,
+  url: string,
+  errors: string[],
+  readyTimeoutMs = 15_000,
+): Promise<void> {
   await page.goto(url, { waitUntil: "networkidle" });
   await page.evaluate(() => document.fonts.ready.then(() => undefined));
+  const result = await page.evaluate(async (timeoutMs) => {
+    const failures: string[] = [];
+    const deadline = Date.now() + timeoutMs;
+    let index = 0;
+    for (;;) {
+      const raw: unknown = Reflect.get(window, "__gerakReady");
+      if (!Array.isArray(raw) || index >= raw.length) break;
+      const batch = raw.slice(index);
+      index = raw.length;
+      const remaining = deadline - Date.now();
+      if (remaining <= 0) return { timedOut: true, failures };
+      let timer: ReturnType<typeof setTimeout> | undefined;
+      const outcome = await Promise.race([
+        Promise.allSettled(batch.map((item) => Promise.resolve(item))).then((settled) => ({
+          timedOut: false as const,
+          settled,
+        })),
+        new Promise<{ timedOut: true }>((resolve) => {
+          timer = setTimeout(() => resolve({ timedOut: true }), remaining);
+        }),
+      ]);
+      if (timer !== undefined) clearTimeout(timer);
+      if (outcome.timedOut) return { timedOut: true, failures };
+      for (const entry of outcome.settled) {
+        if (entry.status === "rejected") failures.push(String(entry.reason));
+      }
+    }
+    return { timedOut: false, failures };
+  }, readyTimeoutMs);
+  if (result.timedOut) {
+    throw new Error(
+      "gerak: the page's ready() promises did not settle in 15 s (under virtual time, a promise waiting on requestAnimationFrame never settles)",
+    );
+  }
+  for (const failure of result.failures) if (!errors.includes(failure)) errors.push(failure);
 }
 
-/** The centre of each element the script clicks. */
-async function targets(
-  page: Page,
-  script: Script,
-): Promise<Map<string, readonly [number, number]>> {
-  const centres = new Map<string, readonly [number, number]>();
-  for (const burst of script.bursts)
-    for (const [selector] of burst) {
-      if (centres.has(selector)) continue;
-      const box = await page.locator(selector).first().boundingBox();
-      if (box === null) throw new Error(`gerak: nothing to click at ${selector}`);
-      const x = box.x + box.width / 2;
-      const y = box.y + box.height / 2;
-      const view = page.viewportSize();
-      if (view !== null && (x < 0 || y < 0 || x > view.width || y > view.height))
-        throw new Error(`gerak: ${selector} is outside the ${view.width}x${view.height} page`);
-      centres.set(selector, [x, y]);
-    }
-  return centres;
+/** The centre of an element in the current viewport; throws if missing or outside the viewport. */
+async function targetCentre(page: Page, selector: string): Promise<readonly [number, number]> {
+  const box = await page.locator(selector).first().boundingBox();
+  if (box === null) throw new Error(`gerak: nothing to target at ${selector}`);
+  const x = box.x + box.width / 2;
+  const y = box.y + box.height / 2;
+  const view = page.viewportSize();
+  if (view !== null && (x < 0 || y < 0 || x > view.width || y > view.height))
+    throw new Error(`gerak: ${selector} is outside the ${view.width}x${view.height} page`);
+  return [x, y];
+}
+
+async function scrollReal(page: Page, to: number, ms: number): Promise<void> {
+  await page.evaluate(
+    ({ to, ms }) =>
+      new Promise<void>((resolve) => {
+        const el = document.scrollingElement;
+        if (el === null) {
+          resolve();
+          return;
+        }
+        const range = Math.max(0, el.scrollHeight - el.clientHeight);
+        const startY = el.scrollTop;
+        const endY = range * to;
+        if (ms <= 0 || startY === endY) {
+          el.scrollTo({ top: endY, behavior: "instant" });
+          resolve();
+          return;
+        }
+        const ownRaf: unknown = Reflect.get(window, "__gerakOwnRaf");
+        const ask = (cb: FrameRequestCallback) => {
+          if (typeof ownRaf === "function") Reflect.apply(ownRaf, window, [cb]);
+          else requestAnimationFrame(cb);
+        };
+        const startTime = performance.now();
+        const tick = (now: number) => {
+          const u = Math.min(1, Math.max(0, (now - startTime) / ms));
+          el.scrollTo({ top: startY + (endY - startY) * u, behavior: "instant" });
+          if (u >= 1) resolve();
+          else ask(tick);
+        };
+        ask(tick);
+      }),
+    { to, ms },
+  );
+}
+
+async function setScrollAndWait(page: Page, targetY: number): Promise<void> {
+  await page.evaluate(
+    (y) =>
+      new Promise<void>((resolve) => {
+        const el = document.scrollingElement;
+        if (el === null) {
+          resolve();
+          return;
+        }
+        const before = el.scrollTop;
+        el.scrollTo({ top: y, behavior: "instant" });
+        if (el.scrollTop === before) {
+          resolve();
+          return;
+        }
+        let done = false;
+        const finish = () => {
+          if (done) return;
+          done = true;
+          window.removeEventListener("scroll", finish, true);
+          clearTimeout(timer);
+          resolve();
+        };
+        const timer = setTimeout(finish, 100);
+        window.addEventListener("scroll", finish, { once: true, capture: true });
+      }),
+    targetY,
+  );
 }
 
 /** Plays the script in real time, reading the followed elements on every animation frame; `slow`
- * spaces every click by the settle time, so nothing overlaps. */
+ * spaces every step by the settle time, so nothing overlaps. */
 export async function realSession(
   browser: Browser,
   url: string,
   script: Script,
   slow: boolean,
+  viewport?: Viewport,
 ): Promise<Session> {
-  const [page, errors] = await open(browser, url, false);
+  const [page, errors] = await open(browser, url, false, viewport);
   try {
     await callPage(page, "__gerakFollow", [script.track, script.name, script.leaving]);
     await page.waitForTimeout(1000);
-    const centres = await targets(page, script);
     const settle = script.settle ?? 2500;
     const settled: Seen[] = [];
+    let settleStart = 0;
     for (const burst of script.bursts) {
-      for (const [selector, wait] of burst) {
-        await page.waitForTimeout(slow && wait > 0 ? settle : wait);
-        const centre = centres.get(selector);
-        if (centre !== undefined) await page.mouse.click(centre[0], centre[1]);
+      for (const step of burst) {
+        await page.waitForTimeout(slow && step.after > 0 ? settle : step.after);
+        switch (step.kind) {
+          case "click": {
+            const [x, y] = await targetCentre(page, step.selector);
+            await page.mouse.click(x, y);
+            break;
+          }
+          case "hover": {
+            const [x, y] = await targetCentre(page, step.selector);
+            await page.mouse.move(x, y);
+            break;
+          }
+          case "scroll": {
+            await scrollReal(page, step.to, step.ms);
+            break;
+          }
+        }
       }
+      settleStart = await page.evaluate(() => performance.now());
       await page.waitForTimeout(settle);
       settled.push(await readSeen(page, script));
     }
+    const idleFrames = await page.evaluate((from) => {
+      const end = performance.now();
+      const start = Math.max(from, end - 1000);
+      const raw: unknown = Reflect.get(window, "__gerakRafTimes");
+      if (!Array.isArray(raw)) return 0;
+      return raw.filter((t): t is number => typeof t === "number" && t >= start && t <= end).length;
+    }, settleStart);
     const frames = toFrames(await page.evaluate(() => Reflect.get(window, "__gerakFrames")));
-    return { frames, settled, errors };
+    return { frames, settled, errors, idleFrames };
   } finally {
     await page.close();
   }
 }
 
-/** Plays the script on virtual time: a frame every `1000 / fps` ms, each click at its own time
- * between frames, and the followed elements read after every frame. */
+/** Plays the script on virtual time: a frame every `1000 / fps` ms, each step at its own time,
+ * and the followed elements read after every frame. */
 export async function virtualSession(
   browser: Browser,
   url: string,
   script: Script,
   fps: number,
+  viewport?: Viewport,
 ): Promise<Session> {
-  const [page, errors] = await open(browser, url, true);
+  const [page, errors] = await open(browser, url, true, viewport);
   try {
-    const centres = await targets(page, script);
     const frames: Frame[] = [];
     const settled: Seen[] = [];
-    const step = 1000 / fps;
+    const frameStep = 1000 / fps;
     let drawn = 0;
     const drawUntil = async (time: number): Promise<void> => {
       let end = drawn;
-      while ((end + 1) * step <= time + 1e-6) end += 1;
+      while ((end + 1) * frameStep <= time + 1e-6) end += 1;
       if (end <= drawn) return;
       const start = drawn + 1;
       drawn = end;
       const raw: unknown = await page.evaluate(
-        ({ start, end, step, track, name, leaving }) => {
+        ({ start, end, frameStep, track, name, leaving }) => {
           const timeFn: unknown = Reflect.get(window, "__gerakTime");
           const readFn: unknown = Reflect.get(window, "__gerakRead");
           if (typeof timeFn !== "function" || typeof readFn !== "function") return [];
-          const batch: { t: number; seen: unknown }[] = [];
+          const batch: { t: number; seen: unknown; scrollY: number }[] = [];
           for (let i = start; i <= end; i += 1) {
-            const t = i * step;
+            const t = i * frameStep;
             Reflect.apply(timeFn, window, [t, true]);
-            batch.push({ t, seen: Reflect.apply(readFn, window, [track, name, leaving]) });
+            batch.push({
+              t,
+              seen: Reflect.apply(readFn, window, [track, name, leaving]),
+              scrollY: window.scrollY,
+            });
           }
           return batch;
         },
-        { start, end, step, track: script.track, name: script.name, leaving: script.leaving },
+        { start, end, frameStep, track: script.track, name: script.name, leaving: script.leaving },
       );
       frames.push(...toFrames(raw));
     };
     const settle = script.settle ?? 2500;
-    let clickAt = 0;
+    let at = 0;
     for (const burst of script.bursts) {
-      for (const [selector, wait] of burst) {
-        clickAt += wait;
-        await drawUntil(clickAt);
-        await callPage(page, "__gerakTime", [clickAt, false]);
-        const centre = centres.get(selector);
-        if (centre !== undefined) await page.mouse.click(centre[0], centre[1]);
+      for (const step of burst) {
+        at += step.after;
+        await drawUntil(at);
+        await callPage(page, "__gerakTime", [at, false]);
+        switch (step.kind) {
+          case "click": {
+            const [x, y] = await targetCentre(page, step.selector);
+            await page.mouse.click(x, y);
+            break;
+          }
+          case "hover": {
+            const [x, y] = await targetCentre(page, step.selector);
+            await page.mouse.move(x, y);
+            break;
+          }
+          case "scroll": {
+            const bounds = await page.evaluate(() => {
+              const el = document.scrollingElement;
+              if (el === null) return { startY: 0, range: 0 };
+              return {
+                startY: el.scrollTop,
+                range: Math.max(0, el.scrollHeight - el.clientHeight),
+              };
+            });
+            const endY = bounds.range * step.to;
+            const scrollStart = at;
+            const scrollEnd = at + step.ms;
+            if (step.ms > 0) {
+              while ((drawn + 1) * frameStep <= scrollEnd + 1e-6) {
+                drawn += 1;
+                const t = drawn * frameStep;
+                const u = Math.min(1, Math.max(0, (t - scrollStart) / step.ms));
+                const targetY = bounds.startY + (endY - bounds.startY) * u;
+                await setScrollAndWait(page, targetY);
+                const raw: unknown = await page.evaluate(
+                  ({ t, track, name, leaving }) => {
+                    const timeFn: unknown = Reflect.get(window, "__gerakTime");
+                    const readFn: unknown = Reflect.get(window, "__gerakRead");
+                    if (typeof timeFn !== "function" || typeof readFn !== "function") return null;
+                    Reflect.apply(timeFn, window, [t, true]);
+                    return {
+                      t,
+                      seen: Reflect.apply(readFn, window, [track, name, leaving]),
+                      scrollY: window.scrollY,
+                    };
+                  },
+                  { t, track: script.track, name: script.name, leaving: script.leaving },
+                );
+                if (raw !== null) frames.push(...toFrames([raw]));
+              }
+            }
+            at = scrollEnd;
+            await setScrollAndWait(page, endY);
+            await callPage(page, "__gerakTime", [at, false]);
+            break;
+          }
+        }
       }
-      clickAt += settle;
-      await drawUntil(clickAt);
+      at += settle;
+      await drawUntil(at);
       settled.push(await readSeen(page, script));
     }
     await page.evaluate(() => new Promise((resolve) => setTimeout(resolve, 0)));
@@ -365,6 +584,7 @@ export async function render(
     readonly fps: number;
     readonly width: number;
     readonly height: number;
+    readonly readyTimeoutMs?: number;
   },
   keep: (index: number, png: Buffer) => Promise<void>,
 ): Promise<{ readonly frames: number; readonly errors: readonly string[] }> {
@@ -375,7 +595,7 @@ export async function render(
   page.on("pageerror", (error) => errors.push(String(error)));
   try {
     await page.addInitScript(VIRTUAL_TIME);
-    await loaded(page, url);
+    await loaded(page, url, errors, options.readyTimeoutMs);
     const cdp = await page.context().newCDPSession(page);
     const interval = 1000 / options.fps;
     await warmupFrame(cdp, interval);

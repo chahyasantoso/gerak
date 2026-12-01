@@ -1,0 +1,68 @@
+import { readFile } from "node:fs/promises";
+import { fileURLToPath } from "node:url";
+import { describe, expect, it } from "vitest";
+import { parseScript } from "../../src/tools/index.ts";
+
+const JAR_CLICKS = fileURLToPath(new URL("../../examples/jar/clicks.json", import.meta.url));
+
+describe("E26: parseScript reads click tuples and step objects into Step", () => {
+  it("parses click tuples, click/hover/scroll objects, and defaults", () => {
+    const script = parseScript(
+      JSON.stringify({
+        track: "[data-item]",
+        name: "data-item",
+        bursts: [
+          [
+            ["#a", 50],
+            { click: "#b" },
+            { click: "#c", after: 120 },
+            { hover: "#d" },
+            { hover: "#e", after: 80 },
+            { scroll: 1 },
+            { scroll: 0.5, after: 40, ms: 600 },
+            { scroll: 0, ms: 0 },
+          ],
+        ],
+      }),
+    );
+
+    expect(script.bursts).toEqual([
+      [
+        { kind: "click", selector: "#a", after: 50 },
+        { kind: "click", selector: "#b", after: 0 },
+        { kind: "click", selector: "#c", after: 120 },
+        { kind: "hover", selector: "#d", after: 0 },
+        { kind: "hover", selector: "#e", after: 80 },
+        { kind: "scroll", to: 1, after: 0, ms: 1000 },
+        { kind: "scroll", to: 0.5, after: 40, ms: 600 },
+        { kind: "scroll", to: 0, after: 0, ms: 0 },
+      ],
+    ]);
+  });
+
+  it("keeps examples/jar/clicks.json valid", async () => {
+    const raw = await readFile(JAR_CLICKS, "utf8");
+    const script = parseScript(raw);
+
+    expect(script.track).toBe("[data-cookie]");
+    expect(script.bursts.length).toBeGreaterThan(0);
+    expect(script.bursts[0]?.[0]).toEqual({ kind: "click", selector: "#add", after: 0 });
+  });
+
+  it("rejects malformed steps and out-of-range scroll shares", () => {
+    const badSteps: unknown[] = [
+      {},
+      { click: "#a", hover: "#b" },
+      { scroll: -0.1 },
+      { scroll: 1.1 },
+      { scroll: 0.5, ms: -10 },
+      { click: "#a", after: -1 },
+      { hover: 123 },
+    ];
+    for (const step of badSteps) {
+      expect(() =>
+        parseScript(JSON.stringify({ track: "[data-x]", name: "data-x", bursts: [[step]] })),
+      ).toThrow(TypeError);
+    }
+  });
+});

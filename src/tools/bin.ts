@@ -1,12 +1,20 @@
 #!/usr/bin/env node
-import { checkPage, readScript, renderPage, replayPage } from "./commands.ts";
+import {
+  checkPage,
+  checkPageSizes,
+  readScript,
+  renderPage,
+  replayPage,
+  replayPageSizes,
+} from "./commands.ts";
+import type { Viewport } from "./page.ts";
 
 const COMMANDS = ["render", "replay", "check"] as const;
 type Command = (typeof COMMANDS)[number];
 
 const USAGE = `usage: gerak <render | replay | check>
-  gerak check <folder> <page> <script.json>    play the clicks slow and overlapping; report jumps
-  gerak replay <folder> <page> <script.json>   play the clicks on virtual time at 60 and 30 fps; compare
+  gerak check <folder> <page> <script.json> [--sizes WxH,WxH]    play slow and overlapping; report jumps
+  gerak replay <folder> <page> <script.json> [--sizes WxH,WxH]   play on virtual time at 60 and 30 fps; compare
   gerak render <folder> <page> --ms <n> [--fps 30] [--out frames] [--size 1280x720] [--verify] [--loop] [--sheet sheet.png]`;
 
 const BOOLEAN_FLAGS: ReadonlySet<string> = new Set(["--verify", "--loop"]);
@@ -50,14 +58,27 @@ function positionals(args: readonly string[]): string[] {
   return words;
 }
 
-function size(args: readonly string[]): readonly [number, number] {
-  const given = flag(args, "size") ?? "1280x720";
+function parseSize(given: string, flagName: string): Viewport {
   const match = /^(\d+)x(\d+)$/.exec(given);
   const width = Number(match?.[1]);
   const height = Number(match?.[2]);
   if (!(width > 0 && height > 0))
-    throw new RangeError("gerak: --size is WIDTHxHEIGHT, as 1280x720");
+    throw new RangeError(`gerak: --${flagName} is WIDTHxHEIGHT, as 1280x720`);
+  return { width, height };
+}
+
+function size(args: readonly string[]): readonly [number, number] {
+  const { width, height } = parseSize(flag(args, "size") ?? "1280x720", "size");
   return [width, height];
+}
+
+function sizesFlag(args: readonly string[]): Viewport[] | undefined {
+  const given = flag(args, "sizes");
+  if (given === undefined) return undefined;
+  const parts = given.split(",").map((part) => part.trim());
+  if (parts.length === 0 || parts.some((part) => part === ""))
+    throw new RangeError("gerak: --sizes is WIDTHxHEIGHT,WIDTHxHEIGHT");
+  return parts.map((part) => parseSize(part, "sizes"));
 }
 
 async function main(args: readonly string[]): Promise<number> {
@@ -69,13 +90,27 @@ async function main(args: readonly string[]): Promise<number> {
   switch (word) {
     case "check": {
       if (scriptFile === undefined) break;
-      const report = await checkPage(folder, page, await readScript(scriptFile));
+      const script = await readScript(scriptFile);
+      const sizes = sizesFlag(args);
+      if (sizes !== undefined) {
+        const report = await checkPageSizes(folder, page, script, sizes);
+        console.log(JSON.stringify(report, null, 2));
+        return report.clean ? 0 : 1;
+      }
+      const report = await checkPage(folder, page, script);
       console.log(JSON.stringify(report, null, 2));
       return report.clean ? 0 : 1;
     }
     case "replay": {
       if (scriptFile === undefined) break;
-      const report = await replayPage(folder, page, await readScript(scriptFile));
+      const script = await readScript(scriptFile);
+      const sizes = sizesFlag(args);
+      if (sizes !== undefined) {
+        const report = await replayPageSizes(folder, page, script, sizes);
+        console.log(JSON.stringify(report, null, 2));
+        return report.clean ? 0 : 1;
+      }
+      const report = await replayPage(folder, page, script);
       console.log(JSON.stringify(report, null, 2));
       return report.same ? 0 : 1;
     }

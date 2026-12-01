@@ -72,6 +72,18 @@ export function createEngine<N>(options: EngineOptions<N>): Engine<N> {
   let seq = 0;
   let scheduled = false;
   let dirty = false;
+  let failed: RunState<N> | undefined;
+
+  const guard =
+    (run: RunState<N>, step: Step): Step =>
+    (t, start) => {
+      try {
+        return step(t, start);
+      } catch (error) {
+        failed ??= run;
+        throw error;
+      }
+    };
 
   const emit = (call: Call<N>): void => {
     for (const listener of listeners) listener(call);
@@ -142,37 +154,85 @@ export function createEngine<N>(options: EngineOptions<N>): Engine<N> {
     for (const element of elements) learnStarted(element, now);
   };
 
+  /** The run the last throw was blamed on, clearing the mark. */
+  const takeFailed = (): RunState<N> | undefined => {
+    const run = failed;
+    failed = undefined;
+    return run;
+  };
+
+  const recover = <T>(
+    now: number,
+    work: () => T,
+    onError: (error: unknown) => void,
+    relearnAfterDrop: boolean,
+  ): T => {
+    while (true) {
+      failed = undefined;
+      try {
+        return work();
+      } catch (error) {
+        let bad = takeFailed();
+        // A dropped run never runs again, so its mark here would only repeat the same throw.
+        if (bad === undefined || bad.dropped) throw error;
+        onError(error);
+        while (bad !== undefined) {
+          drop(bad);
+          if (!relearnAfterDrop) break;
+          try {
+            relearn(now);
+            break;
+          } catch (next) {
+            bad = takeFailed();
+            if (bad === undefined || bad.dropped) throw next;
+          }
+        }
+      }
+    }
+  };
+
   function tick(): void {
+    failed = undefined;
     scheduled = false;
     const now = clock.now();
     let again = false;
+    let caught: { readonly error: unknown } | undefined;
+    // A drop can change elements already written this tick, so the next tick draws them again.
+    const onError = (error: unknown): void => {
+      caught ??= { error };
+      again = true;
+    };
     const leaving: ElementState<N>[] = [];
     for (const element of [...elements]) {
       if (element.removing && element.exit.runs.length === 0) {
         leaving.push(element);
         continue;
       }
-      const pose = compose(element, now);
+      const pose = recover(now, () => compose(element, now), onError, true);
       if (element.written === undefined || !samePose(pose, element.written)) {
         writer.write(element.node, pose);
         element.written = pose;
         dirty = true;
       }
-      const exit = element.exit.runs[0];
-      if (element.removing && exit !== undefined && !moving(element, exit, now)) {
+      const exitMoving = (): boolean => {
+        const exit = element.exit.runs[0];
+        return exit !== undefined && moving(element, exit, now);
+      };
+      if (element.removing && !recover(now, exitMoving, onError, true)) {
         leaving.push(element);
         continue;
       }
-      if (active(element, now)) again = true;
+      if (recover(now, () => active(element, now), onError, true)) again = true;
     }
     for (const element of leaving) detach(element);
-    for (const element of elements) prune(element, now - 1);
+    for (const element of elements) recover(now, () => prune(element, now - 1), onError, true);
     horizon = now - 1;
     if (dirty) {
       dirty = false;
       writer.flush?.();
     }
     if (again) schedule();
+    if (caught !== undefined) throw caught.error;
   }
 
   const declare = (
@@ -229,10 +289,16 @@ export function createEngine<N>(options: EngineOptions<N>): Engine<N> {
         lane,
         startAt,
         time,
-        segments: [{ kind: "move", from: startAt, step, learned: undefined }],
+        segments: [],
         claimed: new Set(),
         dropped: false,
       };
+      run.segments.push({
+        kind: "move",
+        from: startAt,
+        step: guard(run, step),
+        learned: undefined,
+      });
       insertRun(lane, run);
       insertEvent(lane.events, { kind: "start", at: startAt, seq: run.seq });
       return run;
@@ -248,6 +314,7 @@ export function createEngine<N>(options: EngineOptions<N>): Engine<N> {
       id,
       node,
       lane: (name: string, lane: LaneOptions): void => {
+        failed = undefined;
         const weight = lane.weight === undefined ? undefined : laneWeight(lane.weight);
         emit({
           kind: "lane",
@@ -265,6 +332,7 @@ export function createEngine<N>(options: EngineOptions<N>): Engine<N> {
         schedule();
       },
       release: (name: string, release: ReleaseOptions): void => {
+        failed = undefined;
         emit({
           kind: "release",
           time: clock.now(),
@@ -282,6 +350,7 @@ export function createEngine<N>(options: EngineOptions<N>): Engine<N> {
         schedule();
       },
       run: <P>(move: Move<P>, params: P, runOptions: RunOptions = {}): Run<P> => {
+        failed = undefined;
         const time = runOptions.time === undefined ? undefined : stateOf(runOptions.time);
         const runId = ids++;
         const laneName = runOptions.lane ?? MAIN;
@@ -322,11 +391,12 @@ export function createEngine<N>(options: EngineOptions<N>): Engine<N> {
         }
         return {
           change: (next: P): void => {
+            failed = undefined;
             emit({ kind: "change", time: clock.now(), run: runId, params: next });
-            if (runState === undefined || !live()) return;
+            if (runState === undefined || runState.dropped || !live()) return;
             const now = settleBefore();
             const saved = [...runState.segments];
-            const step: Step = (t, start) => move(t, start, next, world);
+            const step: Step = guard(runState, (t, start) => move(t, start, next, world));
             if (now < runState.startAt)
               runState.segments = [
                 { kind: "move", from: runState.startAt, step, learned: undefined },
@@ -343,8 +413,9 @@ export function createEngine<N>(options: EngineOptions<N>): Engine<N> {
             schedule();
           },
           stop: (): void => {
+            failed = undefined;
             emit({ kind: "stop", time: clock.now(), run: runId });
-            if (runState === undefined || !live()) return;
+            if (runState === undefined || runState.dropped || !live()) return;
             const now = settleBefore();
             if (now < runState.startAt) drop(runState);
             else if (takenOver(state, runState, now)) return;
@@ -355,6 +426,7 @@ export function createEngine<N>(options: EngineOptions<N>): Engine<N> {
         };
       },
       remove: <P>(...args: [] | [exit: Move<P>, params: P]): void => {
+        failed = undefined;
         let bound: Bound | undefined;
         let step: Step | undefined;
         if (args.length === 2) {
@@ -388,14 +460,41 @@ export function createEngine<N>(options: EngineOptions<N>): Engine<N> {
         return valueAt(state, clock.now());
       },
       set: (n: number): void => {
+        failed = undefined;
         const now = clock.now();
         emit({ kind: "set", time: now, value: state.id, n });
-        settleBefore();
+        let caught: { readonly error: unknown } | undefined;
+        const onError = (error: unknown): void => {
+          caught ??= { error };
+        };
+        recover(
+          now,
+          () => {
+            settleBefore();
+          },
+          onError,
+          false,
+        );
         const previous = valueAt(state, now);
         setValue(state, now, n, now - 1);
-        relearn(now);
-        for (const element of elements) endValueRuns(element, state, now, previous);
+        recover(
+          now,
+          () => {
+            relearn(now);
+          },
+          onError,
+          false,
+        );
+        recover(
+          now,
+          () => {
+            for (const element of elements) endValueRuns(element, state, now, previous);
+          },
+          onError,
+          true,
+        );
         schedule();
+        if (caught !== undefined) throw caught.error;
       },
     };
     values.set(handle, state);

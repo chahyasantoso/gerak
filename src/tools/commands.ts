@@ -13,6 +13,8 @@ import {
   type Jump,
   type Script,
   type Session,
+  type Step,
+  type Viewport,
 } from "./page.ts";
 import { serve, type Served } from "./serve.ts";
 import type { Browser } from "playwright-core";
@@ -28,7 +30,50 @@ function optionalNumber(value: unknown, field: string): number | undefined {
   return value;
 }
 
-/** Reads a click script from JSON, refusing one that does not have the script's shape. */
+function nonNegative(value: unknown, field: string, fallback: number): number {
+  if (value === undefined) return fallback;
+  if (typeof value !== "number" || !Number.isFinite(value) || value < 0)
+    throw new TypeError(`gerak: a step's ${field} must be a number 0 or more`);
+  return value;
+}
+
+function parseStep(step: unknown): Step {
+  if (Array.isArray(step)) {
+    const [selector, wait] = step;
+    if (
+      typeof selector !== "string" ||
+      typeof wait !== "number" ||
+      !Number.isFinite(wait) ||
+      wait < 0
+    )
+      throw new TypeError("gerak: a click is [selector, ms], with ms 0 or more");
+    return { kind: "click", selector, after: wait };
+  }
+  if (!isRecord(step)) throw new TypeError("gerak: a step is [selector, ms] or a step object");
+  const kinds = (["click", "hover", "scroll"] as const).filter((k) => step[k] !== undefined);
+  const [kind] = kinds;
+  if (kind === undefined || kinds.length !== 1)
+    throw new TypeError("gerak: a step object must name exactly one of click, hover, or scroll");
+  const after = nonNegative(step.after, "after", 0);
+  switch (kind) {
+    case "click":
+    case "hover": {
+      const selector = step[kind];
+      if (typeof selector !== "string")
+        throw new TypeError(`gerak: a ${kind} step's selector must be a string`);
+      return { kind, selector, after };
+    }
+    case "scroll": {
+      const to = step.scroll;
+      if (typeof to !== "number" || !Number.isFinite(to) || to < 0 || to > 1)
+        throw new TypeError("gerak: a scroll step's share must be a number between 0 and 1");
+      const ms = nonNegative(step.ms, "ms", 1000);
+      return { kind, to, after, ms };
+    }
+  }
+}
+
+/** Reads a script from JSON, refusing one that does not have the script's shape. */
 export function parseScript(text: string): Script {
   const value: unknown = JSON.parse(text);
   if (!isRecord(value)) throw new TypeError("gerak: a script is a JSON object");
@@ -38,15 +83,9 @@ export function parseScript(text: string): Script {
   if (leaving !== undefined && typeof leaving !== "string")
     throw new TypeError("gerak: the script's `leaving` is a string");
   if (!Array.isArray(bursts)) throw new TypeError("gerak: the script's `bursts` is a list");
-  const parsed: (readonly [string, number])[][] = bursts.map((burst: unknown) => {
-    if (!Array.isArray(burst)) throw new TypeError("gerak: each burst is a list of clicks");
-    return burst.map((click: unknown): readonly [string, number] => {
-      if (!Array.isArray(click)) throw new TypeError("gerak: a click is [selector, ms]");
-      const [selector, wait] = click;
-      if (typeof selector !== "string" || typeof wait !== "number" || !(wait >= 0))
-        throw new TypeError("gerak: a click is [selector, ms], with ms 0 or more");
-      return [selector, wait];
-    });
+  const parsed: Step[][] = bursts.map((burst: unknown) => {
+    if (!Array.isArray(burst)) throw new TypeError("gerak: each burst is a list of steps");
+    return burst.map(parseStep);
   });
   const script: { -readonly [K in keyof Script]: Script[K] } = { track, name, bursts: parsed };
   if (leaving !== undefined) script.leaving = leaving;
@@ -68,12 +107,32 @@ export interface SessionReport {
   readonly jumpsStaying: number;
   readonly worst: readonly Jump[];
   readonly settledOff: readonly string[];
+  readonly longestGap: number;
+  readonly idleFrames: number;
 }
 
 export interface CheckReport {
   readonly clean: boolean;
   readonly slow: SessionReport;
   readonly overlapping: SessionReport;
+}
+
+export interface SizedReport<R> {
+  readonly clean: boolean;
+  readonly sizes: Readonly<Record<string, R>>;
+}
+
+function longestFrameGap(frames: readonly { readonly t: number }[]): number {
+  let longest = 0;
+  for (let i = 1; i < frames.length; i += 1) {
+    const before = frames[i - 1];
+    const after = frames[i];
+    if (before !== undefined && after !== undefined) {
+      const gap = after.t - before.t;
+      if (gap > longest) longest = gap;
+    }
+  }
+  return Math.round(longest);
 }
 
 function summary(session: Session, script: Script, reference?: Session): SessionReport {
@@ -95,6 +154,8 @@ function summary(session: Session, script: Script, reference?: Session): Session
     jumpsStaying: found.filter((jump) => !jump.leaving).length,
     worst: [...found].sort((a, b) => b.px - a.px).slice(0, 8),
     settledOff,
+    longestGap: longestFrameGap(session.frames),
+    idleFrames: session.idleFrames ?? 0,
   };
 }
 
@@ -126,16 +187,50 @@ async function withBrowser<T>(
 
 /** Plays the script in a real browser twice, slow and overlapping: clean when no followed element
  * jumps, no page error happens, and the overlapping clicks settle where the slow ones did. */
-export function checkPage(root: string, path: string, script: Script): Promise<CheckReport> {
+export function checkPage(
+  root: string,
+  path: string,
+  script: Script,
+  viewport?: Viewport,
+): Promise<CheckReport> {
+  return withBrowser(root, async (browser, served) =>
+    runCheck(browser, new URL(path, served.url).href, script, viewport),
+  );
+}
+
+/** One check at one viewport: the slow and the overlapping real sessions, side by side. */
+async function runCheck(
+  browser: Browser,
+  url: string,
+  script: Script,
+  viewport?: Viewport,
+): Promise<CheckReport> {
+  const [reference, fast] = await Promise.all([
+    realSession(browser, url, script, true, viewport),
+    realSession(browser, url, script, false, viewport),
+  ]);
+  const slow = summary(reference, script);
+  const overlapping = summary(fast, script, reference);
+  return { clean: cleanOf(slow) && cleanOf(overlapping), slow, overlapping };
+}
+
+/** Plays `checkPage` at each viewport size, clean when every size is clean. */
+export function checkPageSizes(
+  root: string,
+  path: string,
+  script: Script,
+  sizes: readonly Viewport[],
+): Promise<SizedReport<CheckReport>> {
   return withBrowser(root, async (browser, served) => {
     const url = new URL(path, served.url).href;
-    const [reference, fast] = await Promise.all([
-      realSession(browser, url, script, true),
-      realSession(browser, url, script, false),
-    ]);
-    const slow = summary(reference, script);
-    const overlapping = summary(fast, script, reference);
-    return { clean: cleanOf(slow) && cleanOf(overlapping), slow, overlapping };
+    const results: Record<string, CheckReport> = {};
+    let clean = true;
+    for (const viewport of sizes) {
+      const report = await runCheck(browser, url, script, viewport);
+      results[`${viewport.width}x${viewport.height}`] = report;
+      if (!report.clean) clean = false;
+    }
+    return { clean, sizes: results };
   });
 }
 
@@ -145,41 +240,74 @@ export interface ReplayReport {
   readonly differences: readonly string[];
 }
 
+async function runReplay(
+  browser: Browser,
+  url: string,
+  script: Script,
+  viewport?: Viewport,
+): Promise<ReplayReport> {
+  const [first, again, half] = await Promise.all([
+    virtualSession(browser, url, script, 60, viewport),
+    virtualSession(browser, url, script, 60, viewport),
+    virtualSession(browser, url, script, 30, viewport),
+  ]);
+  const found: string[] = [];
+  first.frames.forEach((frame, i) => {
+    const other = again.frames[i];
+    if (other === undefined) found.push(`frame ${i} is missing on the second run`);
+    else
+      for (const d of differences(other.seen, frame.seen, 0))
+        found.push(`frame ${i} at ${Math.round(frame.t)} ms, second run: ${d}`);
+    const shared = i % 2 === 1 ? half.frames[(i - 1) / 2] : undefined;
+    if (shared !== undefined)
+      for (const d of differences(shared.seen, frame.seen, 0.5))
+        found.push(`frame ${i} at ${Math.round(frame.t)} ms, at 30 fps: ${d}`);
+  });
+  if (again.frames.length !== first.frames.length)
+    found.push(
+      `the second run drew ${again.frames.length} frames, the first ${first.frames.length}`,
+    );
+  for (const errors of [first.errors, again.errors, half.errors])
+    for (const error of errors) found.push(`page error: ${error}`);
+  const followed = Math.max(0, ...first.frames.map((frame) => Object.keys(frame.seen).length));
+  if (followed === 0) found.push(`no frame showed an element matching ${script.track}`);
+  return {
+    same: found.length === 0,
+    frames: first.frames.length,
+    differences: found.slice(0, 20),
+  };
+}
+
 /** Plays the script on virtual time twice at 60 fps and once at 30 fps: the same clicks at the same
  * times must place every followed element the same at every shared frame. */
-export function replayPage(root: string, path: string, script: Script): Promise<ReplayReport> {
+export function replayPage(
+  root: string,
+  path: string,
+  script: Script,
+  viewport?: Viewport,
+): Promise<ReplayReport> {
+  return withBrowser(root, (browser, served) =>
+    runReplay(browser, new URL(path, served.url).href, script, viewport),
+  );
+}
+
+/** Plays `replayPage` at each viewport size, clean when every size is same. */
+export function replayPageSizes(
+  root: string,
+  path: string,
+  script: Script,
+  sizes: readonly Viewport[],
+): Promise<SizedReport<ReplayReport>> {
   return withBrowser(root, async (browser, served) => {
     const url = new URL(path, served.url).href;
-    const [first, again, half] = await Promise.all([
-      virtualSession(browser, url, script, 60),
-      virtualSession(browser, url, script, 60),
-      virtualSession(browser, url, script, 30),
-    ]);
-    const found: string[] = [];
-    first.frames.forEach((frame, i) => {
-      const other = again.frames[i];
-      if (other === undefined) found.push(`frame ${i} is missing on the second run`);
-      else
-        for (const d of differences(other.seen, frame.seen, 0))
-          found.push(`frame ${i} at ${Math.round(frame.t)} ms, second run: ${d}`);
-      const shared = i % 2 === 1 ? half.frames[(i - 1) / 2] : undefined;
-      if (shared !== undefined)
-        for (const d of differences(shared.seen, frame.seen, 0.5))
-          found.push(`frame ${i} at ${Math.round(frame.t)} ms, at 30 fps: ${d}`);
-    });
-    if (again.frames.length !== first.frames.length)
-      found.push(
-        `the second run drew ${again.frames.length} frames, the first ${first.frames.length}`,
-      );
-    for (const errors of [first.errors, again.errors, half.errors])
-      for (const error of errors) found.push(`page error: ${error}`);
-    const followed = Math.max(0, ...first.frames.map((frame) => Object.keys(frame.seen).length));
-    if (followed === 0) found.push(`no frame showed an element matching ${script.track}`);
-    return {
-      same: found.length === 0,
-      frames: first.frames.length,
-      differences: found.slice(0, 20),
-    };
+    const results: Record<string, ReplayReport> = {};
+    let clean = true;
+    for (const viewport of sizes) {
+      const report = await runReplay(browser, url, script, viewport);
+      results[`${viewport.width}x${viewport.height}`] = report;
+      if (!report.same) clean = false;
+    }
+    return { clean, sizes: results };
   });
 }
 
@@ -213,6 +341,7 @@ export async function renderPage(
     readonly verify?: boolean;
     readonly loop?: boolean;
     readonly sheet?: string;
+    readonly readyTimeoutMs?: number;
   },
 ): Promise<RenderReport> {
   await mkdir(options.out, { recursive: true });

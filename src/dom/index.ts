@@ -117,3 +117,6 @@ export function composeWriters<N>(...writers: readonly Writer<N>[]): Writer<N> {
   }
   return composed;
 }
+
+export { ready } from "./ready.ts";
+export { reducedMotion, scrollValue, type Scroll, type ScrollOptions } from "./scroll.ts";
