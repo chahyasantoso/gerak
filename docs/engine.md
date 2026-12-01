@@ -101,15 +101,22 @@ const nudge = (t, start, { by, ms }) => (t > ms ? null : { x: start.pose.x + by 
 - **`kick`** `{ speed, stiffness?, damping? }`. Adds `speed` to each named property's speed and springs it back to where it began: a knock that rings and settles, for an `add` lane or on top of a pose at rest. `speed`: Units per second added to each property's speed; the spring brings it back to where it began.
 - **`throwOut`** `{ vx, vy, ms, gravity?, spin?, fade? }`. Flies off from where it is with its own speed plus `vx`, `vy`, falling under gravity, turning by `spin` and fading out, over `ms`: an exit for `remove`. `vx`: Speed added to the element's own in x, in px per second. `vy`: Speed added to the element's own in y, in px per second; up is negative. `ms`: How long the throw lasts, in ms; above 0. `gravity`: Pull down in px per second squared; default 1200. `spin`: Turn in degrees per second, added to the element's own; default none. `fade`: Whether opacity falls to 0 over the throw; default true.
 - **`follow`** `{ target, offset?, ms?, props? }`. Joins `target`'s pose plus `offset` over `ms`, from where the element is and as fast as it moves, then stays on it through every re-aim of the target. It never ends; for a clock run, not a value. `target`: The element to follow. `offset`: Added to the target's pose, including any difference between the two elements' layout places. `ms`: How long the catch takes, in ms; 0 or more. Default 200. `props`: The properties followed; default `x` and `y`.
+- **`oscillate`** `{ by, ms, phase? }`. Swings each property of `by` around its start value on a sine wave of period `ms`; never ends. `by`: Peak offset added to each named property's start value. `ms`: Period of one full cycle, in the run's time units; above 0. `phase`: Starting share of the period; default 0.
+- **`keyframes`** `{ stops }`. Eases through ordered `stops`, holding omitted properties, until `last.at + 1`, then `null`. `stops`: At least one `{ at, to, ease? }`: the pose `to` reached at `at` (run time units, never below the stop before), eased from the stop before with `ease`, default linear.
+- **`along`** `{ path, ms, ease?, rotate? }`. Travels `path`'s shape from the element's current pose at even speed over `ms`, optionally turning `rotate` by the heading change since the path's start. `path`: The path to travel, built with `path()`. `ms`: How long it takes, in the run's time units; above 0. `ease`: Curve applied to progress; default `ease.linear`. `rotate`: Whether to turn `rotate` by the heading change since the path's start; default false.
 
 Spring moves: A unit-mass spring. It rings when damping is below `2 * sqrt(stiffness)`; the defaults, 170 and 26, sit just under that: no visible ring, settled to the eye in about half a second.
 
 Curves, each `(u) => number`: `ease.` `linear`, `sineIn`, `sineOut`, `sineInOut`, `quadIn`, `quadOut`, `quadInOut`, `cubicIn`, `cubicOut`, `cubicInOut`, `quartIn`, `quartOut`, `quartInOut`, `expoIn`, `expoOut`, `expoInOut`, `backIn`, `backOut`, `backInOut`, `elasticOut`, `bounceOut`, `bounceIn`.
+- `loop(move, options)`: Repeats `move` every `options.ms` (`{ ms }`, in the run's time units) from the run's start; never ends, and throws if `move` ends before `ms`.
+- `scrub(move, options)`: Clamps `t` to `[0, options.ms]` (`{ ms }`) so a value-driven run never ends and plays backwards when the value falls; throws if `move` returns null inside `[0, ms]`.
+- `path(data)`: Reads SVG path data or cubic Béziers and builds the arc-length table once for `along`. Throws a `RangeError` for malformed data, an empty path, or more than one subpath.
 - `backEase(options)`: A back curve that pulls back by `amount` before it goes (`"in"`), overshoots by it as it ends (`"out"`), or both (`"inOut"`); `amount: 0` is the cubic.
 - `springEase(options)`: A spring from 0 settling on 1, fitted to the span; lower `damping` rings more. As `easeTo`'s `ease` it overshoots and settles within `ms`.
 - `seeded(seed)`: Repeatable random numbers from 0 up to 1 for a seed, so a scattered scene is the same each run; use it, never `Math.random()`.
 - `mix(from, to, share)`: The number `share` of the way from `from` to `to`.
 - `clamp(value, min, max)`: `value` in `[min, max]`; `NaN` propagates.
+- `wrap(t, ms)`: `t` wrapped into `[0, ms)`, so `0` and `k * ms` give the same bits.
 - `spring(offset, speed, seconds, options)`: Where a spring is, `seconds` after it left `offset` from its goal at `speed`, and how fast it goes.
 - `springMemory(options, rest)`: Seconds until what a spring was doing shrinks below `rest` of its size, at half its decay rate to cover ringing.
 
@@ -119,8 +126,9 @@ Curves, each `(u) => number`: `ease.` `linear`, `sineIn`, `sineOut`, `sineInOut`
 
 `engine.value(n)` is a number the app provides (scroll, slider, drag); `value.set(n)` changes it, `value.current`
 reads it. `run(move, params, { time: value })` drives the move by the number instead of the clock: `t` is the
-number, and the run ends at the `set` that makes the move return `null`, resting at the number before. Value runs let
-the loop sleep between `set` calls. A lane's `weight` can be a value.
+number, and the run ends at the `set` that makes the move return `null`, resting at the number before; `scrub(move, { ms })` keeps it from ending, so the move plays backwards when
+the number falls. Every `ms` and `at` of a value run is in the number's units. Value runs let the loop sleep
+between `set` calls. A lane's `weight` can be a value.
 
 ## Same calls, same frames
 
