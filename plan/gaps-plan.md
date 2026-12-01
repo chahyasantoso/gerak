@@ -125,8 +125,9 @@ the pointer lets go of; each element stays where it was seen and keeps the speed
   `a`'s centre on `b`'s layout place when `a`'s ancestors are not scaled or rotated; under a scaled or rotated
   ancestor a page distance is not a local `translate`.
 - **Gap 2 (`core`), `engine.draw()`.** `Engine` gains `draw(): void`: it composes and writes every element at the
-  clock's `now` with the tick's own code (guard, flush and throw included). When a tick is already scheduled it stays
-  the only one; when none is and something moves, one is scheduled. It is a frame, not a call: no `Call` is emitted.
+  clock's `now` with the tick's own body (guard, flush and throw included), without clearing the scheduled flag: when
+  a tick is already scheduled it stays the only one; when none is and something moves, one is scheduled. It is a
+  frame, not a call: no `Call` is emitted.
 - **Gap 2 (`moves`), `shift`.** `shift: Move<ShiftParams>`,
   `ShiftParams = SpringParams & { by: { x?: number; y?: number } }`: each of `x` and `y` in `by` starts at
   `(start.pose[name] ?? 0) + by[name]` with the speed it had and springs to 0 as `springTo` does, landing on 0 and
@@ -143,17 +144,18 @@ the pointer lets go of; each element stays where it was seen and keeps the speed
   `time` (the initial number counts as no set), it is 0 when there is no `L`, when `time - L.at > 100`, or when no
   set lies in `[L.at - 100, L.at)`; otherwise it is the slope from the oldest set in `[L.at - 100, L.at)` to `L`.
   `Value` gains `readonly speed: number`, `speedAt` at `now`.
-- **Gap 7 (`core`), the start sample.** The engine reads every value through one reader. It returns `valueAt(time)`,
-  except while a segment learning its start at `at` composes its sample at `at - 1`: then it returns
-  `valueAt(at) - speedAt(at) / 1000` for every value, in run times, lane weights and `poseOf` alike, and a run on a
-  value counts as ended there exactly as at `at`. A segment learned inside that sample sets the reader to its own
-  sample while it learns and puts it back after. A clock run that takes over from a run on a value (or from a follower
-  of one) starts at the value's speed through the move.
+- **Gap 7 (`core`), the start sample.** `value.ts` owns the one reader every value read in `element.ts` and the engine
+  goes through (run times, lane weights, the `ended` check, and so `poseOf` too). It returns `valueAt(time)`, except
+  while a segment learning its start at `at` composes its sample at `at - 1`: a read at exactly `at - 1` then returns
+  `valueAt(at) - speedAt(at) / 1000`, and a run on a value counts as ended there exactly as at `at`. Reads at any
+  other time are untouched. A segment learned inside that sample clears the sample while it composes its own view at
+  its start, sets its own while it composes its own `at - 1`, and puts the outer one back after (`finally`). A clock
+  run that takes over from a run on a value (or from a follower of one) starts at the value's speed through the move.
 
 | # | Invariant | Owner | Test |
 | --- | --- | --- | --- |
 | E32 | `place` gives the layout centre of a translated, rotated and scaled node, HTML and SVG, as if it had no pose, counts a moved ancestor, and leaves the node's transform as it was. | `dom` (`layout.ts`) | `layout-browser.test.ts` in Chromium |
-| E33 | Across `relayout` the node's painted centre does not move (within 0.5 px), also when called inside an animation frame; it then travels to its new place and lands there; a second `relayout` mid-travel keeps its pose and speed continuous; a child of a moved listed parent is not shifted twice. `draw()` writes what the next tick would and emits no call. | `dom` (`relayout`), `moves` (`shift`), `core` (`draw`) | `layout-browser.test.ts`; `shift.test.ts`; `draw.test.ts` on the manual clock |
+| E33 | Across `relayout` the node's painted centre does not move (within 0.5 px), also when called inside an animation frame; it then travels to its new place and lands there; a second `relayout` mid-travel keeps its pose and speed continuous; a child of a moved listed parent is not shifted twice. `draw()` writes what the next tick would, emits no call, and with a tick already scheduled leaves exactly one waiting. | `dom` (`relayout`), `moves` (`shift`), `core` (`draw`) | `layout-browser.test.ts`; `shift.test.ts`; `draw.test.ts` on the manual clock |
 | E34 | A value set every 16 ms climbing 2 units per ms reads `speed` 2000; a `springTo` started 8 ms after the last set, over a run on that value, starts at that speed in `start.speed`; held still for 150 ms it reads 0 and starts at rest; one set after 200 ms of stillness reads 0; a set that ends a value run and a takeover at the same time start without a spike; a follower of a value-driven leader hands over at the leader's speed; a recorded drag replays the same. | `core` (`value.ts`, the start sample in `element.ts`) | `release-speed.test.ts`; `e7-replay.test.ts` unchanged |
 
 ## Batch C: a throwing move, scroll, readiness and scroll checks (done)
