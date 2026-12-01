@@ -62,6 +62,23 @@ const PAGE = `<!doctype html>
         width: 40px;
         height: 40px;
       }
+      #stage {
+        position: absolute;
+        left: 120px;
+        top: 60px;
+        width: 300px;
+        height: 200px;
+        border: 8px solid #333;
+        padding: 4px;
+        box-sizing: content-box;
+      }
+      #slot {
+        position: absolute;
+        left: 20px;
+        top: 10px;
+        width: 40px;
+        height: 30px;
+      }
     </style>
     <script type="importmap">
       {
@@ -89,10 +106,11 @@ const PAGE = `<!doctype html>
         <div id="nested-child"></div>
       </div>
     </div>
+    <div id="stage"><div id="slot"></div></div>
     <script type="module">
       import { createEngine, createManualClock } from "gerak";
-      import { createDomWriter, createFrameClock, place, relayout } from "gerak/dom";
-      window.__api = { createEngine, createManualClock, createDomWriter, createFrameClock, place, relayout };
+      import { createDomWriter, createFrameClock, isDomNode, place, relayout } from "gerak/dom";
+      window.__api = { createEngine, createManualClock, createDomWriter, createFrameClock, isDomNode, place, relayout };
       window.__ready = true;
     </script>
   </body>
@@ -221,6 +239,47 @@ describe("E32: place in Chromium", () => {
     expect(result.fromOrigin.y).toBeCloseTo(0, 2);
     expect(result.afterTransform).toBe("translate(45px, -30px) scale(1.5)");
     expect(result.afterPriority).toBe("important");
+  });
+
+  it("E37: place(node, origin) removes both inline transforms together and measures from origin's content box", async () => {
+    const result = await page.evaluate(() => {
+      const { place, isDomNode } = Reflect.get(window, "__api");
+      const stage = document.getElementById("stage");
+      const slot = document.getElementById("slot");
+      const svgRect = document.getElementById("svg-rect");
+      if (!stage || !slot || !svgRect) throw new Error("missing nodes");
+
+      stage.style.transform = "translate(50px, 40px) scale(1.5)";
+      slot.style.transform = "translate(30px, -20px) rotate(25deg)";
+      const p = place(slot, stage);
+      const stageAfter = stage.style.transform;
+      const slotAfter = slot.style.transform;
+      stage.style.removeProperty("transform");
+      slot.style.removeProperty("transform");
+
+      return {
+        p,
+        stageAfter,
+        slotAfter,
+        divIsDom: isDomNode(stage),
+        svgIsDom: isDomNode(svgRect),
+        textIsDom: isDomNode(document.createTextNode("x")),
+        objIsDom: isDomNode({ style: {} }),
+      };
+    });
+
+    // stage border=8, padding=4 => content-box top-left is (132, 72)
+    // slot is position:absolute left:20 top:10 inside stage's padding box (128, 68), size 40x30
+    // => slot centre is (128 + 20 + 20, 68 + 10 + 15) = (168, 93)
+    // => relative to content-box top-left (132, 72): (36, 21)
+    expect(result.p.x).toBeCloseTo(36, 2);
+    expect(result.p.y).toBeCloseTo(21, 2);
+    expect(result.stageAfter).toBe("translate(50px, 40px) scale(1.5)");
+    expect(result.slotAfter).toBe("translate(30px, -20px) rotate(25deg)");
+    expect(result.divIsDom).toBe(true);
+    expect(result.svgIsDom).toBe(true);
+    expect(result.textIsDom).toBe(false);
+    expect(result.objIsDom).toBe(false);
   });
 });
 

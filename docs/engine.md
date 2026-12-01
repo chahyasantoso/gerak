@@ -177,7 +177,8 @@ scroll.cross(0.5, (direction) => (direction === "forward" ? openPanel() : closeP
 - `place(node, origin?)` from `gerak/dom` returns `{ x, y }`, the centre of `node`'s layout box in page coordinates
   (`getBoundingClientRect` centre plus `scrollX`/`scrollY`), with `node`'s own inline `transform` removed and
   restored during the call (an SVG `transform` attribute stays counted; ancestors' poses stay counted). With `origin`,
-  it subtracts `origin`'s layout top left (with `origin`'s own inline `transform` also removed and restored).
+  both nodes' inline `transform`s are removed together and the point is in px from `origin`'s content-box top left
+  (inside its border). Read `place` on setup, resize or scroll, never inside a move.
 - `relayout(engine, elements, change, { lane?, stiffness?, damping? })` from `gerak/dom` measures `place` of each
   connected element's node before and after `change()`, subtracts the move of each node's nearest ancestor in
   `elements`, runs `shift` with `by` the opposite on `lane` (default `"layout"`, an `add` lane when new) for every
@@ -188,6 +189,37 @@ scroll.cross(0.5, (direction) => (direction === "forward" ? openPanel() : closeP
   clearing a scheduled tick and without emitting a `Call`.
 - **Ancestor limit:** `place` and `relayout` measure page px, so `place(b) - place(a)` and `relayout` match local
   `translate` only when no ancestor is scaled or rotated.
+
+## 3D
+
+- `createThreeWriter({ render })` from `gerak/three` writes `Object3D` poses (`three` is an optional peer dependency;
+  `gerak/browser` leaves it out):
+  - **Rest:** the first write captures `position`, `quaternion`, `scale` and `visible`; poses are offsets from rest,
+    so `engine.element(object, {})` leaves the object where the app put it.
+  - **Transform:** every write sets from rest (dropped keys return to rest). `x`, `y`, `z` add to position in the
+    parent's units and axes (`y` up, `z` toward the viewer). `rotateX`, `rotateY`, `rotate` (degrees, order
+    `EULER_ORDER_3D` = `"ZXY"`) multiply after rest in the object's own axes (`rotate` counter-clockwise from `+z`).
+    `scale` × (`scaleX`, `scaleY`, `scaleZ`) multiplies rest scale. Other keys are ignored.
+  - **Opacity:** clamps `opacity` to `[0, 1]`. The first write carrying `opacity` clones every material of the
+    object's meshes (`Material[]` element by element), skipping any descendant this writer also writes. Each clone
+    gets `opacity = captured * u` and `transparent = captured || u < 1` (setting `needsUpdate` when `transparent`
+    changes); dropping `opacity` restores both. A mesh whose material the app replaced is captured again. `visible`
+    is rest `visible` and not (`opacity` given and `u === 0`). `detach` removes the object from its parent and
+    disposes its clones.
+  - **Flush and resize:** `flush` calls `render()` once per tick that wrote or detached anything. Resizing a canvas
+    clears it without a pose change, so call `render()` after `renderer.setSize(...)`.
+- `lensOf(camera)` from `gerak/three` updates `camera`'s world matrix and returns a `Lens3d` (`x`, `y`, `z`, `rotate`,
+  `rotateX`, `rotateY` in `EULER_ORDER_3D` degrees, `fov: camera.getEffectiveFOV()`, `aspect: camera.aspect`) for
+  `project3d`, `unproject3d` and `viewSize3d` from `gerak/moves`.
+- **DOM and 3D in one engine:** `routeWriters(isDomNode, createDomWriter(), createThreeWriter({ render }))` from
+  `gerak/dom` routes each node to its writer and flushes DOM then Three.js. DOM poses are px with `y` down and
+  `rotate` clockwise; Three.js poses are world units with `y` up and `rotate` counter-clockwise, so convert when
+  reading one for the other (`x * unitsPerPx`, `-y * unitsPerPx`, `-rotate`).
+- **Putting a 3D object on a DOM slot:** use `stage = { width: canvas.clientWidth, height: canvas.clientHeight }` (CSS
+  px, not the drawing buffer) and `depth` from `project3d(restPos, lens, stage)`.
+  `unproject3d(place(slot, canvas), lensOf(camera), stage, depth)` is the world point at the slot's centre; subtract
+  the object's rest position (when parented to the scene) for its pose. `viewSize3d(lens, stage, depth).unitsPerPx`
+  times a slot's px size is its size in world units.
 
 ## Text
 

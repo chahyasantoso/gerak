@@ -43,6 +43,11 @@ function cssEntry(name: string, value: number): readonly [string, string] {
 
 export type DomNode = Element & ElementCSSInlineStyle;
 
+/** True when `node` is a DOM element with inline `style` (HTML or SVG). */
+export function isDomNode(node: unknown): node is DomNode {
+  return typeof Element !== "undefined" && node instanceof Element && "style" in node;
+}
+
 export type PropertyWriter<N extends DomNode = DomNode> = (
   node: N,
   value: number | undefined,

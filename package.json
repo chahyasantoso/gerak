@@ -26,6 +26,10 @@
       "types": "./dist/dom/index.d.ts",
       "default": "./dist/dom/index.js"
     },
+    "./three": {
+      "types": "./dist/three/index.d.ts",
+      "default": "./dist/three/index.js"
+    },
     "./browser": {
       "types": "./dist/browser.d.ts",
       "default": "./dist/gerak.browser.js"
@@ -45,18 +49,24 @@
     "test": "vitest run"
   },
   "peerDependencies": {
-    "playwright-core": "^1.65.0"
+    "playwright-core": "^1.65.0",
+    "three": "^0.186.0"
   },
   "peerDependenciesMeta": {
     "playwright-core": {
+      "optional": true
+    },
+    "three": {
       "optional": true
     }
   },
   "devDependencies": {
     "@types/node": "24.3.0",
+    "@types/three": "0.186.0",
     "esbuild": "0.28.2",
     "playwright-core": "1.65.0",
     "prettier": "3.6.2",
+    "three": "0.186.1",
     "typescript": "5.8.3",
     "vitest": "4.1.11"
   }

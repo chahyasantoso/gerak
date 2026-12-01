@@ -1,0 +1,240 @@
+import {
+  BoxGeometry,
+  Euler,
+  Group,
+  Mesh,
+  MeshBasicMaterial,
+  Object3D,
+  Quaternion,
+  Scene,
+} from "three";
+import { describe, expect, it, vi } from "vitest";
+import { createEngine, createManualClock } from "../../src/core/index.ts";
+import { EULER_ORDER_3D } from "../../src/moves/index.ts";
+import { createThreeWriter } from "../../src/three/index.ts";
+
+describe("E36: createThreeWriter", () => {
+  it("captures rest on first write and leaves object at rest for an empty pose", () => {
+    const clock = createManualClock(0);
+    let renders = 0;
+    const writer = createThreeWriter({ render: () => (renders += 1) });
+    const engine = createEngine({ clock, writer });
+
+    const obj = new Object3D();
+    obj.position.set(1, 2, 3);
+    obj.quaternion.setFromEuler(new Euler(0.2, -0.4, 0.6, EULER_ORDER_3D));
+    obj.scale.set(2, 3, 4);
+    obj.visible = true;
+
+    const restQuat = obj.quaternion.clone();
+    engine.element(obj, {});
+
+    expect(obj.position.toArray()).toEqual([1, 2, 3]);
+    expect(obj.quaternion.toArray()).toEqual(restQuat.toArray());
+    expect(obj.scale.toArray()).toEqual([2, 3, 4]);
+    expect(obj.visible).toBe(true);
+    expect(renders).toBe(0);
+    clock.step(16);
+    expect(renders).toBe(1);
+    clock.step(16);
+    expect(renders).toBe(1);
+  });
+
+  it("applies position, ZXY rotation after rest, scale/scaleX/Y/Z, and returns dropped keys to rest", () => {
+    const clock = createManualClock(0);
+    const writer = createThreeWriter({ render: () => {} });
+    const engine = createEngine({ clock, writer });
+
+    const obj = new Object3D();
+    obj.position.set(1, -2, 3);
+    const restQuat = new Quaternion().setFromEuler(new Euler(0.3, 0.5, -0.2, EULER_ORDER_3D));
+    obj.quaternion.copy(restQuat);
+    obj.scale.set(2, 3, 4);
+
+    const el = engine.element(obj, {});
+    el.run(
+      (t) =>
+        t < 10
+          ? {
+              x: 4,
+              y: 5,
+              z: -6,
+              rotate: 30,
+              rotateX: 20,
+              rotateY: -15,
+              scale: 2,
+              scaleX: 0.5,
+              scaleY: 1.5,
+              scaleZ: 0.25,
+            }
+          : { x: 10 },
+      {},
+    );
+    clock.to(5);
+
+    expect(obj.position.toArray()).toEqual([5, 3, -3]);
+    const expectedQuat = restQuat
+      .clone()
+      .multiply(
+        new Quaternion().setFromEuler(
+          new Euler(
+            (20 * Math.PI) / 180,
+            (-15 * Math.PI) / 180,
+            (30 * Math.PI) / 180,
+            EULER_ORDER_3D,
+          ),
+        ),
+      );
+    expect(obj.quaternion.x).toBeCloseTo(expectedQuat.x, 9);
+    expect(obj.quaternion.y).toBeCloseTo(expectedQuat.y, 9);
+    expect(obj.quaternion.z).toBeCloseTo(expectedQuat.z, 9);
+    expect(obj.quaternion.w).toBeCloseTo(expectedQuat.w, 9);
+    expect(obj.scale.x).toBeCloseTo(2 * 2 * 0.5, 9);
+    expect(obj.scale.y).toBeCloseTo(3 * 2 * 1.5, 9);
+    expect(obj.scale.z).toBeCloseTo(4 * 2 * 0.25, 9);
+
+    // At t = 15, the pose only carries x, dropping y, z, rotations, and scales back to rest.
+    clock.to(15);
+    expect(obj.position.toArray()).toEqual([11, -2, 3]);
+    expect(obj.quaternion.toArray()).toEqual(restQuat.toArray());
+    expect(obj.scale.toArray()).toEqual([2, 3, 4]);
+  });
+
+  it("clones and scales opacity on single and array materials, isolates shared materials, and restores when dropped", () => {
+    const clock = createManualClock(0);
+    const writer = createThreeWriter({ render: () => {} });
+    const engine = createEngine({ clock, writer });
+
+    const shared = new MeshBasicMaterial({ opacity: 0.8, transparent: false });
+    const alreadyTransparent = new MeshBasicMaterial({ opacity: 0.5, transparent: true });
+    const geom = new BoxGeometry();
+
+    // Mesh A written before it is added to any scene, sharing `shared` with Mesh B.
+    const meshA = new Mesh(geom, [shared, alreadyTransparent]);
+    const meshB = new Mesh(geom, shared);
+
+    const elA = engine.element(meshA, { opacity: 0.5 });
+
+    // Shared material is untouched; meshB keeps it.
+    expect(shared.opacity).toBeCloseTo(0.8, 9);
+    expect(shared.transparent).toBe(false);
+    expect(meshB.material).toBe(shared);
+
+    // meshA got cloned array materials scaled by 0.5.
+    expect(Array.isArray(meshA.material)).toBe(true);
+    if (!Array.isArray(meshA.material)) throw new Error("expected material array");
+    const [m0, m1] = meshA.material;
+    expect(m0).not.toBe(shared);
+    expect(m1).not.toBe(alreadyTransparent);
+    expect(m0!.opacity).toBeCloseTo(0.4, 9);
+    expect(m0!.transparent).toBe(true);
+    expect(m1!.opacity).toBeCloseTo(0.25, 9);
+    expect(m1!.transparent).toBe(true);
+    expect(meshA.visible).toBe(true);
+
+    // Clamping to 0 hides object; clamping above 1 caps at 1.
+    elA.run((t) => (t < 10 ? { opacity: -0.5 } : t < 20 ? { opacity: 2 } : null), {});
+    clock.to(5);
+    expect(meshA.visible).toBe(false);
+    expect(m0!.opacity).toBeCloseTo(0, 9);
+
+    clock.to(15);
+    expect(meshA.visible).toBe(true);
+    expect(m0!.opacity).toBeCloseTo(0.8, 9);
+    expect(m0!.transparent).toBe(false);
+    expect(m1!.opacity).toBeCloseTo(0.5, 9);
+    expect(m1!.transparent).toBe(true);
+
+    // Dropping opacity restores captured opacity and transparent.
+    elA.run(() => ({}), {});
+    clock.to(25);
+    expect(meshA.visible).toBe(true);
+    expect(m0!.opacity).toBeCloseTo(0.8, 9);
+    expect(m0!.transparent).toBe(false);
+    expect(m1!.opacity).toBeCloseTo(0.5, 9);
+    expect(m1!.transparent).toBe(true);
+  });
+
+  it("leaves a written descendant's own opacity alone and re-captures replaced materials", () => {
+    const clock = createManualClock(0);
+    const writer = createThreeWriter({ render: () => {} });
+    const engine = createEngine({ clock, writer });
+
+    const geom = new BoxGeometry();
+    const parentMat = new MeshBasicMaterial({ opacity: 1 });
+    const childMat = new MeshBasicMaterial({ opacity: 1 });
+    const parent = new Group();
+    const parentMesh = new Mesh(geom, parentMat);
+    const childMesh = new Mesh(geom, childMat);
+    parent.add(parentMesh, childMesh);
+
+    const parentEl = engine.element(parent, {});
+    engine.element(childMesh, { opacity: 0.9 });
+
+    parentEl.run(() => ({ opacity: 0.25 }), {});
+    clock.step(16);
+
+    expect(parentMesh.material).not.toBe(parentMat);
+    expect(parentMesh.material.opacity).toBeCloseTo(0.25, 9);
+    expect(childMesh.material.opacity).toBeCloseTo(0.9, 9);
+
+    // App replaces parentMesh's material; next write captures and scales the new one.
+    const replacement = new MeshBasicMaterial({ opacity: 0.6 });
+    parentMesh.material = replacement;
+    parentEl.run(() => ({ opacity: 0.5 }), {});
+    clock.step(16);
+
+    expect(parentMesh.material).not.toBe(replacement);
+    expect(replacement.opacity).toBeCloseTo(0.6, 9);
+    expect(parentMesh.material.opacity).toBeCloseTo(0.3, 9);
+  });
+
+  it("gives a descendant written after its parent faded the material's own opacity as its base", () => {
+    const clock = createManualClock(0);
+    const writer = createThreeWriter({ render: () => {} });
+    const engine = createEngine({ clock, writer });
+
+    const parent = new Group();
+    const childMesh = new Mesh(new BoxGeometry(), new MeshBasicMaterial({ opacity: 0.8 }));
+    parent.add(childMesh);
+
+    engine.element(parent, { opacity: 0.5 });
+    expect(childMesh.material.opacity).toBeCloseTo(0.4, 9);
+
+    engine.element(childMesh, { opacity: 1 });
+    expect(childMesh.material.opacity).toBeCloseTo(0.8, 9);
+  });
+
+  it("flush renders once per dirty tick, never on idle ticks, and detach removes object and disposes clones", () => {
+    const clock = createManualClock(0);
+    const render = vi.fn();
+    const writer = createThreeWriter({ render });
+    const engine = createEngine({ clock, writer });
+
+    const scene = new Scene();
+    const mat = new MeshBasicMaterial({ opacity: 1 });
+    const mesh = new Mesh(new BoxGeometry(), mat);
+    scene.add(mesh);
+
+    const el = engine.element(mesh, { opacity: 0.5 });
+    const cloned = mesh.material;
+    const disposeSpy = vi.spyOn(cloned, "dispose");
+
+    clock.step(16);
+    expect(render).toHaveBeenCalledTimes(1);
+
+    // Idle tick: no render.
+    clock.step(16);
+    expect(render).toHaveBeenCalledTimes(1);
+
+    el.remove();
+    clock.step(16);
+    expect(mesh.parent).toBeNull();
+    expect(disposeSpy).toHaveBeenCalledTimes(1);
+    expect(render).toHaveBeenCalledTimes(2);
+
+    // Idle after detach: no render.
+    clock.step(16);
+    expect(render).toHaveBeenCalledTimes(2);
+  });
+});

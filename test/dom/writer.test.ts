@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { Pose, Writer } from "../../src/core/index.ts";
-import { composeWriters, routeWriters } from "../../src/dom/index.ts";
+import { composeWriters, isDomNode, routeWriters } from "../../src/dom/index.ts";
 
 describe("composeWriters", () => {
   it("forwards write and detach to each writer in order and omits flush when none define it", () => {
@@ -104,5 +104,12 @@ describe("E37: routeWriters", () => {
       b,
     );
     expect(routed.flush).toBeUndefined();
+  });
+
+  it("isDomNode rejects non-DOM values in Node", () => {
+    expect(isDomNode(null)).toBe(false);
+    expect(isDomNode(undefined)).toBe(false);
+    expect(isDomNode("div")).toBe(false);
+    expect(isDomNode({ style: {} })).toBe(false);
   });
 });

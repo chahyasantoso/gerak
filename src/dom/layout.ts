@@ -15,33 +15,52 @@ export interface RelayoutOptions extends SpringParams {
 const THRESHOLD = 0.01;
 const DEFAULT_LANE = "layout";
 
-function withoutInlineTransform<T>(node: DomNode, read: () => T): T {
-  const value = node.style.getPropertyValue("transform");
-  const priority = node.style.getPropertyPriority("transform");
-  if (value !== "") node.style.removeProperty("transform");
+function withoutInlineTransforms<T>(nodes: readonly DomNode[], read: () => T): T {
+  const saved: { readonly node: DomNode; readonly value: string; readonly priority: string }[] = [];
+  const seen = new Set<DomNode>();
+  for (const node of nodes) {
+    if (seen.has(node)) continue;
+    seen.add(node);
+    const value = node.style.getPropertyValue("transform");
+    const priority = node.style.getPropertyPriority("transform");
+    if (value !== "") {
+      saved.push({ node, value, priority });
+      node.style.removeProperty("transform");
+    }
+  }
   try {
     return read();
   } finally {
-    if (value !== "") node.style.setProperty("transform", value, priority);
+    for (const entry of saved) {
+      entry.node.style.setProperty("transform", entry.value, entry.priority);
+    }
   }
 }
 
-/** The centre of `node`'s layout box in page px, or from `origin`'s layout top left, ignoring own
- * inline `transform`s. */
+/** The centre of `node`'s layout box in page px, or from `origin`'s content-box top left, ignoring
+ * both nodes' inline `transform`s. */
 export function place(node: DomNode, origin?: DomNode): Point {
-  const centre = withoutInlineTransform(node, () => {
+  if (origin === undefined) {
+    return withoutInlineTransforms([node], () => {
+      const rect = node.getBoundingClientRect();
+      return {
+        x: rect.left + rect.width / 2 + window.scrollX,
+        y: rect.top + rect.height / 2 + window.scrollY,
+      };
+    });
+  }
+  return withoutInlineTransforms([node, origin], () => {
     const rect = node.getBoundingClientRect();
+    const originRect = origin.getBoundingClientRect();
+    const style = getComputedStyle(origin);
+    const leftInset =
+      (parseFloat(style.borderLeftWidth) || 0) + (parseFloat(style.paddingLeft) || 0);
+    const topInset = (parseFloat(style.borderTopWidth) || 0) + (parseFloat(style.paddingTop) || 0);
     return {
-      x: rect.left + rect.width / 2 + window.scrollX,
-      y: rect.top + rect.height / 2 + window.scrollY,
+      x: rect.left + rect.width / 2 - (originRect.left + leftInset),
+      y: rect.top + rect.height / 2 - (originRect.top + topInset),
     };
   });
-  if (origin === undefined) return centre;
-  const topLeft = withoutInlineTransform(origin, () => {
-    const rect = origin.getBoundingClientRect();
-    return { x: rect.left + window.scrollX, y: rect.top + window.scrollY };
-  });
-  return { x: centre.x - topLeft.x, y: centre.y - topLeft.y };
 }
 
 /** Measures `elements` around `change()`, shifts each moved element back on an `add` lane, and draws. */

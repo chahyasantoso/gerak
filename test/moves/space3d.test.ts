@@ -90,5 +90,30 @@ describe("E35: 3D projection math (copied cases)", () => {
       expect(() => viewSize3d(lens, { width: 0, height: 900 }, 5)).toThrow(RangeError);
       expect(() => viewSize3d(lens, { width: 1440, height: -1 }, 5)).toThrow(RangeError);
     });
+
+    it("uses lens.aspect when given, else stage.width / stage.height, and refuses bad aspect", () => {
+      const stage = { width: 800, height: 800 };
+      const base: Lens3d = { x: 0, y: 0, z: 5, fov: 50 };
+      const wide: Lens3d = { ...base, aspect: 2 };
+      const baseSize = viewSize3d(base, stage, 5);
+      const wideSize = viewSize3d(wide, stage, 5);
+      expect(wideSize.height).toBeCloseTo(baseSize.height, 9);
+      expect(wideSize.width).toBeCloseTo(baseSize.height * 2, 9);
+
+      const point = { x: 1.5, y: -0.5, z: 1 };
+      const pBase = project3d(point, base, stage);
+      const pWide = project3d(point, wide, stage);
+      expect(pWide.y).toBeCloseTo(pBase.y, 9);
+      expect(pWide.x - stage.width / 2).toBeCloseTo((pBase.x - stage.width / 2) / 2, 9);
+
+      const back = unproject3d({ x: pWide.x, y: pWide.y }, wide, stage, pWide.depth);
+      expect(back.x).toBeCloseTo(point.x, 9);
+      expect(back.y).toBeCloseTo(point.y, 9);
+      expect(back.z).toBeCloseTo(point.z, 9);
+
+      expect(() => viewSize3d({ ...base, aspect: 0 }, stage, 5)).toThrow(RangeError);
+      expect(() => viewSize3d({ ...base, aspect: -1 }, stage, 5)).toThrow(RangeError);
+      expect(() => project3d(point, { ...base, aspect: Number.NaN }, stage)).toThrow(RangeError);
+    });
   });
 });

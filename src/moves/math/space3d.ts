@@ -23,6 +23,7 @@ export interface Lens3d {
   readonly rotateX?: number;
   readonly rotateY?: number;
   readonly fov: number;
+  readonly aspect?: number;
 }
 
 /** World-unit span and pixel scale across a stage at `depth` in front of a lens. */
@@ -84,7 +85,10 @@ function focalAndAspect(
     throw new RangeError(`${who}: fov must be above 0 and below 180.`);
   if (!(stage.width > 0 && stage.height > 0))
     throw new RangeError(`${who}: the stage needs a size.`);
-  return { focal: 1 / Math.tan((lens.fov * Math.PI) / 360), aspect: stage.width / stage.height };
+  const aspect = lens.aspect ?? stage.width / stage.height;
+  if (!(aspect > 0) || !Number.isFinite(aspect))
+    throw new RangeError(`${who}: aspect must be finite and above 0.`);
+  return { focal: 1 / Math.tan((lens.fov * Math.PI) / 360), aspect };
 }
 
 /** Visible world-unit width, height, and units per CSS px at `depth` in front of `lens`. */
