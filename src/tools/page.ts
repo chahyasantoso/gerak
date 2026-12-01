@@ -239,23 +239,26 @@ export async function realSession(
   slow: boolean,
 ): Promise<Session> {
   const [page, errors] = await open(browser, url, false);
-  await callPage(page, "__gerakFollow", [script.track, script.name, script.leaving]);
-  await page.waitForTimeout(1000);
-  const centres = await targets(page, script);
-  const settle = script.settle ?? 2500;
-  const settled: Seen[] = [];
-  for (const burst of script.bursts) {
-    for (const [selector, wait] of burst) {
-      await page.waitForTimeout(slow && wait > 0 ? settle : wait);
-      const centre = centres.get(selector);
-      if (centre !== undefined) await page.mouse.click(centre[0], centre[1]);
+  try {
+    await callPage(page, "__gerakFollow", [script.track, script.name, script.leaving]);
+    await page.waitForTimeout(1000);
+    const centres = await targets(page, script);
+    const settle = script.settle ?? 2500;
+    const settled: Seen[] = [];
+    for (const burst of script.bursts) {
+      for (const [selector, wait] of burst) {
+        await page.waitForTimeout(slow && wait > 0 ? settle : wait);
+        const centre = centres.get(selector);
+        if (centre !== undefined) await page.mouse.click(centre[0], centre[1]);
+      }
+      await page.waitForTimeout(settle);
+      settled.push(await readSeen(page, script));
     }
-    await page.waitForTimeout(settle);
-    settled.push(await readSeen(page, script));
+    const frames = toFrames(await page.evaluate(() => Reflect.get(window, "__gerakFrames")));
+    return { frames, settled, errors };
+  } finally {
+    await page.close();
   }
-  const frames = toFrames(await page.evaluate(() => Reflect.get(window, "__gerakFrames")));
-  await page.close();
-  return { frames, settled, errors };
 }
 
 /** Plays the script on virtual time: a frame every `1000 / fps` ms, each click at its own time
@@ -267,34 +270,54 @@ export async function virtualSession(
   fps: number,
 ): Promise<Session> {
   const [page, errors] = await open(browser, url, true);
-  const centres = await targets(page, script);
-  const frames: Frame[] = [];
-  const settled: Seen[] = [];
-  const step = 1000 / fps;
-  let drawn = 0;
-  const drawUntil = async (time: number): Promise<void> => {
-    while ((drawn + 1) * step <= time + 1e-6) {
-      drawn += 1;
-      await callPage(page, "__gerakTime", [drawn * step, true]);
-      frames.push({ t: drawn * step, seen: await readSeen(page, script) });
-    }
-  };
-  const settle = script.settle ?? 2500;
-  let clickAt = 0;
-  for (const burst of script.bursts) {
-    for (const [selector, wait] of burst) {
-      clickAt += wait;
+  try {
+    const centres = await targets(page, script);
+    const frames: Frame[] = [];
+    const settled: Seen[] = [];
+    const step = 1000 / fps;
+    let drawn = 0;
+    const drawUntil = async (time: number): Promise<void> => {
+      let end = drawn;
+      while ((end + 1) * step <= time + 1e-6) end += 1;
+      if (end <= drawn) return;
+      const start = drawn + 1;
+      drawn = end;
+      const raw: unknown = await page.evaluate(
+        ({ start, end, step, track, name, leaving }) => {
+          const timeFn: unknown = Reflect.get(window, "__gerakTime");
+          const readFn: unknown = Reflect.get(window, "__gerakRead");
+          if (typeof timeFn !== "function" || typeof readFn !== "function") return [];
+          const batch: { t: number; seen: unknown }[] = [];
+          for (let i = start; i <= end; i += 1) {
+            const t = i * step;
+            Reflect.apply(timeFn, window, [t, true]);
+            batch.push({ t, seen: Reflect.apply(readFn, window, [track, name, leaving]) });
+          }
+          return batch;
+        },
+        { start, end, step, track: script.track, name: script.name, leaving: script.leaving },
+      );
+      frames.push(...toFrames(raw));
+    };
+    const settle = script.settle ?? 2500;
+    let clickAt = 0;
+    for (const burst of script.bursts) {
+      for (const [selector, wait] of burst) {
+        clickAt += wait;
+        await drawUntil(clickAt);
+        await callPage(page, "__gerakTime", [clickAt, false]);
+        const centre = centres.get(selector);
+        if (centre !== undefined) await page.mouse.click(centre[0], centre[1]);
+      }
+      clickAt += settle;
       await drawUntil(clickAt);
-      await callPage(page, "__gerakTime", [clickAt, false]);
-      const centre = centres.get(selector);
-      if (centre !== undefined) await page.mouse.click(centre[0], centre[1]);
+      settled.push(await readSeen(page, script));
     }
-    clickAt += settle;
-    await drawUntil(clickAt);
-    settled.push(await readSeen(page, script));
+    await page.evaluate(() => new Promise((resolve) => setTimeout(resolve, 0)));
+    return { frames, settled, errors };
+  } finally {
+    await page.close();
   }
-  await page.close();
-  return { frames, settled, errors };
 }
 
 /** How many frames virtual time draws over `ms` at `fps`, inclusive of frame 0. */

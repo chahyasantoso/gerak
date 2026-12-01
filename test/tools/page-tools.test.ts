@@ -79,6 +79,25 @@ describe("gerak replay: the clicks played on virtual time at 60 and 30 fps", () 
 
     expect(report.same).toBe(false);
   });
+
+  it("reports deferred page errors raised during batched replay", async () => {
+    const dir = await mkdtemp(join(tmpdir(), "gerak-replay-err-"));
+    try {
+      await writeFile(
+        join(dir, "index.html"),
+        `<!doctype html><html><body style="margin:0"><div data-box="a" style="width:20px;height:20px"></div><script>const draw = (t) => { if (t >= 50) throw new Error("boom in replay"); requestAnimationFrame(draw); }; requestAnimationFrame(draw);</script></body></html>`,
+      );
+      const script = parseScript(
+        JSON.stringify({ track: "[data-box]", name: "data-box", bursts: [[]], settle: 120 }),
+      );
+      const report = await replayPage(dir, "index.html", script);
+
+      expect(report.same).toBe(false);
+      expect(report.differences.some((d) => d.includes("boom in replay"))).toBe(true);
+    } finally {
+      await rm(dir, { recursive: true, force: true });
+    }
+  });
 });
 
 function isRecord(value: unknown): value is Record<string, unknown> {

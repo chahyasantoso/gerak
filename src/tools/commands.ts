@@ -129,8 +129,10 @@ async function withBrowser<T>(
 export function checkPage(root: string, path: string, script: Script): Promise<CheckReport> {
   return withBrowser(root, async (browser, served) => {
     const url = new URL(path, served.url).href;
-    const reference = await realSession(browser, url, script, true);
-    const fast = await realSession(browser, url, script, false);
+    const [reference, fast] = await Promise.all([
+      realSession(browser, url, script, true),
+      realSession(browser, url, script, false),
+    ]);
     const slow = summary(reference, script);
     const overlapping = summary(fast, script, reference);
     return { clean: cleanOf(slow) && cleanOf(overlapping), slow, overlapping };
@@ -148,9 +150,11 @@ export interface ReplayReport {
 export function replayPage(root: string, path: string, script: Script): Promise<ReplayReport> {
   return withBrowser(root, async (browser, served) => {
     const url = new URL(path, served.url).href;
-    const first = await virtualSession(browser, url, script, 60);
-    const again = await virtualSession(browser, url, script, 60);
-    const half = await virtualSession(browser, url, script, 30);
+    const [first, again, half] = await Promise.all([
+      virtualSession(browser, url, script, 60),
+      virtualSession(browser, url, script, 60),
+      virtualSession(browser, url, script, 30),
+    ]);
     const found: string[] = [];
     first.frames.forEach((frame, i) => {
       const other = again.frames[i];

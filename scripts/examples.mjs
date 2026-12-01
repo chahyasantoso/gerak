@@ -1,4 +1,4 @@
-import { spawnSync } from "node:child_process";
+import { spawn } from "node:child_process";
 import { fileURLToPath } from "node:url";
 
 const root = fileURLToPath(new URL("..", import.meta.url));
@@ -11,21 +11,40 @@ export const RUNS = [
   ["replay", "examples/reel/index.html", "examples/reel/reel.json"],
 ];
 
-export function examples(log = console.log) {
-  for (const [command, page, script] of RUNS) {
-    const run = spawnSync(process.execPath, ["dist/tools/bin.js", command, ".", page, script], {
+function runOne([command, page, script]) {
+  return new Promise((resolve) => {
+    const child = spawn(process.execPath, ["dist/tools/bin.js", command, ".", page, script], {
       cwd: root,
-      encoding: "utf8",
     });
-    const label = `${command} ${page}`;
-    if (run.status !== 0) {
-      log(`FAIL ${label}`);
-      log(`${run.stdout ?? ""}${run.stderr ?? ""}`.trimEnd());
-      return 1;
-    }
-    log(`PASS ${label}`);
-  }
-  return 0;
+    let output = "";
+    child.stdout?.on("data", (chunk) => {
+      output += chunk;
+    });
+    child.stderr?.on("data", (chunk) => {
+      output += chunk;
+    });
+    child.on("close", (status) => {
+      resolve({ label: `${command} ${page}`, status: status ?? 1, output });
+    });
+    child.on("error", (error) => {
+      resolve({ label: `${command} ${page}`, status: 1, output: String(error) });
+    });
+  });
 }
 
-if (process.argv[1] === fileURLToPath(import.meta.url)) process.exitCode = examples();
+export async function examples(log = console.log) {
+  const results = await Promise.all(RUNS.map(runOne));
+  let exitCode = 0;
+  for (const { label, status, output } of results) {
+    if (status !== 0) {
+      log(`FAIL ${label}`);
+      log(output.trimEnd());
+      exitCode = 1;
+    } else {
+      log(`PASS ${label}`);
+    }
+  }
+  return exitCode;
+}
+
+if (process.argv[1] === fileURLToPath(import.meta.url)) process.exitCode = await examples();
