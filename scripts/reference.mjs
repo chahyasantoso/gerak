@@ -23,6 +23,7 @@ const FUNCTIONS = [
   "loop",
   "scrub",
   "path",
+  "stagger",
   "backEase",
   "springEase",
   "seeded",

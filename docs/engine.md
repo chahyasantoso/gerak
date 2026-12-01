@@ -15,6 +15,8 @@ const engine = createEngine({ clock, writer: createDomWriter() }); // one per pa
 
 It is JavaScript with types, for a `<script type="module">` under a dev server that resolves bare imports (Vite).
 
+**Without a bundler:** map `"gerak"`, `"gerak/moves"` and `"gerak/dom"` to `dist/gerak.browser.js` (exported as `gerak/browser`) in a `<script type="importmap">`.
+
 ## Pose
 
 A pose is numbers by name, as an offset from where the page's layout puts the element: `x` and `y` in px,
@@ -115,6 +117,7 @@ Curves, each `(u) => number`: `ease.` `linear`, `sineIn`, `sineOut`, `sineInOut`
 - `loop(move, options)`: Repeats `move` every `options.ms` (`{ ms }`, in the run's time units) from the run's start; never ends, and throws if `move` ends before `ms`.
 - `scrub(move, options)`: Clamps `t` to `[0, options.ms]` (`{ ms }`) so a value-driven run never ends and plays backwards when the value falls; throws if `move` returns null inside `[0, ms]`.
 - `path(data)`: Reads SVG path data or cubic Béziers and builds the arc-length table once for `along`. Throws a `RangeError` for malformed data, an empty path, or more than one subpath.
+- `stagger(i, count, options)`: Returns `each` times item `i`'s distance from `from` among `count` items.
 - `backEase(options)`: A back curve that pulls back by `amount` before it goes (`"in"`), overshoots by it as it ends (`"out"`), or both (`"inOut"`); `amount: 0` is the cubic.
 - `springEase(options)`: A spring from 0 settling on 1, fitted to the span; lower `damping` rings more. As `easeTo`'s `ease` it overshoots and settles within `ms`.
 - `seeded(seed)`: Repeatable random numbers from 0 up to 1 for a seed, so a scattered scene is the same each run; use it, never `Math.random()`.
@@ -162,6 +165,48 @@ scroll.cross(0.5, (direction) => (direction === "forward" ? openPanel() : closeP
   tools give up after 15 s. Under the tools' virtual time animation frames only run when a frame is drawn, so a
   promise that waits on `requestAnimationFrame` never settles.
 
+## Text
+
+- `splitText(node, { by? })` from `gerak/dom` (`by`: `"letters"` default, or `"words"`) collapses whitespace runs,
+  trims, keeps one visually hidden span of the text for assistive technology, and replaces the node's children with
+  `aria-hidden="true"` spans separated by spaces (`"letters"` wraps each word in `display: inline-block; white-space: nowrap`
+  holding one `display: inline-block` span per `Intl.Segmenter` grapheme). Returns the word or letter spans in reading
+  order; a later call re-splits the original text.
+- `stagger(i, count, { each, from? })` from `gerak/moves` returns `each` times item `i`'s distance from `from`
+  (`"start"` default, `"end"`, `"center"` with both middle items at 0 for an even `count`, or a numeric index).
+
+## Timeline
+
+```js
+import { createTimeline } from "gerak";
+import { createDomWriter, createFrameClock, scrubber } from "gerak/dom";
+import { easeTo } from "gerak/moves";
+
+const timeline = createTimeline({
+  clock: createFrameClock(),
+  writer: createDomWriter(),
+  ms: 3000,
+  loop: true,
+  build: (engine) => {
+    const title = engine.element(node, { x: 0, opacity: 0 });
+    title.run(easeTo, { to: { opacity: 1 }, ms: 400 }, { at: 200 });
+  },
+});
+timeline.play();
+const removeBar = scrubber(timeline);
+```
+
+- A build runs `build(engine)` on a fresh manual clock at `0`; every `at` in `build` is a scene time in ms. Calls on
+  that engine after `build` returns are lost at the next build.
+- `remove` has no `at`, so in `build` it takes the node out at scene time `0`; leave a scene by running to `opacity: 0`
+  or out of view so the node stays in the page for every scene time.
+- `createTimeline` builds and shows `0`, paused. `play()` plays from `time` (at `ms` without `loop`, it first shows `0`);
+  `pause()` stops advancing; `seek(time)` clamps to `[0, ms]` and shows it at once (`RangeError` for non-finite input);
+  with `loop: true` the scene wraps at `ms` and rebuilds on wrap or backward seek. `onTime(fn)` listens to every shown
+  time, `play` and `pause`.
+- `scrubber(timeline, { parent? })` from `gerak/dom` appends a fixed bottom bar with play/pause, a `0..ms` range input
+  that pauses and seeks, and the time in ms; its returned function removes the bar and its listener.
+
 ## Same calls, same frames
 
 A pose depends only on the calls and the times they were made, never on which frames were drawn: a page draws the
@@ -201,6 +246,8 @@ with no leading slash. Each command exits 0 when clean, and its check is enough:
   `"clean": true` (no page errors, and `--verify` confirms a second pass produces the same bytes). `--loop` checks
   that at least two frames rendered and frame 0 matches the final frame byte-for-byte. `--sheet` writes a
   labelled contact sheet of up to 9 sampled frames into one PNG. Defaults: 1000 ms, 30 fps, 1280x720, `frames`.
+  `ffmpeg` reads `frames/frame-%05d.png` as an image sequence at `-framerate <fps>`, with an audio file as a second `-i`
+  input.
 - `npx gerak replay . index.html clicks.json` plays the script on virtual time at 60 and 30 fps and compares every
   shared frame; it takes `--sizes` too.
 

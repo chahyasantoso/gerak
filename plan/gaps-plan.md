@@ -9,12 +9,12 @@ An agent or developer building interactive pages, motion reels, ambient looping 
 | # | Layer | Gap | Today | How it closes | State |
 | --- | --- | --- | --- | --- | --- |
 | 1 | `core`, `moves` | One element follows, carries or attaches to another | A move can compute a leader's path itself, and loses it when the leader is re-aimed | `poseOf` and `follow` (spec below) | **done** |
-| 2 | `core`, `dom` | A layout change (a list reorders, a container reflows) | A pose is an offset from layout, so the element jumps to its new place | The app tells the engine an element's layout moved by `dx, dy`; the engine adds the opposite offset to its rest and lets it settle, so the element stays put and then travels | open |
-| 3 | `core`, `dom` | Reading where an element is now | `poseOf` gives its pose; its place on the page needs the DOM | Partly closed by gap 1; a page position waits on gap 2 | partly closed by 1 |
+| 2 | `core`, `moves`, `dom` | A layout change (a list reorders, a container reflows) | A pose is an offset from layout, so the element jumps to its new place | `dom`'s `relayout` measures each element's layout place around the app's DOM change and starts the `shift` move on an `add` lane by the opposite of the move; `engine.draw()` writes it before any frame paints (Batch E) | **decided** |
+| 3 | `dom` | Reading where an element is now | `poseOf` gives its pose; its place on the page needs the DOM | `dom`'s `place(node)`: the centre of the node's layout box in page coordinates, its own pose taken out (Batch E) | **decided** |
 | 4 | `moves` | Paths: a cubic Bézier, an SVG path, even speed along a curve, tangent rotation | Every page hand-writes `path.getPointAtLength()`, speed mapping, and tangent angle math | `moves` gains `path(d)` and the `along` move: arc-length sampling with optional tangent `rotate` (spec below) | **done** |
 | 5 | `dom` | Non-style outputs & named DOM numbers: counters, SVG `d`, `clip-path`, colour, `z-index` | CSS variables carry numbers (`--draw`); integer `z-index`, text counters, and attribute/clip morphs need manual glue | `createDomWriter()` maps `z` to rounded `z-index`, delegates `options.custom` property writers exclusively, and `composeWriters()` composes writers | **done** |
 | 6 | `dom` | SVG elements in `DomWriter`'s types | Works at runtime, but `createDomWriter()` is typed for `HTMLElement` | Type `createDomWriter<N extends DomNode = DomNode>()` where `DomNode = Element & ElementCSSInlineStyle` so HTML and SVG elements need no cast | **done** |
-| 7 | `core` | A drag's release speed | A value gives the position, not the speed it was let go at | A value keeps its last two sets, so a run started from it can read a speed | open |
+| 7 | `core` | A drag's release speed | A value gives the position, not the speed it was let go at | A value keeps its sets of the last 100 ms; `value.speed` reads them, and a run that takes over from a run on a value starts at that speed (Batch E) | **decided** |
 | 8 | separate plan | Physics between elements: collisions, springs between parts | Not covered | Its own plan, when a brief needs it | open |
 | 9 | `dom`, separate package | 3D (`Dom3dWriter` / `ThreeWriter`), rigs & IK, and compositor hand-off | `engine-plan` excluded 3D/rigs/compositor; 2.5D needs manual projection; reels lack a 3D target | CSS 3D writer (`z`, `rotateX`, `rotateY`, `perspective`) in `dom`, `ThreeWriter` in its own package with 3D-to-DOM slot projection (`Lens3d`, `project3d`/`unproject3d`/`viewSize3d`, `fit: "contain"`), `Object3D.visible`, `scaleZ` in `core/compose.ts`, SwiftShader WebGL in `gerak render`, and 3D/canvas continuity checks (`motion5`'s 3D projection/rotation math can be copied with its tests when decided); rigs/IK and compositor hand-off wait for their own plans | open |
 | 10 | `moves` | Periodic and seamless-loop ambient moves | Hand-write trig and modulo wrapping per element (`Math.sin`, `% ms`) so `t = 0` matches `t = ms` | `moves` gains the `oscillate` move and the `loop(move, { ms })` combinator (spec below) | **done** |
@@ -25,13 +25,13 @@ An agent or developer building interactive pages, motion reels, ambient looping 
 | 15 | `moves` | Multi-chapter normalized choreography | Scrollytelling and multi-beat subjects hand-write `seg(u, a, b)` and `if/else` ranges per joint | Add the `keyframes` move in `moves`, its stops in the run's own time units (spec below) | **done** |
 | 16 | `dom` | Scroll-progress `Value` and `prefers-reduced-motion` | Every scrolled page hand-rolls `scrollY / maxScroll`, `resize`, and `matchMedia` guards | Provide a `dom` scroll-value helper wired to container/window scroll, per-section & sticky-pin (`pinStart`/`pinEnd`) scroll ranges, scroll-threshold triggers (including reverse), and `prefers-reduced-motion` | **done** |
 | 17 | `tools` | Scroll verification in `gerak check` and `gerak replay` | Check scripts only validate click `bursts`; scroll-scrubbed pages skip jump detection across scroll travel | Support `scroll` steps (`0% -> 100% -> 0%`), interleaved scroll + click + hover scripts (with post-scroll target resolution), multi-viewport `--sizes`, and real-clock frame-gap / idle-CPU checks in `gerak check` and `gerak replay` | **done** |
-| 18 | `core`, `moves`, `tools` | Seekable timeline, `?debug=1` scrubber, and loop without DOM teardown | `gerak` runs forward on `clock.now()`; looping reels must `el.remove()` and rebuild DOM, with no backward scrubbing | Add a `timeline` / `scene` helper (backed by `engine.value(t)` or manual-clock replay) with pause, seek, loop/reset, and debug scrubber | open |
-| 19 | packaging, `tools` | Zero-build single-file browser bundle and audio/MP4 export pipeline | Bare `gerak` imports require Vite/bundler; `gerak render` stops at PNG frames without audio cue muxing | Ship a single-file browser bundle (`dist/gerak.browser.js`) for standalone `index.html` and document `ffmpeg` audio/MP4 muxing alongside `gerak render` | open |
+| 18 | `core`, `dom` | Seekable timeline, `?debug=1` scrubber, and loop without DOM teardown | `gerak` runs forward on `clock.now()`; looping reels must `el.remove()` and rebuild DOM, with no backward scrubbing | `createTimeline` in `core` rebuilds the scene's calls on a manual clock to show any scene time; `dom`'s `scrubber` drives it (Batch D) | **done** |
+| 19 | packaging | Zero-build single-file browser bundle and audio/MP4 export pipeline | Bare `gerak` imports require Vite/bundler; `gerak render` stops at PNG frames without audio cue muxing | `dist/gerak.browser.js`, one ES module with every `gerak`, `gerak/moves` and `gerak/dom` export, for an import map; `docs/engine.md` states the frame files `render` writes and how `ffmpeg` reads them (Batch D) | **done** |
 | 20 | `core` | Idle-loop sleep for persistent `Value`-driven runs | `moving()` returns `!ended(...)` for value runs, so non-ending scroll/scrub runs keep `rAF` spinning forever while idle | `moving()` returns `false` for value-driven runs so the loop sleeps after writing until `value.set()` wakes it | **done** |
 | 21 | `core` | Frame-end `flush?()` hook on `Writer<N>` | `Writer` exposes only `write` and `detach`, forcing `ThreeWriter` / `Canvas2DWriter` to render per node or spawn a separate `rAF` loop | Add optional `flush?()` to `Writer<N>`, invoked once at tick end whenever anything was written or detached since the last flush | **done** |
 | 22 | `dom`, `tools` | Async asset readiness gate (`ready()` / `window.__motionReady`) | `check`/`replay`/`render` wait only for `networkidle` and `document.fonts.ready`, racing GLB loading, shader compile, and WASM init | `dom` exports typed `ready(promise)` and `tools` awaits it before frame 0 | **done** |
-| 23 | `core`, `moves` | Shared spring-smoothed input values (`scroll`, `pointer`) | `engine.value(n)` is instantaneous; sharing one spring-smoothed signal across elements needs a dummy element + `poseOf` (which value runs cannot call) | Add a shared smoothed-value helper or combinator when a brief needs it | open |
-| 24 | `dom`, `moves` | DOM text splitting (`words`/`letters`) and `stagger` helper (`from: "center"`) | Kinetic headlines/wordmarks hand-split spans and compute center-out stagger offsets | Small `dom` `splitText` helper (preserving `aria-label`) and `moves` stagger timing helper | open |
+| 23 | `core`, `moves` | Shared spring-smoothed input values (`scroll`, `pointer`) | `engine.value(n)` is instantaneous; sharing one spring-smoothed signal across elements needs a dummy element + `poseOf` (which value runs cannot call) | Its own design when a brief needs it; no brief does yet | open |
+| 24 | `dom`, `moves` | DOM text splitting (`words`/`letters`) and `stagger` helper (`from: "center"`) | Kinetic headlines/wordmarks hand-split spans and compute center-out stagger offsets | `dom`'s `splitText` and `moves`' `stagger` (Batch D) | **done** |
 | 25 | `core` | A move that throws | A throw inside a tick stops the loop for every element, and a throw inside `value.set` keeps the new number so every later tick throws again; `loop` and `scrub` throw on purpose when their move ends early | The engine survives a throwing move: the throw reaches the caller once, the loop keeps running for the other elements, and the value or run that threw is left in a state the next tick can compose | **done** |
 
 ## Recommended build order
@@ -41,8 +41,120 @@ Build only one gap (or small batch) at a time: move it to **decided** with its i
 - **Batch A — Small foundations (`core`, `dom`, `tools`):** Gaps 20, 21, 13 (`core`/`tools`), Gaps 6, 5 (`dom`), Gap 12 (`tools`).
 - **Batch B — Motion vocabulary (`moves`):** Gaps 10, 4, 14, 15 (done, below).
 - **Batch C — Engine survives a throw, scrollytelling, readiness & verification (`core`, `dom`, `tools`):** Gaps 25, 16, 22, 17 (done, below).
-- **Batch D — Timeline seek/loop, layout shifts, gestures, text/inputs, packaging:** Gaps 18, 2, 3, 7, 23, 24, 19.
-- **Batch E — Specialized writers & separate plans:** Gaps 11, 9, 8.
+- **Batch D — Reels: timeline, text, browser bundle:** Gaps 18, 24, 19 (done, below).
+- **Batch E — Interaction: layout places, layout shifts, release speed:** Gaps 3, 2, 7 (decided, below).
+- **Batch F — Specialized writers & separate plans:** Gaps 11, 9, 8, and 23 when a brief needs it.
+
+## Batch D: reels play, loop and seek from one scene (done)
+
+A reel author writes the scene's calls once; the page plays it, loops it without rebuilding the page by hand,
+seeks and pauses it from a debug bar, splits its headline into letters with a staggered start, and runs from one
+file with no bundler.
+
+- **Gap 18 (`core`), `createTimeline`.** In a new `src/core/timeline.ts`, exported from `gerak`:
+  `createTimeline<N>(options: TimelineOptions<N>): Timeline` with
+  `TimelineOptions<N> = { clock: Clock; writer: Writer<N>; ms: number; loop?: boolean; build: (engine: Engine<N>) => void }`
+  and `Timeline = { readonly ms: number; readonly time: number; readonly playing: boolean; play(): void; pause(): void; seek(time: number): void; onTime(listener: (time: number) => void): () => void }`.
+  - **A build** is a fresh `createManualClock(0)` and `createEngine` on it, then `build(engine)`. The scene is the
+    calls `build` makes; every `at` in them is a scene time in ms. Calls made on that engine after `build` returns
+    are lost at the next build.
+  - **Showing scene time `t`**: when `t` is at or after the build's clock, `clock.to(t)`; when before it, a new build
+    and then `clock.to(t)`. After a new build has shown `t`, every node the previous build wrote and the new one did
+    not is detached through `options.writer`, once. The engine's writer passes `write` and `detach` through and holds
+    `flush`; the show then calls `options.writer.flush?.()` once when anything was written or detached during it. The
+    orphan detaches, the flush and `time = t` happen in a `finally`, so a throw from the scene (E23) still leaves the
+    show complete, and then reaches the caller. Then each `onTime` listener gets `t`.
+  - **Removal.** `remove` has no `at`, so in `build` it takes the node out at scene time 0; an element leaves a scene by
+    a run (to `opacity: 0`, or out of view), and stays in the page for every scene time.
+  - **Playing.** `createTimeline` builds and shows 0, paused. `play()` notes the anchor (the page clock's `now` and
+    the scene time; at `ms` without `loop`, it first shows 0) and schedules a page-clock tick. The timeline keeps its
+    own scheduled flag, so it never has two ticks waiting. Each tick while playing reads `raw = anchorScene + now - anchorNow`.
+    Without `loop`, at or past `ms`, it sets `playing` false and then shows `ms`, scheduling nothing. Otherwise it
+    schedules the next tick, then shows `raw` (with `loop`, `wrap(raw, ms)` from `moves/math/numbers.ts`, the anchor
+    unchanged across wraps; a wrapped time below the shown one rebuilds). `pause()` sets `playing` false, stops
+    scheduling and calls the `onTime` listeners with `time`; `play()` calls them too. `seek(t)` throws a `RangeError`
+    for a non-finite `t`, clamps it to `[0, ms]`, shows it at once and re-anchors, playing or not. `time` is the last
+    scene time shown. `ms` must be finite and above 0 (`RangeError`).
+- **Gap 18 (`dom`), `scrubber`.** In `src/dom/scrubber.ts`, exported from `gerak/dom`:
+  `scrubber(timeline: Timeline, options?: { parent?: Element }): () => void` appends to `parent` (default
+  `document.body`) a bar fixed to the bottom of the view, above the page, with a play/pause button, a range input
+  from 0 to `ms` in steps of 1, and the time in ms. Moving the input pauses and seeks; the button plays or pauses;
+  every `onTime` updates the input, the readout and the button. The returned function removes the bar and its
+  listener. The page decides when to show it, for instance on `?debug=1`.
+- **Gap 24 (`moves`), `stagger`.** In `src/moves/stagger.ts`:
+  `stagger(i: number, count: number, options: { each: number; from?: "start" | "end" | "center" | number }): number`
+  is `each` times the distance of item `i` from the origin: 0, `count - 1`, the middle, or the given index (default
+  `"start"`). For `"center"` with an even count the two middle items are both at distance 0 and the rest step by
+  whole items from them. `count` is a whole number of at least 1, `i` a whole number below it, `each` finite and at
+  least 0, a numeric `from` finite; otherwise `RangeError`.
+- **Gap 24 (`dom`), `splitText`.** In `src/dom/text.ts`:
+  `splitText(node: HTMLElement, options?: { by?: "letters" | "words" }): HTMLElement[]` (default `"letters"`).
+  - It reads the node's text (on a later call whose node still holds exactly the children the last call made, the text
+    that call read), collapses whitespace runs to one space and trims it, and replaces the node's children with: a
+    visually hidden, absolutely positioned span holding that text for assistive technology, and the split spans, each
+    `aria-hidden="true"`. Between two words is an `aria-hidden="true"` span holding one space with
+    `white-space: pre-wrap`, so the space keeps its width in a flex or grid container and a line may still break there.
+    Empty text gives no spans.
+  - `"words"`: one `span` per word with `display: inline-block`; it returns them in reading order.
+  - `"letters"`: one `span` per word with `display: inline-block; white-space: nowrap`, holding one
+    `display: inline-block` `span` per grapheme (`Intl.Segmenter`); it returns the letter spans in reading order.
+- **Gap 19 (packaging), the browser bundle.** `src/browser.ts` re-exports `src/core/index.ts`,
+  `src/moves/index.ts` and `src/dom/index.ts` with `export *` (a name two of them export fails the typecheck).
+  `npm run build` bundles it with `esbuild` (an exact devDependency) into `dist/gerak.browser.js`, one ES module with
+  no `import`; `package.json` exports it as `gerak/browser` with its declarations. A page with no bundler maps
+  `gerak`, `gerak/moves` and `gerak/dom` to that file in an import map. `docs/engine.md` states the files
+  `gerak render` writes (names, frame rate) and that `ffmpeg` reads them as an image sequence at that rate, with an
+  audio input muxed beside it.
+
+| # | Invariant | Owner | Test |
+| --- | --- | --- | --- |
+| E28 | A timeline shows the same pose on every node at scene time `T` whether it played there at 60 fps, at 30 fps, seeked straight there, seeked past `T` and back, or looped there `k` times (with the wrapped time computed from the first anchor); a node only an earlier build wrote is detached once; every show flushes at most once, after its detaches; a scene that throws still completes its show; `play`, `pause`, `play` in one frame leaves one tick waiting; without `loop` the timeline stops at `ms` with `playing` false when its listeners hear `ms`, and the page clock goes idle; `seek(NaN)` throws. | `core` (`timeline.ts`) | `timeline.test.ts` on manual page clocks and the collecting writer |
+| E29 | The scrubber's input seeks and pauses the timeline, its button plays and pauses it, it follows `onTime`, and its returned function removes it. | `dom` (`scrubber.ts`) | `scrubber-browser.test.ts` in Chromium |
+| E30 | `stagger` gives `each` times the distance from each origin, with both middle items at 0 for an even `"center"`, and refuses bad input; `splitText` returns one span per word or grapheme in reading order, keeps the text readable to assistive technology once, wraps words so a line never breaks inside one but may break between them, keeps the space between words in a flex container, splits the original text again on a second call, and reads the new text once the app has replaced the node's children. | `moves` (`stagger.ts`), `dom` (`text.ts`) | `stagger.test.ts`; `text-browser.test.ts` in Chromium |
+| E31 | `dist/gerak.browser.js` has no `import`, exports every name the three entry points export, and runs an engine in Chromium on a page that maps the three specifiers to it with an import map. | packaging (`src/browser.ts`, `scripts/build.mjs`) | `bundle.test.ts` (names, no imports) and a Chromium page test |
+
+## Batch E: interaction keeps layout and release speed (decided)
+
+An interactive page reorders a list, reflows a container, flies a card to another element's place, and throws what
+the pointer lets go of; each element stays where it was seen and keeps the speed it had.
+
+- **Gap 3 (`dom`), `place`.** In `src/dom/layout.ts`: `place(node: DomNode): { x: number; y: number }` is the centre
+  of the node's layout box in page coordinates (the bounding box's centre plus `scrollX` and `scrollY`), read with the
+  node's inline `transform` property removed and restored exactly within the call (an SVG `transform` attribute
+  stays counted): its own pose is not counted, its ancestors' poses are. `place(b) - place(a)` as `x` and `y` puts
+  `a`'s centre on `b`'s layout place when `a`'s ancestors are not scaled or rotated; under a scaled or rotated
+  ancestor a page distance is not a local `translate`.
+- **Gap 2 (`core`), `engine.draw()`.** `Engine` gains `draw(): void`: it composes and writes every element at the
+  clock's `now` with the tick's own code (guard, flush and throw included). When a tick is already scheduled it stays
+  the only one; when none is and something moves, one is scheduled. It is a frame, not a call: no `Call` is emitted.
+- **Gap 2 (`moves`), `shift`.** `shift: Move<ShiftParams>`,
+  `ShiftParams = SpringParams & { by: { x?: number; y?: number } }`: each of `x` and `y` in `by` starts at
+  `(start.pose[name] ?? 0) + by[name]` with the speed it had and springs to 0 as `springTo` does, landing on 0 and
+  then returning `null`. On an `add` lane, `by` the opposite of a layout move cancels it at once and then travels to
+  the new place; a second shift mid-travel adds to what is left.
+- **Gap 2 (`dom`), `relayout`.** `relayout(engine, elements, change, options?)` with
+  `options = SpringParams & { lane?: string }`: it reads `place` of each element's node, calls `change()`, reads
+  again, and takes each node's move minus the move of its nearest ancestor among `elements`. A node out of the
+  document is skipped. Each element whose move is at least 0.01 px in `x` or `y` runs `shift` with `by` its opposite
+  on `lane` (default `"layout"`, an `add` lane when new). Then `engine.draw()`, so no painted frame shows the jump,
+  even when called inside an animation frame. The moves are page px, so the same ancestor limit as `place` holds.
+- **Gap 7 (`core`), release speed.** `value.ts` owns how fast a value moves. It keeps every set at or after
+  `now - 200` and the one before them. `speedAt(value, time)` in units per second: with `L` the last set at or before
+  `time` (the initial number counts as no set), it is 0 when there is no `L`, when `time - L.at > 100`, or when no
+  set lies in `[L.at - 100, L.at)`; otherwise it is the slope from the oldest set in `[L.at - 100, L.at)` to `L`.
+  `Value` gains `readonly speed: number`, `speedAt` at `now`.
+- **Gap 7 (`core`), the start sample.** The engine reads every value through one reader. It returns `valueAt(time)`,
+  except while a segment learning its start at `at` composes its sample at `at - 1`: then it returns
+  `valueAt(at) - speedAt(at) / 1000` for every value, in run times, lane weights and `poseOf` alike, and a run on a
+  value counts as ended there exactly as at `at`. A segment learned inside that sample sets the reader to its own
+  sample while it learns and puts it back after. A clock run that takes over from a run on a value (or from a follower
+  of one) starts at the value's speed through the move.
+
+| # | Invariant | Owner | Test |
+| --- | --- | --- | --- |
+| E32 | `place` gives the layout centre of a translated, rotated and scaled node, HTML and SVG, as if it had no pose, counts a moved ancestor, and leaves the node's transform as it was. | `dom` (`layout.ts`) | `layout-browser.test.ts` in Chromium |
+| E33 | Across `relayout` the node's painted centre does not move (within 0.5 px), also when called inside an animation frame; it then travels to its new place and lands there; a second `relayout` mid-travel keeps its pose and speed continuous; a child of a moved listed parent is not shifted twice. `draw()` writes what the next tick would and emits no call. | `dom` (`relayout`), `moves` (`shift`), `core` (`draw`) | `layout-browser.test.ts`; `shift.test.ts`; `draw.test.ts` on the manual clock |
+| E34 | A value set every 16 ms climbing 2 units per ms reads `speed` 2000; a `springTo` started 8 ms after the last set, over a run on that value, starts at that speed in `start.speed`; held still for 150 ms it reads 0 and starts at rest; one set after 200 ms of stillness reads 0; a set that ends a value run and a takeover at the same time start without a spike; a follower of a value-driven leader hands over at the leader's speed; a recorded drag replays the same. | `core` (`value.ts`, the start sample in `element.ts`) | `release-speed.test.ts`; `e7-replay.test.ts` unchanged |
 
 ## Batch C: a throwing move, scroll, readiness and scroll checks (done)
 

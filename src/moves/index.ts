@@ -18,3 +18,5 @@ export { keyframes } from "./keyframes.ts";
 export type { Keyframe, KeyframesParams } from "./keyframes.ts";
 export { along, path } from "./path.ts";
 export type { AlongParams, Cubic, Path, PathSample } from "./path.ts";
+export { stagger } from "./stagger.ts";
+export type { StaggerFrom, StaggerOptions } from "./stagger.ts";
