@@ -1,0 +1,212 @@
+import { Euler, Material, Mesh, Quaternion, Vector3, type Object3D } from "three";
+import type { Pose, Writer } from "../core/index.ts";
+import { clamp } from "../moves/index.ts";
+import { EULER_ORDER_3D, radiansOf } from "../moves/math/space3d.ts";
+
+export interface ThreeWriterOptions {
+  readonly render: () => void;
+}
+
+interface ClonedMaterial {
+  readonly clone: Material;
+  readonly baseOpacity: number;
+  readonly baseTransparent: boolean;
+}
+
+interface MeshRecord {
+  readonly original: Material | Material[];
+  readonly assigned: Material | Material[];
+  readonly entries: readonly ClonedMaterial[];
+}
+
+interface ObjectState {
+  readonly position: Vector3;
+  readonly quaternion: Quaternion;
+  readonly scale: Vector3;
+  readonly visible: boolean;
+  readonly meshes: Map<Mesh, MeshRecord>;
+}
+
+function finiteOr(value: number | undefined, fallback: number): number {
+  return value !== undefined && Number.isFinite(value) ? value : fallback;
+}
+
+function disposeRecord(record: MeshRecord): void {
+  for (const entry of record.entries) entry.clone.dispose();
+}
+
+function isReplaced(mesh: Mesh, record: MeshRecord): boolean {
+  if (mesh.material !== record.assigned) return true;
+  if (Array.isArray(record.assigned) && Array.isArray(mesh.material)) {
+    if (mesh.material.length !== record.entries.length) return true;
+    const current = mesh.material;
+    if (record.entries.some((entry, i) => current[i] !== entry.clone)) return true;
+  }
+  return false;
+}
+
+function cloneOf(material: Material): ClonedMaterial {
+  return {
+    clone: material.clone(),
+    baseOpacity: material.opacity,
+    baseTransparent: material.transparent,
+  };
+}
+
+function captureMesh(mesh: Mesh): MeshRecord | undefined {
+  const current = mesh.material;
+  if (Array.isArray(current)) {
+    const entries = current.map(cloneOf);
+    const clones = entries.map((entry) => entry.clone);
+    mesh.material = clones;
+    return { original: current, assigned: clones, entries };
+  }
+  if (current instanceof Material) {
+    const entry = cloneOf(current);
+    mesh.material = entry.clone;
+    return { original: current, assigned: entry.clone, entries: [entry] };
+  }
+  return undefined;
+}
+
+function applyOpacity(record: MeshRecord, u: number): void {
+  for (const entry of record.entries) {
+    entry.clone.opacity = entry.baseOpacity * u;
+    const nextTransparent = entry.baseTransparent || u < 1;
+    if (entry.clone.transparent !== nextTransparent) {
+      entry.clone.transparent = nextTransparent;
+      entry.clone.needsUpdate = true;
+    }
+  }
+}
+
+function restoreOpacity(record: MeshRecord): void {
+  for (const entry of record.entries) {
+    entry.clone.opacity = entry.baseOpacity;
+    if (entry.clone.transparent !== entry.baseTransparent) {
+      entry.clone.transparent = entry.baseTransparent;
+      entry.clone.needsUpdate = true;
+    }
+  }
+}
+
+/** A writer for Three.js `Object3D`s: offsets from captured rest, clones materials for opacity,
+ * removes on detach, and calls `render()` once per dirty flush. */
+export function createThreeWriter(options: ThreeWriterOptions): Writer<Object3D> {
+  const states = new WeakMap<Object3D, ObjectState>();
+  const owners = new WeakMap<Mesh, ObjectState>();
+  const scratchEuler = new Euler(0, 0, 0, EULER_ORDER_3D);
+  const scratchQuat = new Quaternion();
+  let dirty = false;
+
+  const collectMeshes = (root: Object3D, out: Mesh[]): void => {
+    const visit = (node: Object3D): void => {
+      if (node !== root && states.has(node)) return;
+      if (node instanceof Mesh) out.push(node);
+      for (const child of node.children) visit(child);
+    };
+    visit(root);
+  };
+
+  /** Gives a mesh back from the object that faded it: its own material returns and the clone goes. */
+  const release = (mesh: Mesh): void => {
+    const owner = owners.get(mesh);
+    owners.delete(mesh);
+    const record = owner?.meshes.get(mesh);
+    if (owner === undefined || record === undefined) return;
+    if (!isReplaced(mesh, record)) mesh.material = record.original;
+    disposeRecord(record);
+    owner.meshes.delete(mesh);
+  };
+
+  return {
+    write: (object: Object3D, pose: Pose) => {
+      let state = states.get(object);
+      if (state === undefined) {
+        state = {
+          position: object.position.clone(),
+          quaternion: object.quaternion.clone(),
+          scale: object.scale.clone(),
+          visible: object.visible,
+          meshes: new Map(),
+        };
+        states.set(object, state);
+        const own: Mesh[] = [];
+        collectMeshes(object, own);
+        for (const mesh of own) release(mesh);
+      }
+
+      const x = finiteOr(pose.x, 0);
+      const y = finiteOr(pose.y, 0);
+      const z = finiteOr(pose.z, 0);
+      object.position.set(state.position.x + x, state.position.y + y, state.position.z + z);
+
+      const rx = radiansOf(pose.rotateX ?? 0);
+      const ry = radiansOf(pose.rotateY ?? 0);
+      const rz = radiansOf(pose.rotate ?? 0);
+      if (rx === 0 && ry === 0 && rz === 0) {
+        object.quaternion.copy(state.quaternion);
+      } else {
+        scratchEuler.set(rx, ry, rz, EULER_ORDER_3D);
+        scratchQuat.setFromEuler(scratchEuler);
+        object.quaternion.copy(state.quaternion).multiply(scratchQuat);
+      }
+
+      const s = finiteOr(pose.scale, 1);
+      const sx = finiteOr(pose.scaleX, 1);
+      const sy = finiteOr(pose.scaleY, 1);
+      const sz = finiteOr(pose.scaleZ, 1);
+      object.scale.set(state.scale.x * s * sx, state.scale.y * s * sy, state.scale.z * s * sz);
+
+      const opacity = pose.opacity;
+      if (opacity !== undefined && Number.isFinite(opacity)) {
+        const u = clamp(opacity, 0, 1);
+        const meshes: Mesh[] = [];
+        collectMeshes(object, meshes);
+        for (const mesh of meshes) {
+          let record = state.meshes.get(mesh);
+          if (record !== undefined && isReplaced(mesh, record)) {
+            release(mesh);
+            record = undefined;
+          }
+          if (record === undefined) {
+            record = captureMesh(mesh);
+            if (record !== undefined) {
+              state.meshes.set(mesh, record);
+              owners.set(mesh, state);
+            }
+          }
+          if (record !== undefined) applyOpacity(record, u);
+        }
+        object.visible = state.visible && u !== 0;
+      } else {
+        for (const [mesh, record] of state.meshes) {
+          if (isReplaced(mesh, record)) {
+            release(mesh);
+          } else {
+            restoreOpacity(record);
+          }
+        }
+        object.visible = state.visible;
+      }
+
+      dirty = true;
+    },
+
+    detach: (object: Object3D) => {
+      const state = states.get(object);
+      if (state !== undefined) {
+        for (const mesh of [...state.meshes.keys()]) release(mesh);
+        states.delete(object);
+      }
+      object.removeFromParent();
+      dirty = true;
+    },
+
+    flush: () => {
+      if (!dirty) return;
+      dirty = false;
+      options.render();
+    },
+  };
+}

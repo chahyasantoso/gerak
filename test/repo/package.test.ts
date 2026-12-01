@@ -12,11 +12,11 @@ function node(args: readonly string[]): { code: number | null; out: string } {
 }
 
 describe("the built package", () => {
-  it("loads gerak, gerak/moves and gerak/dom in Node by their export names", () => {
+  it("loads gerak, gerak/moves, gerak/dom and gerak/three in Node by their export names", () => {
     const run = node([
       "--input-type=module",
       "-e",
-      'for (const name of ["gerak", "gerak/moves", "gerak/dom"]) await import(name); console.log("loaded");',
+      'for (const name of ["gerak", "gerak/moves", "gerak/dom", "gerak/three"]) await import(name); console.log("loaded");',
     ]);
 
     expect(run.out.trim()).toBe("loaded");

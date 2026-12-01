@@ -5,7 +5,15 @@ import {
   type Move,
   type World,
 } from "gerak";
-import { composeWriters, createDomWriter, createFrameClock } from "gerak/dom";
+import {
+  composeWriters,
+  createDomWriter,
+  createFrameClock,
+  isDomNode,
+  routeWriters,
+} from "gerak/dom";
+import { createThreeWriter, lensOf } from "gerak/three";
+import { Object3D, PerspectiveCamera } from "three";
 import {
   along,
   follow,
@@ -70,3 +78,10 @@ export const composedDom = composeWriters(createDomWriter(), {
   detach() {},
   flush() {},
 });
+
+export const mixed = createEngine({
+  clock: createManualClock(),
+  writer: routeWriters(isDomNode, createDomWriter(), createThreeWriter({ render() {} })),
+});
+mixed.element(new Object3D(), { x: 0, scaleZ: 1 });
+export const cameraLens = lensOf(new PerspectiveCamera(45, 16 / 9));

@@ -33,6 +33,9 @@ const FUNCTIONS = [
   "wrap",
   "spring",
   "springMemory",
+  "project3d",
+  "unproject3d",
+  "viewSize3d",
 ];
 
 /** The moves section of `engine.md`, written from `gerak/moves`' types and doc comments. */

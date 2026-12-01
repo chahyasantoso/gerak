@@ -15,10 +15,10 @@ An agent or developer building interactive pages, motion reels, ambient looping 
 | 5 | `dom` | Non-style outputs & named DOM numbers: counters, SVG `d`, `clip-path`, colour, `z-index` | CSS variables carry numbers (`--draw`); integer `z-index`, text counters, and attribute/clip morphs need manual glue | `createDomWriter()` maps `z` to rounded `z-index`, delegates `options.custom` property writers exclusively, and `composeWriters()` composes writers | **done** |
 | 6 | `dom` | SVG elements in `DomWriter`'s types | Works at runtime, but `createDomWriter()` is typed for `HTMLElement` | Type `createDomWriter<N extends DomNode = DomNode>()` where `DomNode = Element & ElementCSSInlineStyle` so HTML and SVG elements need no cast | **done** |
 | 7 | `core` | A drag's release speed | A value gives the position, not the speed it was let go at | A value keeps its sets of the last 100 ms; `value.speed` reads them, and a run that takes over from a run on a value starts at that speed (Batch E) | **done** |
-| 8 | separate plan | Physics between elements: collisions, springs between parts | Not covered | Its own plan, when a brief needs it | open |
-| 9 | `dom`, separate package | 3D (`Dom3dWriter` / `ThreeWriter`), rigs & IK, and compositor hand-off | `engine-plan` excluded 3D/rigs/compositor; 2.5D needs manual projection; reels lack a 3D target | CSS 3D writer (`z`, `rotateX`, `rotateY`, `perspective`) in `dom`, `ThreeWriter` in its own package with 3D-to-DOM slot projection (`Lens3d`, `project3d`/`unproject3d`/`viewSize3d`, `fit: "contain"`), `Object3D.visible`, `scaleZ` in `core/compose.ts`, SwiftShader WebGL in `gerak render`, and 3D/canvas continuity checks (`motion5`'s 3D projection/rotation math can be copied with its tests when decided); rigs/IK and compositor hand-off wait for their own plans | open |
+| 8 | separate plan | Physics between elements: collisions, springs between parts | Not covered | Its own plan, when a brief needs more than a move can give (the cookie's crumb burst is a move an agent writes) | open |
+| 9 | `core`, `moves`, `dom`, `three`, `tools` | 3D: Three.js objects beside DOM elements, 3D-to-DOM slot projection, WebGL in `gerak render`; CSS 3D, rigs & IK, compositor hand-off | `engine-plan` excluded 3D; the cookie brief (a 3D jar and cookies travelling to DOM slots on scroll) cannot be built | Batch F: `scaleZ` in `core`, `project3d`/`unproject3d`/`viewSize3d` copied into `moves`, `createThreeWriter` and `lensOf` in `gerak/three`, `routeWriters` and `place(node, origin)` in `dom`, SwiftShader WebGL in the tools. A CSS 3D writer, rigs & IK and compositor hand-off wait for a brief | **done** |
 | 10 | `moves` | Periodic and seamless-loop ambient moves | Hand-write trig and modulo wrapping per element (`Math.sin`, `% ms`) so `t = 0` matches `t = ms` | `moves` gains the `oscillate` move and the `loop(move, { ms })` combinator (spec below) | **done** |
-| 11 | `dom` | High-frequency trails and particles (ripples, sparks, rain) | Spawning and `el.remove()` destroys DOM nodes one by one; stalls at high particle counts | Add a `Canvas2DWriter` (or pooled sprite `Writer`) so `gerak` drives particles without DOM churn | open |
+| 11 | `dom` | High-frequency trails and particles (ripples, sparks, rain) | Spawning and `el.remove()` destroys DOM nodes one by one; stalls at high particle counts | A canvas `Writer` so `gerak` drives particles without DOM churn (Batch G) | open |
 | 12 | `tools` | Verifying a seamless loop in `gerak render` | Render `t = 0` and `t = ms` and compare hashes by hand | `gerak render --loop` / `renderPage(..., { loop: true })` asserts `frame-0` matches the final frame | **done** |
 | 13 | `core`, `tools` | Scheduled lane release (`el.release(lane, { ms, at? })`) | `el.run()` accepts `{ at }`, but `el.release()` always starts at `clock.now()`, forcing `rAF` polling | Add optional `at` to `ReleaseOptions`, emit `at` in `Call`, and replay it | **done** |
 | 14 | `moves` | Bidirectional / scrubbed value-driven runs | `{ time: value }` ends permanently at the first `set` returning `null`, breaking backward scroll for `easeTo` and `arc` | Keep `core`'s single `null`-ends-run rule intact; add a clamped `scrub(move, { ms })` combinator in `moves` that never returns `null` (spec below) | **done** |
@@ -30,7 +30,7 @@ An agent or developer building interactive pages, motion reels, ambient looping 
 | 20 | `core` | Idle-loop sleep for persistent `Value`-driven runs | `moving()` returns `!ended(...)` for value runs, so non-ending scroll/scrub runs keep `rAF` spinning forever while idle | `moving()` returns `false` for value-driven runs so the loop sleeps after writing until `value.set()` wakes it | **done** |
 | 21 | `core` | Frame-end `flush?()` hook on `Writer<N>` | `Writer` exposes only `write` and `detach`, forcing `ThreeWriter` / `Canvas2DWriter` to render per node or spawn a separate `rAF` loop | Add optional `flush?()` to `Writer<N>`, invoked once at tick end whenever anything was written or detached since the last flush | **done** |
 | 22 | `dom`, `tools` | Async asset readiness gate (`ready()` / `window.__motionReady`) | `check`/`replay`/`render` wait only for `networkidle` and `document.fonts.ready`, racing GLB loading, shader compile, and WASM init | `dom` exports typed `ready(promise)` and `tools` awaits it before frame 0 | **done** |
-| 23 | `core`, `moves` | Shared spring-smoothed input values (`scroll`, `pointer`) | `engine.value(n)` is instantaneous; sharing one spring-smoothed signal across elements needs a dummy element + `poseOf` (which value runs cannot call) | Its own design when a brief needs it; no brief does yet | open |
+| 23 | `core`, `moves` | Shared spring-smoothed input values (`scroll`, `pointer`) | `engine.value(n)` is instantaneous; sharing one spring-smoothed signal across elements needs a dummy element + `poseOf` (which value runs cannot call) | The cookie brief needs it (pointer parallax and tilt, spring-damped scroll); Batch G | open |
 | 24 | `dom`, `moves` | DOM text splitting (`words`/`letters`) and `stagger` helper (`from: "center"`) | Kinetic headlines/wordmarks hand-split spans and compute center-out stagger offsets | `dom`'s `splitText` and `moves`' `stagger` (Batch D) | **done** |
 | 25 | `core` | A move that throws | A throw inside a tick stops the loop for every element, and a throw inside `value.set` keeps the new number so every later tick throws again; `loop` and `scrub` throw on purpose when their move ends early | The engine survives a throwing move: the throw reaches the caller once, the loop keeps running for the other elements, and the value or run that threw is left in a state the next tick can compose | **done** |
 
@@ -43,7 +43,8 @@ Build only one gap (or small batch) at a time: move it to **decided** with its i
 - **Batch C — Engine survives a throw, scrollytelling, readiness & verification (`core`, `dom`, `tools`):** Gaps 25, 16, 22, 17 (done, below).
 - **Batch D — Reels: timeline, text, browser bundle:** Gaps 18, 24, 19 (done, below).
 - **Batch E — Interaction: layout places, layout shifts, release speed:** Gaps 3, 2, 7 (done, below).
-- **Batch F — Specialized writers & separate plans:** Gaps 11, 9, 8, and 23 when a brief needs it.
+- **Batch F — 3D beside the DOM, for the cookie brief:** Gap 9 (done, below).
+- **Batch G — Smoothed inputs and canvas particles:** Gaps 23 and 11, then Gap 8 as its own plan when a brief needs it.
 
 ## Batch D: reels play, loop and seek from one scene (done)
 
@@ -112,6 +113,75 @@ file with no bundler.
 | E29 | The scrubber's input seeks and pauses the timeline, its button plays and pauses it, it follows `onTime`, and its returned function removes it. | `dom` (`scrubber.ts`) | `scrubber-browser.test.ts` in Chromium |
 | E30 | `stagger` gives `each` times the distance from each origin, with both middle items at 0 for an even `"center"`, and refuses bad input; `splitText` returns one span per word or grapheme in reading order, keeps the text readable to assistive technology once, wraps words so a line never breaks inside one but may break between them, keeps the space between words in a flex container, splits the original text again on a second call, and reads the new text once the app has replaced the node's children. | `moves` (`stagger.ts`), `dom` (`text.ts`) | `stagger.test.ts`; `text-browser.test.ts` in Chromium |
 | E31 | `dist/gerak.browser.js` has no `import`, exports every name the three entry points export, and runs an engine in Chromium on a page that maps the three specifiers to it with an import map. | packaging (`src/browser.ts`, `scripts/build.mjs`) | `bundle.test.ts` (names, no imports) and a Chromium page test |
+
+## Batch F: 3D beside the DOM (done)
+
+An agent building the cookie brief (motion5's Warm Batch: a Three.js jar and cookies that travel to DOM slots as the
+page scrolls) moves 3D objects and DOM elements with one engine, puts a 3D object on a DOM slot, and renders the page
+the same way twice in `gerak render`.
+
+- **`core`, `scaleZ`.** `compose.ts` multiplies `scaleZ` on `add` lanes, as it does `scale`, `scaleX` and `scaleY`.
+- **`moves`, the projection math.** In `src/moves/math/space3d.ts`, exported from `gerak/moves`:
+  `Lens3d = { x?, y?, z?, rotate?, rotateX?, rotateY?, fov }` (a camera: world position, turn in degrees, vertical
+  field of view in degrees), `project3d(point, lens, stage)`, `unproject3d(point, lens, stage, depth)` and
+  `viewSize3d(lens, stage, depth)`, with `stage = { width, height }` in px from its top left. Copied from `motion5`
+  (`packages/core/src/geometry/stage3d.ts` and the `matrixFromEuler3d` they use from `rotation3d.ts`) with the matching
+  cases of `test/stage3d.test.ts` and `test/rotation3d.test.ts`, renamed `rotation*` to `rotate*`. The turn is
+  `Rz·Rx·Ry` (Three.js Euler order `"ZXY"`); `space3d.ts` is the one owner of that order and exports it as
+  `EULER_ORDER_3D`. Nothing else from `motion5`.
+- **`moves`, the lens's aspect.** `Lens3d` also takes `aspect?`; `project3d`, `unproject3d` and `viewSize3d` use it,
+  else `stage.width / stage.height`.
+- **`three`, `createThreeWriter`.** A new folder `src/three`, exported as `gerak/three`; `three` is an optional peer
+  dependency, and `three` and `@types/three` are exact devDependencies; `src/three` imports `three`, `core` and
+  `moves`, and nothing else imports `src/three` (the browser bundle leaves it out).
+  `createThreeWriter(options: { render: () => void }): Writer<Object3D>`:
+  - **Rest.** The first write to an object captures its rest: position, quaternion, scale, `visible`. The engine's
+    rest pose is an offset from it, so `engine.element(object, {})` leaves the object where the app put it.
+  - **Transform.** Every write sets the object from its rest and the whole pose, so a key the pose stops carrying
+    returns to rest. Position = rest + (`x`, `y`, `z`) in the parent's units and axes (Three.js: `y` up, `z` toward
+    the viewer). Quaternion = rest · Euler(`rotateX`, `rotateY`, `rotate` in degrees, order `EULER_ORDER_3D`): the
+    turn is in the object's own axes after its rest turn, counter-clockwise seen from `+z` for `rotate`; a model that
+    needs turning about other axes goes in a `Group` the engine moves. Scale = rest × (`scale`·`scaleX`,
+    `scale`·`scaleY`, `scale`·`scaleZ`).
+  - **Opacity.** `u = clamp(opacity, 0, 1)`. The first write that carries `opacity` clones every material of the
+    object's meshes (a `Material[]` element by element), so no other object changes; a descendant this writer also
+    writes is not part of the object's meshes, and keeps its own. Each clone gets `opacity = captured × u` and
+    `transparent = captured transparent || u < 1`, with `needsUpdate` set when `transparent` changes; dropping
+    `opacity` restores both. A mesh whose material the app replaced since is captured again. `visible` = rest
+    `visible` and not (`opacity` given and `u` is 0). `detach` disposes the clones.
+  - Other keys are ignored. `detach` removes the object from its parent. `flush` calls `render()` once when anything
+    was written or detached since the last flush. A canvas resize clears it with no pose change, so the page calls
+    `render()` itself after `renderer.setSize`.
+- **`three`, `lensOf`.** `lensOf(camera: PerspectiveCamera): Lens3d` updates the camera's world matrix, then reads its
+  world position, its world turn as `EULER_ORDER_3D` degrees, `getEffectiveFOV()` and `aspect`, so `project3d` with it
+  agrees with what the camera draws.
+- **`dom`, `place` from an origin and `routeWriters`.** `place(node, origin?)`: with `origin`, both nodes' inline
+  transforms are taken out together and the point is in px from the top left of `origin`'s content box (inside its
+  border), for a canvas stage. `place` reads the page as it is now, so it is read when the page is set up, resized or
+  scrolled to the point that matters, never inside a move. `routeWriters(is, a, b)` with
+  `is: (node: A | B) => node is A` returns a `Writer<A | B>` that writes and detaches each node with the writer `is`
+  picks, and flushes `a` then `b`; `isDomNode(node: unknown): node is DomNode` is the guard for DOM nodes. A page
+  with DOM elements and Three.js objects runs one engine on
+  `routeWriters(isDomNode, createDomWriter(), createThreeWriter(...))`: one clock, one timeline, lanes and `follow`
+  within each kind. A DOM pose is px with `y` down and `rotate` clockwise; a Three.js pose is world units with `y`
+  up and `rotate` counter-clockwise, so a move that reads a DOM element's pose for a 3D object converts it
+  (`x · unitsPerPx`, `-y · unitsPerPx`, `-rotate`).
+- **Putting a 3D object on a DOM slot.** With `stage = { width: canvas.clientWidth, height: canvas.clientHeight }`
+  (CSS px, not the drawing buffer) and `depth` the object's rest depth from `project3d`,
+  `unproject3d(place(slot, canvas), lensOf(camera), stage, depth)` is the world point drawn at the slot's centre; minus
+  the object's rest position (when its parent is the scene) it is the pose. `viewSize3d(...).unitsPerPx` times a slot's
+  px size is its size in world units.
+- **`tools`, WebGL.** Every Chromium the tools launch draws WebGL in software: `--use-gl=angle`,
+  `--use-angle=swiftshader`, `--enable-unsafe-swiftshader`. The deterministic launch adds `--deterministic-mode` and
+  `--enable-begin-frame-control` and no longer passes `--disable-gpu`. `render`'s frames of a Three.js canvas stay
+  byte-identical with no extra wait before capture (22 runs, 8 of them in parallel).
+
+| # | Invariant | Owner | Test |
+| --- | --- | --- | --- |
+| E35 | The copied projection cases hold; for random lenses (aspect given or not) and points, `project3d` with `lensOf(camera)` agrees with Three.js's own projection through that camera within 1e-6 of the stage, also before the camera has rendered and with a camera aspect unlike the stage's, and `unproject3d` inverts it. | `moves` (`space3d.ts`), `three` (`lensOf`) | `space3d.test.ts`; `test/three/lens.test.ts` in Node |
+| E36 | `engine.element(object, {})` leaves the object exactly at its captured rest; each key moves, turns or scales as specified and returns to rest when dropped; `opacity` clamps, scales and restores each material (arrays too), keeps a material transparent at rest transparent, never changes another object sharing a material (also when written before it is in a scene), and leaves a written descendant's own opacity alone; `flush` renders once per tick that wrote or detached and never on an idle tick; `detach` removes the object and disposes its clones. | `three` (`createThreeWriter`) | `test/three/writer.test.ts` in Node with a real engine and the manual clock |
+| E37 | `routeWriters` sends each node's writes and detaches to the writer `is` picks and flushes both in order; `place(node, origin)` is the node's layout centre from `origin`'s content-box top left, also when both carry a pose and `origin` has a border. | `dom` | `writer.test.ts`; `layout-browser.test.ts` |
+| E38 | A page with a Three.js scene renders twice to the same bytes under `gerak render --verify` with no page error, `check` and `replay` load it with no page error, the existing render tests stay byte-identical, and a cookie put on a DOM slot through `unproject3d` (canvas at device pixel ratio 2) draws its centre within 1 px of the slot's centre. | `tools`, `three` | `page-tools.test.ts` with a Three.js fixture page |
 
 ## Batch E: interaction keeps layout and release speed (done)
 

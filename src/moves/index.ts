@@ -20,3 +20,5 @@ export { along, path } from "./path.ts";
 export type { AlongParams, Cubic, Path, PathSample } from "./path.ts";
 export { stagger } from "./stagger.ts";
 export type { StaggerFrom, StaggerOptions } from "./stagger.ts";
+export { EULER_ORDER_3D, project3d, unproject3d, viewSize3d } from "./math/space3d.ts";
+export type { Lens3d, Point3d, Projected3d, Stage3d, ViewSize3d } from "./math/space3d.ts";

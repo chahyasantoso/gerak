@@ -50,11 +50,18 @@ export interface Session {
   readonly idleFrames?: number;
 }
 
-const DETERMINISTIC_ARGS = [
-  "--deterministic-mode",
-  "--enable-begin-frame-control",
-  "--disable-gpu",
+const WEBGL_ARGS = [
+  "--use-gl=angle",
+  "--use-angle=swiftshader",
+  "--enable-unsafe-swiftshader",
 ] as const;
+
+const DETERMINISTIC_ARGS = ["--deterministic-mode", "--enable-begin-frame-control"] as const;
+
+/** The Chromium arguments every launch passes; the deterministic launch adds frame control. */
+export function launchArgs(deterministic: boolean): readonly string[] {
+  return deterministic ? [...WEBGL_ARGS, ...DETERMINISTIC_ARGS] : [...WEBGL_ARGS];
+}
 
 export async function launch(deterministic = false): Promise<Browser> {
   let loaded: typeof import("playwright-core");
@@ -65,9 +72,7 @@ export async function launch(deterministic = false): Promise<Browser> {
       "gerak: the tools need playwright-core; install it with `npm i -D playwright-core`",
     );
   }
-  return deterministic
-    ? loaded.chromium.launch({ args: [...DETERMINISTIC_ARGS] })
-    : loaded.chromium.launch();
+  return loaded.chromium.launch({ args: [...launchArgs(deterministic)] });
 }
 
 /** Replaces the page's clock: `performance.now()` reads a time the tool sets, and an animation

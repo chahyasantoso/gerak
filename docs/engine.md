@@ -21,15 +21,17 @@ It is JavaScript with types, for a `<script type="module">` under a dev server t
 
 A pose is numbers by name, as an offset from where the page's layout puts the element: `x` and `y` in px,
 `rotate` in degrees clockwise, `scale`, `scaleX`, `scaleY`, `opacity`, `z` as rounded integer `z-index`, and any
-other name `n`, which the writer puts on the element as the CSS variable `--n`. The transform is written as translate,
-rotate, then the scales, around the element's CSS `transform-origin`.
+other name `n`, which the writer puts on the element as the CSS variable `--n` (`scaleZ` multiplies on `add` lanes
+like the other scales). The transform is written as translate, rotate, then the scales, around the element's CSS
+`transform-origin`.
 
 - `createDomWriter({ custom? })` accepts HTML and SVG elements, sets inline `transform`, `opacity`, `z-index` and `--n`,
   delegates keys in `custom` exclusively (passing `undefined` once when dropped), and clears properties when a pose
   stops carrying them. Do not set `transform` or `opacity` yourself on a moved element and give it no CSS
   `transition` on them; a layout transform goes on a wrapper.
-- `composeWriters(...writers)` combines writers across `write`, `detach` and optional `flush`; custom `Writer`s may
-  implement `flush()` to run once at the end of dirty ticks after all writes and detaches.
+- `composeWriters(...writers)` combines writers across `write`, `detach` and optional `flush`; `routeWriters(is, a, b)`
+  routes each node's `write` and `detach` to `a` when `is(node)` holds or `b` otherwise, and flushes `a` then `b`.
+  Custom `Writer`s may implement `flush()` to run once at the end of dirty ticks after all writes and detaches.
 
 ## Elements and runs
 
@@ -74,7 +76,7 @@ card.run(sway, { amp: 4 }, { lane: "wobble" });                 // an undeclared
 - Lanes compose from the lowest `order` up over the rest pose; `main` is `{ mode: "replace", order: 0 }`, and a lane
   declared without an order goes above those before it.
 - A `replace` lane blends its properties over what is below: `below + (lane - below) * weight`. An `add` lane
-  combines into what is below: `scale`, `scaleX`, `scaleY` and `opacity` multiply, other numbers add.
+  combines into what is below: `scale`, `scaleX`, `scaleY`, `scaleZ` and `opacity` multiply, other numbers add.
 - `weight` is 0 to 1, a number or an engine value. Declaring a lane again changes its mode and order and keeps its
   weight unless given.
 - A run starts from its own lane's pose and speed; a property its lane has not written starts from what is below in
@@ -127,6 +129,9 @@ Curves, each `(u) => number`: `ease.` `linear`, `sineIn`, `sineOut`, `sineInOut`
 - `wrap(t, ms)`: `t` wrapped into `[0, ms)`, so `0` and `k * ms` give the same bits.
 - `spring(offset, speed, seconds, options)`: Where a spring is, `seconds` after it left `offset` from its goal at `speed`, and how fast it goes.
 - `springMemory(options, rest)`: Seconds until what a spring was doing shrinks below `rest` of its size, at half its decay rate to cover ringing.
+- `project3d(point, lens, stage)`: Where a world point lands on `stage`, in px from its top left; `visible` is false behind `lens`.
+- `unproject3d(point, lens, stage, depth)`: The world point that `project3d` draws at `point` on `stage`, `depth` along the view from `lens`.
+- `viewSize3d(lens, stage, depth)`: Visible world-unit width, height, and units per CSS px at `depth` in front of `lens`.
 
 <!-- end of moves -->
 
@@ -169,9 +174,11 @@ scroll.cross(0.5, (direction) => (direction === "forward" ? openPanel() : closeP
 
 ## Layout
 
-- `place(node)` from `gerak/dom` returns `{ x, y }`, the centre of `node`'s layout box in page coordinates
+- `place(node, origin?)` from `gerak/dom` returns `{ x, y }`, the centre of `node`'s layout box in page coordinates
   (`getBoundingClientRect` centre plus `scrollX`/`scrollY`), with `node`'s own inline `transform` removed and
-  restored during the call (an SVG `transform` attribute stays counted; ancestors' poses stay counted).
+  restored during the call (an SVG `transform` attribute stays counted; ancestors' poses stay counted). With `origin`,
+  both nodes' inline `transform`s are removed together and the point is in px from `origin`'s content-box top left
+  (inside its border). Read `place` on setup, resize or scroll, never inside a move.
 - `relayout(engine, elements, change, { lane?, stiffness?, damping? })` from `gerak/dom` measures `place` of each
   connected element's node before and after `change()`, subtracts the move of each node's nearest ancestor in
   `elements`, runs `shift` with `by` the opposite on `lane` (default `"layout"`, an `add` lane when new) for every
@@ -182,6 +189,39 @@ scroll.cross(0.5, (direction) => (direction === "forward" ? openPanel() : closeP
   clearing a scheduled tick and without emitting a `Call`.
 - **Ancestor limit:** `place` and `relayout` measure page px, so `place(b) - place(a)` and `relayout` match local
   `translate` only when no ancestor is scaled or rotated.
+
+## 3D
+
+- `createThreeWriter({ render })` from `gerak/three` writes `Object3D` poses (`three` is an optional peer dependency;
+  `gerak/browser` leaves it out):
+  - **Rest:** the first write captures `position`, `quaternion`, `scale` and `visible`; poses are offsets from rest,
+    so `engine.element(object, {})` leaves the object where the app put it.
+  - **Transform:** every write sets from rest (dropped keys return to rest). `x`, `y`, `z` add to position in the
+    parent's units and axes (`y` up, `z` toward the viewer). `rotateX`, `rotateY`, `rotate` (degrees, order
+    `EULER_ORDER_3D` = `"ZXY"`) multiply after rest in the object's own axes (`rotate` counter-clockwise from `+z`).
+    `scale` × (`scaleX`, `scaleY`, `scaleZ`) multiplies rest scale. Other keys are ignored.
+  - **Opacity:** clamps `opacity` to `[0, 1]`. The first write carrying `opacity` clones every material of the
+    object's meshes (`Material[]` element by element), skipping any descendant this writer also writes. Only `Mesh` materials fade; `Points`, `Line` and `Sprite` only hide
+    at 0. Each clone
+    gets `opacity = captured * u` and `transparent = captured || u < 1` (setting `needsUpdate` when `transparent`
+    changes); dropping `opacity` restores both. A mesh whose material the app replaced is captured again. `visible`
+    is rest `visible` and not (`opacity` given and `u === 0`). `detach` removes the object from its parent and
+    disposes its clones.
+  - **Flush and resize:** `flush` calls `render()` once per tick that wrote or detached anything. Resizing a canvas
+    clears it without a pose change, so call `render()` after `renderer.setSize(...)`.
+- `lensOf(camera)` from `gerak/three` updates `camera`'s world matrix and returns a `Lens3d` (`x`, `y`, `z`, `rotate`,
+  `rotateX`, `rotateY` in `EULER_ORDER_3D` degrees, `fov: camera.getEffectiveFOV()`, `aspect: camera.aspect`) for
+  `project3d`, `unproject3d` and `viewSize3d` from `gerak/moves`. It reads those and nothing else, so a camera with a
+  view offset (`setViewOffset`) or a film offset is not matched.
+- **DOM and 3D in one engine:** `routeWriters(isDomNode, createDomWriter(), createThreeWriter({ render }))` from
+  `gerak/dom` routes each node to its writer and flushes DOM then Three.js. DOM poses are px with `y` down and
+  `rotate` clockwise; Three.js poses are world units with `y` up and `rotate` counter-clockwise, so convert when
+  reading one for the other (`x * unitsPerPx`, `-y * unitsPerPx`, `-rotate`).
+- **Putting a 3D object on a DOM slot:** use `stage = { width: canvas.clientWidth, height: canvas.clientHeight }` (CSS
+  px, not the drawing buffer) and `depth` from `project3d(restPos, lens, stage)`.
+  `unproject3d(place(slot, canvas), lensOf(camera), stage, depth)` is the world point at the slot's centre; subtract
+  the object's rest position (when parented to the scene) for its pose. `viewSize3d(lens, stage, depth).unitsPerPx`
+  times a slot's px size is its size in world units.
 
 ## Text
 
@@ -266,6 +306,7 @@ with no leading slash. Each command exits 0 when clean, and its check is enough:
   labelled contact sheet of up to 9 sampled frames into one PNG. Defaults: 1000 ms, 30 fps, 1280x720, `frames`.
   `ffmpeg` reads `frames/frame-%05d.png` as an image sequence at `-framerate <fps>`, with an audio file as a second `-i`
   input.
+- **WebGL:** every command draws WebGL (a Three.js canvas) in software (SwiftShader), with or without a GPU.
 - `npx gerak replay . index.html clicks.json` plays the script on virtual time at 60 and 30 fps and compares every
   shared frame; it takes `--sizes` too.
 

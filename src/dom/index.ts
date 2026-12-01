@@ -43,6 +43,11 @@ function cssEntry(name: string, value: number): readonly [string, string] {
 
 export type DomNode = Element & ElementCSSInlineStyle;
 
+/** True when `node` is a DOM element with inline `style` (HTML or SVG). */
+export function isDomNode(node: unknown): node is DomNode {
+  return typeof Element !== "undefined" && node instanceof Element && "style" in node;
+}
+
 export type PropertyWriter<N extends DomNode = DomNode> = (
   node: N,
   value: number | undefined,
@@ -116,6 +121,32 @@ export function composeWriters<N>(...writers: readonly Writer<N>[]): Writer<N> {
     };
   }
   return composed;
+}
+
+/** Routes each node's writes and detaches to `a` when `is(node)` holds, else `b`, and flushes
+ * `a` then `b`. */
+export function routeWriters<A, B>(
+  is: (node: A | B) => node is A,
+  a: Writer<A>,
+  b: Writer<B>,
+): Writer<A | B> {
+  const routed: { -readonly [K in keyof Writer<A | B>]: Writer<A | B>[K] } = {
+    write: (node, pose) => {
+      if (is(node)) a.write(node, pose);
+      else b.write(node, pose);
+    },
+    detach: (node) => {
+      if (is(node)) a.detach(node);
+      else b.detach(node);
+    },
+  };
+  if (a.flush !== undefined || b.flush !== undefined) {
+    routed.flush = () => {
+      a.flush?.();
+      b.flush?.();
+    };
+  }
+  return routed;
 }
 
 export { place, relayout, type Point, type RelayoutOptions } from "./layout.ts";

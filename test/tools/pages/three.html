@@ -1,0 +1,152 @@
+<!doctype html>
+<html>
+  <head>
+    <style>
+      body {
+        margin: 0;
+        background: #0f172a;
+      }
+      #wrap {
+        position: relative;
+        width: 320px;
+        height: 180px;
+      }
+      #stage {
+        display: block;
+        width: 320px;
+        height: 180px;
+      }
+      #slot {
+        position: absolute;
+        left: 210px;
+        top: 110px;
+        width: 40px;
+        height: 40px;
+        pointer-events: none;
+      }
+    </style>
+    <script type="importmap">
+      {
+        "imports": {
+          "three": "/node_modules/three/build/three.module.js",
+          "gerak": "/dist/core/index.js",
+          "gerak/dom": "/dist/dom/index.js",
+          "gerak/moves": "/dist/moves/index.js",
+          "gerak/three": "/dist/three/index.js"
+        }
+      }
+    </script>
+  </head>
+  <body>
+    <div id="wrap">
+      <canvas id="stage"></canvas>
+      <div id="slot" data-slot="cookie"></div>
+    </div>
+    <script type="module">
+      import * as THREE from "three";
+      import { createEngine } from "gerak";
+      import { createFrameClock, place } from "gerak/dom";
+      import { easeTo, project3d, unproject3d } from "gerak/moves";
+      import { createThreeWriter, lensOf } from "gerak/three";
+
+      const canvas = document.getElementById("stage");
+      const slot = document.getElementById("slot");
+      const stage = { width: canvas.clientWidth, height: canvas.clientHeight };
+
+      const renderer = new THREE.WebGLRenderer({
+        canvas,
+        antialias: true,
+        preserveDrawingBuffer: true,
+      });
+      renderer.setPixelRatio(2);
+      renderer.setSize(stage.width, stage.height, false);
+
+      const scene = new THREE.Scene();
+      scene.background = new THREE.Color(0x0f172a);
+
+      const camera = new THREE.PerspectiveCamera(45, stage.width / stage.height, 0.1, 100);
+      camera.position.set(0, 0, 6);
+
+      const ambient = new THREE.AmbientLight(0xffffff, 0.5);
+      const directional = new THREE.DirectionalLight(0xffffff, 1.2);
+      directional.position.set(3, 4, 5);
+      scene.add(ambient, directional);
+
+      const mover = new THREE.Mesh(
+        new THREE.BoxGeometry(0.9, 0.9, 0.9),
+        new THREE.MeshStandardMaterial({ color: 0x38bdf8 }),
+      );
+      mover.position.set(-1.5, 0.4, 0);
+      scene.add(mover);
+
+      const cookie = new THREE.Mesh(
+        new THREE.SphereGeometry(0.35, 16, 16),
+        new THREE.MeshBasicMaterial({ color: 0xff00ff }),
+      );
+      cookie.position.set(0, 0, 0);
+      scene.add(cookie);
+
+      const lens = lensOf(camera);
+      const restDepth = project3d(
+        { x: cookie.position.x, y: cookie.position.y, z: cookie.position.z },
+        lens,
+        stage,
+      ).depth;
+      const slotCentre = place(slot, canvas);
+      const target = unproject3d(slotCentre, lens, stage, restDepth);
+
+      const engine = createEngine({
+        clock: createFrameClock(),
+        writer: createThreeWriter({ render: () => renderer.render(scene, camera) }),
+      });
+
+      const moverEl = engine.element(mover, { x: 0, rotateX: 0, rotateY: 0 });
+      moverEl.run(easeTo, { to: { x: 2.2, rotateY: 90, rotateX: 35 }, ms: 300 }, { at: 0 });
+
+      engine.element(cookie, {
+        x: target.x - cookie.position.x,
+        y: target.y - cookie.position.y,
+        z: target.z - cookie.position.z,
+      });
+
+      window.__threeCheck = () => {
+        cookie.updateWorldMatrix(true, false);
+        const world = new THREE.Vector3();
+        cookie.getWorldPosition(world);
+        const projected = project3d({ x: world.x, y: world.y, z: world.z }, lensOf(camera), {
+          width: canvas.clientWidth,
+          height: canvas.clientHeight,
+        });
+        const slotNow = place(slot, canvas);
+        const copy = document.createElement("canvas");
+        copy.width = canvas.width;
+        copy.height = canvas.height;
+        const context = copy.getContext("2d");
+        let count = 0;
+        let sumX = 0;
+        let sumY = 0;
+        if (context !== null) {
+          context.drawImage(canvas, 0, 0);
+          const { data } = context.getImageData(0, 0, copy.width, copy.height);
+          for (let i = 0; i < data.length; i += 4) {
+            if (data[i] > 200 && data[i + 1] < 60 && data[i + 2] > 200) {
+              const pixel = i / 4;
+              sumX += (pixel % copy.width) + 0.5;
+              sumY += Math.floor(pixel / copy.width) + 0.5;
+              count += 1;
+            }
+          }
+        }
+        const ratio = renderer.getPixelRatio();
+        return {
+          drawn: count === 0 ? null : { x: sumX / count / ratio, y: sumY / count / ratio, count },
+          projected: { x: projected.x, y: projected.y },
+          slot: slotNow,
+          pixelRatio: renderer.getPixelRatio(),
+          bufferWidth: canvas.width,
+          clientWidth: canvas.clientWidth,
+        };
+      };
+    </script>
+  </body>
+</html>
