@@ -8,6 +8,7 @@ import {
   type ReleaseOptions,
   type Run,
   type RunOptions,
+  type Signal,
   type Value,
   type Writer,
 } from "../core/index.ts";
@@ -49,6 +50,7 @@ export function replay<N>(calls: readonly Call<N>[], options: ReplayOptions<N>):
   const elements = new Map<number, Element<N>>();
   const runs = new Map<number, Run<unknown>>();
   const values = new Map<number, Value>();
+  const signals = new Map<number, Signal>();
 
   const apply = (call: Call<N>): void => {
     switch (call.kind) {
@@ -64,7 +66,7 @@ export function replay<N>(calls: readonly Call<N>[], options: ReplayOptions<N>):
               lane.weight = call.weight.n;
               break;
             case "value":
-              lane.weight = known(values, call.weight.value, "value");
+              lane.weight = known(signals, call.weight.value, "value");
               break;
           }
         known(elements, call.element, "element").lane(call.name, lane);
@@ -84,7 +86,7 @@ export function replay<N>(calls: readonly Call<N>[], options: ReplayOptions<N>):
           lane: call.lane,
         };
         if (call.at !== undefined) runOptions.at = call.at;
-        if (call.value !== undefined) runOptions.time = known(values, call.value, "value");
+        if (call.value !== undefined) runOptions.time = known(signals, call.value, "value");
         runs.set(
           call.run,
           call.bound((move, params) => element.run(move, params, runOptions)),
@@ -103,8 +105,20 @@ export function replay<N>(calls: readonly Call<N>[], options: ReplayOptions<N>):
         else call.exit((move, params) => element.remove(move, params));
         break;
       }
-      case "value":
-        values.set(call.value, engine.value(call.initial));
+      case "value": {
+        const created = engine.value(call.initial);
+        values.set(call.value, created);
+        signals.set(call.value, created);
+        break;
+      }
+      case "smooth":
+        signals.set(
+          call.value,
+          engine.smooth(known(values, call.source, "value"), {
+            stiffness: call.stiffness,
+            damping: call.damping,
+          }),
+        );
         break;
       case "set":
         known(values, call.value, "value").set(call.n);

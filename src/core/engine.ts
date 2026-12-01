@@ -1,3 +1,4 @@
+import { SPRING_DAMPING, SPRING_STIFFNESS } from "../moves/math/spring.ts";
 import { envelopeAt, insertEvent, type FadeEvent } from "./envelope.ts";
 import {
   compose,
@@ -28,12 +29,22 @@ import type {
   ReleaseOptions,
   Run,
   RunOptions,
+  Signal,
+  SmoothOptions,
   Value,
   Weight,
   World,
 } from "./types.ts";
 import { createStarts } from "./starts.ts";
-import { createValueState, setValue, speedAt, valueAt, type ValueState } from "./value.ts";
+import {
+  createSmoothState,
+  createValueState,
+  settling,
+  setValue,
+  speedAt,
+  valueAt,
+  type ValueState,
+} from "./value.ts";
 
 const MAIN = "main";
 const FULL: LaneWeight = { kind: "fixed", n: 1 };
@@ -75,7 +86,7 @@ export function createEngine<N>(options: EngineOptions<N>): Engine<N> {
     },
   };
   const listeners = new Set<(call: Call<N>) => void>();
-  const values = new WeakMap<Value, ValueState>();
+  const values = new WeakMap<Signal, ValueState>();
   let ids = 0;
   let seq = 0;
   let scheduled = false;
@@ -93,6 +104,17 @@ export function createEngine<N>(options: EngineOptions<N>): Engine<N> {
       }
     };
 
+  const noNull =
+    (step: Step): Step =>
+    (t, start) => {
+      const pose = step(t, start);
+      if (pose === null)
+        throw new RangeError(
+          "gerak: a move on a smoothed value must not return null; wrap it with scrub",
+        );
+      return pose;
+    };
+
   const emit = (call: Call<N>): void => {
     for (const listener of listeners) listener(call);
   };
@@ -103,13 +125,13 @@ export function createEngine<N>(options: EngineOptions<N>): Engine<N> {
     clock.schedule(tick);
   };
 
-  const stateOf = (value: Value): ValueState => {
+  const stateOf = (value: Signal): ValueState => {
     const state = values.get(value);
     if (state === undefined) throw new TypeError("gerak: this value was not made by this engine");
     return state;
   };
 
-  const laneWeight = (weight: number | Value): LaneWeight => {
+  const laneWeight = (weight: number | Signal): LaneWeight => {
     switch (typeof weight) {
       case "number":
         return { kind: "fixed", n: weight };
@@ -132,6 +154,7 @@ export function createEngine<N>(options: EngineOptions<N>): Engine<N> {
     if (element.written === undefined || element.removing) return true;
     for (const lane of lanesInOrder(element)) {
       if (
+        (lane.weight.kind === "value" && settling(lane.weight.value, now)) ||
         envelopeAt(lane.events, now, lane.epoch).fading ||
         lane.events.some((event) => event.at > now)
       )
@@ -333,7 +356,7 @@ export function createEngine<N>(options: EngineOptions<N>): Engine<N> {
       run.segments.push({
         kind: "move",
         from: startAt,
-        step: guard(run, step),
+        step: guard(run, time?.kind === "smooth" ? noNull(step) : step),
         learned: undefined,
       });
       insertRun(lane, run);
@@ -430,7 +453,11 @@ export function createEngine<N>(options: EngineOptions<N>): Engine<N> {
             if (runState === undefined || runState.dropped || !live()) return;
             const now = settleBefore();
             const saved = [...runState.segments];
-            const step: Step = guard(runState, (t, start) => move(t, start, next, own));
+            const rawStep: Step = (t, start) => move(t, start, next, own);
+            const step: Step = guard(
+              runState,
+              runState.time?.kind === "smooth" ? noNull(rawStep) : rawStep,
+            );
             if (now < runState.startAt) {
               runState.segments = [
                 { kind: "move", from: runState.startAt, step, learned: undefined },
@@ -530,10 +557,13 @@ export function createEngine<N>(options: EngineOptions<N>): Engine<N> {
           onError,
           true,
         );
+        const changed = new Set<ElementState<N>>([...using, ...readers]);
+        for (const child of state.smoothed)
+          for (const element of users.get(child) ?? []) changed.add(element);
         recover(
           now,
           () => {
-            relearn(now, new Set([...using, ...readers]));
+            relearn(now, changed);
           },
           onError,
           false,
@@ -547,9 +577,45 @@ export function createEngine<N>(options: EngineOptions<N>): Engine<N> {
     return handle;
   };
 
+  const smooth = (source: Value, smoothOptions: SmoothOptions = {}): Signal => {
+    const sourceState = stateOf(source);
+    if (sourceState.kind !== "set")
+      throw new TypeError("gerak: smooth source must be a value, not a smoothed value");
+    const stiffness = smoothOptions.stiffness ?? SPRING_STIFFNESS;
+    const damping = smoothOptions.damping ?? SPRING_DAMPING;
+    if (
+      !Number.isFinite(stiffness) ||
+      !(stiffness > 0) ||
+      !Number.isFinite(damping) ||
+      !(damping > 0)
+    )
+      throw new RangeError("gerak: smooth stiffness and damping must be finite and above 0");
+    const now = clock.now();
+    const state = createSmoothState(ids++, sourceState, now, { stiffness, damping });
+    const handle: Signal = {
+      get current() {
+        return valueAt(state, clock.now());
+      },
+      get speed() {
+        return speedAt(state, clock.now());
+      },
+    };
+    values.set(handle, state);
+    emit({
+      kind: "smooth",
+      time: now,
+      value: state.id,
+      source: sourceState.id,
+      stiffness,
+      damping,
+    });
+    return handle;
+  };
+
   return {
     element,
     value,
+    smooth,
     draw,
     onCall: (listener) => {
       listeners.add(listener);

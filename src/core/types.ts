@@ -33,7 +33,7 @@ export type LaneMode = "replace" | "add";
 export interface LaneOptions {
   readonly mode: LaneMode;
   readonly order?: number;
-  readonly weight?: number | Value;
+  readonly weight?: number | Signal;
 }
 
 export interface ReleaseOptions {
@@ -44,7 +44,7 @@ export interface ReleaseOptions {
 export interface RunOptions {
   readonly lane?: string;
   readonly at?: number;
-  readonly time?: Value;
+  readonly time?: Signal;
 }
 
 export interface Run<P> {
@@ -52,11 +52,19 @@ export interface Run<P> {
   stop(): void;
 }
 
-export interface Value {
+export interface Signal {
   readonly current: number;
-  /** Rate of change in units per second at now, from sets in the last 100 ms. */
+  /** Rate of change in units per second at now. */
   readonly speed: number;
+}
+
+export interface Value extends Signal {
   set(n: number): void;
+}
+
+export interface SmoothOptions {
+  readonly stiffness?: number;
+  readonly damping?: number;
 }
 
 export interface Element<N> {
@@ -77,6 +85,7 @@ export interface EngineOptions<N> {
 export interface Engine<N> {
   element(node: N, rest: Pose): Element<N>;
   value(initial: number): Value;
+  smooth(source: Value, options?: SmoothOptions): Signal;
   draw(): void;
   onCall(listener: (call: Call<N>) => void): () => void;
 }
@@ -142,5 +151,13 @@ export type Call<N> =
       readonly time: number;
       readonly value: number;
       readonly initial: number;
+    }
+  | {
+      readonly kind: "smooth";
+      readonly time: number;
+      readonly value: number;
+      readonly source: number;
+      readonly stiffness: number;
+      readonly damping: number;
     }
   | { readonly kind: "set"; readonly time: number; readonly value: number; readonly n: number };

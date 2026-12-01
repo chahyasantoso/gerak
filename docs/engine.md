@@ -144,6 +144,23 @@ the number falls. Every `ms` and `at` of a value run is in the number's units. V
 between `set` calls. A clock run that takes over from a value run (or from a follower of one) starts at the value's
 speed through the move. A lane's `weight` can be a value.
 
+`engine.smooth(value, { stiffness?, damping? })` is a read-only value (a `Signal`: `current` and `speed`, no `set`)
+that springs after `value`: at each `set` it heads for the new number from where it is and as fast as it moves,
+and lands on it exactly. The spring is the one `springTo` uses, with the same defaults (170 and 26). It is worked
+out from the sets and the time, so it reads the same at any frame rate, in a timeline seek and in a replay. Many
+elements can share one: a tilt and a parallax on one smoothed pointer, 3D beats on one spring-damped scroll.
+
+```js
+const pointerX = engine.value(0);
+addEventListener("pointermove", (event) => pointerX.set(event.clientX / innerWidth - 0.5));
+const tilt = engine.smooth(pointerX, { stiffness: 90, damping: 18 });
+card.run((t) => ({ rotateY: t * 20 }), {}, { lane: "tilt", time: tilt });
+```
+
+A smoothed value drives a run and weights a lane as a value does, and the loop runs until it lands. It never ends a
+run: a move it drives returns a pose for every number (wrap a timed move in `scrub`), and one that returns `null`
+throws. The app's own value stays unsmoothed beside it, for `scroll.cross` and for reads that must not lag.
+
 ## Scroll
 
 ```js
@@ -222,6 +239,26 @@ scroll.cross(0.5, (direction) => (direction === "forward" ? openPanel() : closeP
   `unproject3d(place(slot, canvas), lensOf(camera), stage, depth)` is the world point at the slot's centre; subtract
   the object's rest position (when parented to the scene) for its pose. `viewSize3d(lens, stage, depth).unitsPerPx`
   times a slot's px size is its size in world units.
+
+## Particles
+
+Sparks, rain, confetti and trails are elements like any other, drawn on one canvas instead of one DOM node each.
+Make one for each particle and remove it when it is done; a call costs work only for the element it changes and the
+elements whose moves read others through `world.poseOf`, so a page spawning and removing a thousand a second keeps
+its frames.
+
+- `createCanvasWriter({ canvas, draw })` from `gerak/dom` writes poses of any objects the app keeps (`{ hue }`, a
+  class instance). `flush` draws only when a node was written or detached: it clears the canvas, then for each node
+  in ascending `z` (ties in the order they were first written) translates to (`x`, `y`) in CSS px from the canvas's
+  top left, rotates by `rotate` degrees clockwise, scales by `scale` × (`scaleX`, `scaleY`), sets `globalAlpha` to
+  `opacity` clamped to `[0, 1]`, begins a new path and calls `draw(context, node, pose)` with the particle's centre
+  at the origin. A particle at opacity 0 is not drawn; a missing or non-finite key counts as its identity.
+- A particle has no layout: its rest pose is where it is, and other pose keys (`radius`, `hue`) reach `draw` as they
+  are.
+- The drawing scale is `canvas.width / canvas.clientWidth`, read at every draw: size the bitmap for the device pixel
+  ratio and the drawing stays sharp. Resizing a canvas clears it, so call `writer.redraw()` after.
+- One engine runs DOM elements and particles with `routeWriters(isDomNode, createDomWriter(), canvasWriter)`; DOM
+  writes do not redraw the canvas.
 
 ## Text
 
