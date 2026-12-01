@@ -1,7 +1,10 @@
+import { createHash } from "node:crypto";
 import { mkdir, readFile, writeFile } from "node:fs/promises";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import {
+  contactSheet,
   differences,
+  frameCount,
   jumps,
   launch,
   realSession,
@@ -175,7 +178,23 @@ export function replayPage(root: string, path: string, script: Script): Promise<
   });
 }
 
-/** Renders the page on virtual time into numbered PNG files in `out`; returns how many. */
+export interface RenderReport {
+  readonly clean: boolean;
+  readonly frames: number;
+  readonly pageErrors: readonly string[];
+  readonly verified: boolean;
+  readonly same: boolean;
+  readonly differences: readonly string[];
+  readonly sheet?: string;
+}
+
+function sampleIndices(count: number, max = 9): Set<number> {
+  if (count <= max) return new Set(Array.from({ length: count }, (_, i) => i));
+  return new Set(Array.from({ length: max }, (_, i) => Math.round((i * (count - 1)) / (max - 1))));
+}
+
+/** Renders the page on virtual time into numbered PNG files in `out`, optionally verifying
+ * determinism and writing a contact sheet; returns the report. */
 export async function renderPage(
   root: string,
   path: string,
@@ -185,14 +204,58 @@ export async function renderPage(
     readonly out: string;
     readonly width: number;
     readonly height: number;
+    readonly verify?: boolean;
+    readonly sheet?: string;
   },
-): Promise<number> {
+): Promise<RenderReport> {
   await mkdir(options.out, { recursive: true });
-  return withBrowser(root, (browser, served) =>
-    render(browser, new URL(path, served.url).href, options, (index, png) =>
-      writeFile(join(options.out, `frame-${String(index).padStart(5, "0")}.png`), png),
-    ),
-  );
+  return withBrowser(root, async (browser, served) => {
+    const url = new URL(path, served.url).href;
+    const count = frameCount(options.ms, options.fps);
+    const pickedSet = options.sheet === undefined ? new Set<number>() : sampleIndices(count);
+    const picked: { readonly index: number; readonly ms: number; readonly png: Buffer }[] = [];
+    const hashes: string[] = [];
+    const verified = options.verify === true;
+    const first = await render(browser, url, options, async (index, png) => {
+      if (verified) hashes.push(createHash("sha256").update(png).digest("hex"));
+      if (pickedSet.has(index))
+        picked.push({ index, ms: Math.round((index * 1000) / options.fps), png });
+      await writeFile(join(options.out, `frame-${String(index).padStart(5, "0")}.png`), png);
+    });
+    if (options.sheet !== undefined && picked.length > 0) {
+      const sheetPng = await contactSheet(browser, picked, options.width, options.height);
+      await mkdir(dirname(options.sheet), { recursive: true });
+      await writeFile(options.sheet, sheetPng);
+    }
+    const pageErrors = [...first.errors];
+    const differences: string[] = [];
+    if (verified) {
+      let secondCount = 0;
+      const second = await render(browser, url, options, async (index, png) => {
+        secondCount += 1;
+        const nextHash = createHash("sha256").update(png).digest("hex");
+        if (index >= hashes.length)
+          differences.push(`frame ${index} is extra on the second render`);
+        else if (hashes[index] !== nextHash)
+          differences.push(`frame ${index} differed on the second render`);
+      });
+      if (secondCount !== first.frames)
+        differences.push(`the second render drew ${secondCount} frames, the first ${first.frames}`);
+      pageErrors.push(...second.errors);
+    }
+    const same = differences.length === 0;
+    const clean = pageErrors.length === 0 && (!verified || same);
+    const report: { -readonly [K in keyof RenderReport]: RenderReport[K] } = {
+      clean,
+      frames: first.frames,
+      pageErrors,
+      verified,
+      same,
+      differences: differences.slice(0, 20),
+    };
+    if (options.sheet !== undefined) report.sheet = options.sheet;
+    return report;
+  });
 }
 
 export async function readScript(file: string): Promise<Script> {

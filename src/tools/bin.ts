@@ -7,7 +7,9 @@ type Command = (typeof COMMANDS)[number];
 const USAGE = `usage: gerak <render | replay | check>
   gerak check <folder> <page> <script.json>    play the clicks slow and overlapping; report jumps
   gerak replay <folder> <page> <script.json>   play the clicks on virtual time at 60 and 30 fps; compare
-  gerak render <folder> <page> --ms <n> [--fps 30] [--out frames] [--size 1280x720]`;
+  gerak render <folder> <page> --ms <n> [--fps 30] [--out frames] [--size 1280x720] [--verify] [--sheet sheet.png]`;
+
+const BOOLEAN_FLAGS: ReadonlySet<string> = new Set(["--verify"]);
 
 function isCommand(word: string | undefined): word is Command {
   return COMMANDS.some((command) => command === word);
@@ -15,7 +17,15 @@ function isCommand(word: string | undefined): word is Command {
 
 function flag(args: readonly string[], name: string): string | undefined {
   const at = args.indexOf(`--${name}`);
-  return at < 0 ? undefined : args[at + 1];
+  if (at < 0) return undefined;
+  const value = args[at + 1];
+  if (value === undefined || value.startsWith("--"))
+    throw new RangeError(`gerak: --${name} requires a value`);
+  return value;
+}
+
+function hasFlag(args: readonly string[], name: string): boolean {
+  return args.includes(`--${name}`);
 }
 
 function numberFlag(args: readonly string[], name: string, otherwise: number): number {
@@ -33,6 +43,7 @@ function positionals(args: readonly string[]): string[] {
   for (let i = 0; i < args.length; i += 1) {
     const word = args[i];
     if (word === undefined) continue;
+    if (BOOLEAN_FLAGS.has(word)) continue;
     if (word.startsWith("--")) i += 1;
     else words.push(word);
   }
@@ -70,15 +81,22 @@ async function main(args: readonly string[]): Promise<number> {
     }
     case "render": {
       const [width, height] = size(args);
-      const count = await renderPage(folder, page, {
+      const sheet = flag(args, "sheet");
+      const options: Parameters<typeof renderPage>[2] = {
         ms: numberFlag(args, "ms", 1000),
         fps: numberFlag(args, "fps", 30),
         out: flag(args, "out") ?? "frames",
         width,
         height,
-      });
-      console.log(`rendered ${count} frames`);
-      return 0;
+        verify: hasFlag(args, "verify"),
+      };
+      const report = await renderPage(
+        folder,
+        page,
+        sheet === undefined ? options : { ...options, sheet },
+      );
+      console.log(JSON.stringify(report, null, 2));
+      return report.clean ? 0 : 1;
     }
   }
   console.error(USAGE);

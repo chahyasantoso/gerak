@@ -289,6 +289,11 @@ export async function virtualSession(
   return { frames, settled, errors };
 }
 
+/** How many frames virtual time draws over `ms` at `fps`, inclusive of frame 0. */
+export function frameCount(ms: number, fps: number): number {
+  return Math.floor((ms * fps) / 1000) + 1;
+}
+
 /** Draws the page on virtual time at `fps` for `ms`, handing each frame's screenshot to `keep`. */
 export async function render(
   browser: Browser,
@@ -300,17 +305,56 @@ export async function render(
     readonly height: number;
   },
   keep: (index: number, png: Buffer) => Promise<void>,
-): Promise<number> {
+): Promise<{ readonly frames: number; readonly errors: readonly string[] }> {
   const page = await browser.newPage({
     viewport: { width: options.width, height: options.height },
   });
-  await page.addInitScript(VIRTUAL_TIME);
-  await loaded(page, url);
-  const count = Math.floor((options.ms * options.fps) / 1000) + 1;
-  for (let index = 0; index < count; index += 1) {
-    await callPage(page, "__gerakTime", [(index * 1000) / options.fps, true]);
-    await keep(index, await page.screenshot({ animations: "disabled" }));
+  const errors: string[] = [];
+  page.on("pageerror", (error) => errors.push(String(error)));
+  try {
+    await page.addInitScript(VIRTUAL_TIME);
+    await loaded(page, url);
+    const count = frameCount(options.ms, options.fps);
+    for (let index = 0; index < count; index += 1) {
+      await callPage(page, "__gerakTime", [(index * 1000) / options.fps, true]);
+      await keep(index, await page.screenshot({ animations: "disabled" }));
+    }
+    await page.evaluate(() => new Promise((resolve) => setTimeout(resolve, 0)));
+    return { frames: count, errors };
+  } finally {
+    await page.close();
   }
-  await page.close();
-  return count;
+}
+
+/** Combines sampled frame screenshots into one labelled PNG grid. */
+export async function contactSheet(
+  browser: Browser,
+  tiles: readonly { readonly index: number; readonly ms: number; readonly png: Buffer }[],
+  width: number,
+  height: number,
+): Promise<Buffer> {
+  if (!(width > 0 && height > 0))
+    throw new RangeError("gerak: contactSheet width and height must be above 0");
+  const cols = Math.min(3, Math.max(1, tiles.length));
+  const tileW = 420;
+  const tileH = Math.max(80, Math.round((tileW * height) / width));
+  const cells = tiles
+    .map(
+      (tile) =>
+        `<div class="cell"><div class="label">frame-${String(tile.index).padStart(5, "0")} · ${tile.ms} ms</div><img src="data:image/png;base64,${tile.png.toString("base64")}" width="${tileW}" height="${tileH}" /></div>`,
+    )
+    .join("");
+  const html = `<!doctype html><html><head><style>body{margin:0;background:#0b1120;color:#e2e8f0;font:12px/1.4 monospace}.grid{display:grid;grid-template-columns:repeat(${cols},${tileW}px);gap:12px;padding:12px;width:max-content}.cell{display:flex;flex-direction:column;gap:4px}.label{white-space:nowrap}img{display:block;object-fit:contain;background:#020617;outline:1px solid #334155}</style></head><body><div class="grid">${cells}</div></body></html>`;
+  const page = await browser.newPage({
+    viewport: { width: cols * (tileW + 12) + 12, height: 800 },
+  });
+  try {
+    await page.setContent(html);
+    await page.evaluate(() =>
+      Promise.all([...document.images].map((img) => img.decode().catch(() => undefined))),
+    );
+    return await page.screenshot({ fullPage: true });
+  } finally {
+    await page.close();
+  }
 }

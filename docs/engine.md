@@ -145,9 +145,10 @@ with no leading slash. Each command exits 0 when clean, and its check is enough:
   `[selector, ms after the previous click]` pairs, then `settle` ms (default 2500). A jump is a move above `jump` px
   (default 40) between frames; settling elsewhere is beyond `near` px (default 8). The page is 1280 by 800 and every
   clicked element must be inside it.
-- **A reel:** `npx gerak render . index.html --ms 3000 --fps 30 --size 640x360 --out frames` writes
-  `frame-00000.png` and on, `ms * fps / 1000 + 1` frames, on virtual time; a gerak page renders the same bytes
-  every time. Defaults: 1000 ms, 30 fps, 1280x720, `frames`.
+- **A reel:** `npx gerak render . index.html --ms 3000 --fps 30 --size 640x360 --out frames --verify --sheet sheet.png`
+  writes `frame-00000.png` and on, `ms * fps / 1000 + 1` frames, on virtual time, prints JSON and exits 0 when
+  `"clean": true` (no page errors, and `--verify` confirms a second pass produces the same bytes). `--sheet` writes a
+  labelled contact sheet of up to 9 sampled frames into one PNG. Defaults: 1000 ms, 30 fps, 1280x720, `frames`.
 - `npx gerak replay . index.html clicks.json` plays the clicks on virtual time at 60 and 30 fps and compares every
   shared frame.
 
