@@ -13,7 +13,7 @@ Current project state only. Replace stale entries rather than append history.
 - **`dom`:** the frame clock and the DOM writer, which clears what a pose stops carrying.
 - **`tools`:** `record` and `replay`, and the bin's `check`, `replay` and `render`.
 - **Gaps plan:** `plan/gaps-plan.md` tracks Gaps 1–12; Gap 1 (`follow` / `world.poseOf`) is implemented and verified (E12 + `follow` + replay tests green, cold review clean); Gaps 2–12 remain open.
-- **Measure (`measure/`):** in-repo harness holding `briefs/jar.md`, `briefs/reel.md`, `briefs/showcase.md` (identical 22 s, 6-act, 50-part storyboard including ink line and helix), `score-jar.mjs`, `score-showcase.mjs` (verified in Chromium by `test/measure/score-showcase.test.ts`), `count.py` and `results.md`.
+- **Measure (`measure/`):** in-repo harness holding `briefs/jar.md`, `briefs/reel.md`, `briefs/showcase.md` (identical 22 s, 6-act, 50-part storyboard including ink line and helix), `score-jar.mjs`, `score-showcase.mjs` (verified in Chromium by `test/measure/score-showcase.test.ts`), `count.py` (Claude and Antigravity transcripts) and `results.md`.
 - **Gates:** `npm run check` (`format:check`, `typecheck`, `build`, `test`) and `npm run examples` (jar and reel check and replay in Chromium) pass.
 - **Recorded runs (Jar & Reel, Sonnet 5.5 at medium effort; start context ~41.6k):**
 
@@ -26,7 +26,16 @@ Current project state only. Replace stale entries rather than append history.
   | Reel | gerak, run 1 | 58.6k | 9 | 11 | none: 91 frames, the same bytes on a second render |
   | Reel | gerak, run 2 | 65.0k | 7 | 11 | none: 91 frames, the same bytes on a second render |
 
+- **Showcase Run 1 (`gemini-4-hydrogen-medium`, 1 run per arm; start context 39.0k):**
+
+  | Arm | End tokens | Output tokens | Turns | Tool calls | Code | Scorer (`score-showcase.mjs`) |
+  | --- | --- | --- | --- | --- | --- | --- |
+  | plain | 74.7k | 28.6k | 14 | 14 | 23.3k chars (4 files) | 8/8 checkpoints, 0 page errors, 661 frames byte-identical; 13 steps > 40 px (max 50 px) on Act 1 letter drop |
+  | gerak | 80.1k | 25.3k | 12 | 17 | 11.9k chars (2 files) | 8/8 checkpoints, 0 page errors, 661 frames byte-identical; 36 steps > 40 px (max 43 px) on Act 1 letter drop |
+
+  Before PNG frame reads, context sat at parity (`67.3k` gerak vs `66.8k` plain) with half the code written on `gerak`; the `+5.5k` end-token gap came from `gerak` reading 8 PNG frames (`+10.6k`) vs 4 on `plain` (`+5.3k`).
+
 ## Next in line
 
-- **The owner's call on the measure:** run the showcase measure arms against `measure/briefs/showcase.md` and `measure/score-showcase.mjs` (waiting on the owner's go for model/runs).
+- **The owner's call on the measure:** decide on follow-up Showcase runs (e.g., 3-run median, PNG-viewing guidance, or Act 1 drop jump limit).
 - **The plan's pull request:** the repository has no remote yet; it opens once one exists.

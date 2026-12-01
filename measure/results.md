@@ -1,6 +1,6 @@
 # Measure results
 
-Model for recorded runs: Sonnet 5.5 at medium effort. Tokens are counted by `measure/count.py` (`context at last turn + output tokens`); every run starts near `41.6k` (~`25.4k` system prompt + tool schemas, ~`16.3k` per-agent context).
+Model for recorded Jar & Reel runs: Sonnet 5.5 at medium effort. Tokens are counted by `measure/count.py` (`context at last turn + output tokens`); every run starts near `41.6k` (~`25.4k` system prompt + tool schemas, ~`16.3k` per-agent context).
 
 ## Recorded runs (Jar & Reel)
 
@@ -17,4 +17,11 @@ Run 2 of each `gerak` arm used the single shorter `docs/engine.md` (`11.2k` char
 
 ## Showcase (22 s, 6 acts, 50 parts)
 
-Pending runs (brief and `measure/score-showcase.mjs` ready; awaiting run execution).
+Model: `gemini-4-hydrogen-medium` (Antigravity, medium effort), 1 run per arm, identical storyboard (`measure/briefs/showcase.md`), `0` outside reads in either arm.
+
+| Arm | Start tokens | End tokens | Output tokens | Turns | Tool calls | Code written | Scorer (`score-showcase.mjs`) |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| plain | 39.0k | 74.7k | 28.6k | 14 | 14 | 4 files / 23.3k chars / 885 lines | 8/8 checkpoints, 0 page errors, 661 frames byte-identical (`node render.mjs`); 13 steps > 40 px (max 50 px) on Act 1 400 px letter drop, 0 jumps on other 42 parts |
+| gerak | 39.0k | 80.1k | 25.3k | 12 | 17 | 2 files / 11.9k chars / 401 lines | 8/8 checkpoints, 0 page errors, 661 frames byte-identical (`npx gerak render . index.html --ms 22000 --fps 30 --size 1280x720 --out frames`); 36 steps > 40 px (max 43 px) on Act 1 400 px letter drop, 0 jumps on other 42 parts |
+
+**Breakdown:** Before inspecting rendered PNGs, context was at parity (`67.3k` on `gerak` vs `66.8k` on `plain`, even after reading `engine.md`), while `gerak` wrote `48.7%` fewer characters (`11.9k` vs `23.3k`) and used `11.7%` fewer output tokens (`25.3k` vs `28.6k`). The `+5.5k` end-token difference came from image reads during verification: `gerak` read 8 PNG frames (`+10.6k`) while `plain` read 4 PNG frames (`+5.3k`).
