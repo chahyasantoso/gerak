@@ -51,21 +51,26 @@ function parseStep(step: unknown): Step {
   }
   if (!isRecord(step)) throw new TypeError("gerak: a step is [selector, ms] or a step object");
   const kinds = (["click", "hover", "scroll"] as const).filter((k) => step[k] !== undefined);
-  if (kinds.length !== 1)
+  const [kind] = kinds;
+  if (kind === undefined || kinds.length !== 1)
     throw new TypeError("gerak: a step object must name exactly one of click, hover, or scroll");
-  const kind = kinds[0];
   const after = nonNegative(step.after, "after", 0);
-  if (kind === "click" || kind === "hover") {
-    const selector = step[kind];
-    if (typeof selector !== "string")
-      throw new TypeError(`gerak: a ${kind} step's selector must be a string`);
-    return { kind, selector, after };
+  switch (kind) {
+    case "click":
+    case "hover": {
+      const selector = step[kind];
+      if (typeof selector !== "string")
+        throw new TypeError(`gerak: a ${kind} step's selector must be a string`);
+      return { kind, selector, after };
+    }
+    case "scroll": {
+      const to = step.scroll;
+      if (typeof to !== "number" || !Number.isFinite(to) || to < 0 || to > 1)
+        throw new TypeError("gerak: a scroll step's share must be a number between 0 and 1");
+      const ms = nonNegative(step.ms, "ms", 1000);
+      return { kind, to, after, ms };
+    }
   }
-  const to = step.scroll;
-  if (typeof to !== "number" || !Number.isFinite(to) || to < 0 || to > 1)
-    throw new TypeError("gerak: a scroll step's share must be a number between 0 and 1");
-  const ms = nonNegative(step.ms, "ms", 1000);
-  return { kind: "scroll", to, after, ms };
 }
 
 /** Reads a script from JSON, refusing one that does not have the script's shape. */
@@ -188,16 +193,25 @@ export function checkPage(
   script: Script,
   viewport?: Viewport,
 ): Promise<CheckReport> {
-  return withBrowser(root, async (browser, served) => {
-    const url = new URL(path, served.url).href;
-    const [reference, fast] = await Promise.all([
-      realSession(browser, url, script, true, viewport),
-      realSession(browser, url, script, false, viewport),
-    ]);
-    const slow = summary(reference, script);
-    const overlapping = summary(fast, script, reference);
-    return { clean: cleanOf(slow) && cleanOf(overlapping), slow, overlapping };
-  });
+  return withBrowser(root, async (browser, served) =>
+    runCheck(browser, new URL(path, served.url).href, script, viewport),
+  );
+}
+
+/** One check at one viewport: the slow and the overlapping real sessions, side by side. */
+async function runCheck(
+  browser: Browser,
+  url: string,
+  script: Script,
+  viewport?: Viewport,
+): Promise<CheckReport> {
+  const [reference, fast] = await Promise.all([
+    realSession(browser, url, script, true, viewport),
+    realSession(browser, url, script, false, viewport),
+  ]);
+  const slow = summary(reference, script);
+  const overlapping = summary(fast, script, reference);
+  return { clean: cleanOf(slow) && cleanOf(overlapping), slow, overlapping };
 }
 
 /** Plays `checkPage` at each viewport size, clean when every size is clean. */
@@ -212,17 +226,7 @@ export function checkPageSizes(
     const results: Record<string, CheckReport> = {};
     let clean = true;
     for (const viewport of sizes) {
-      const [reference, fast] = await Promise.all([
-        realSession(browser, url, script, true, viewport),
-        realSession(browser, url, script, false, viewport),
-      ]);
-      const slow = summary(reference, script);
-      const overlapping = summary(fast, script, reference);
-      const report: CheckReport = {
-        clean: cleanOf(slow) && cleanOf(overlapping),
-        slow,
-        overlapping,
-      };
+      const report = await runCheck(browser, url, script, viewport);
       results[`${viewport.width}x${viewport.height}`] = report;
       if (!report.clean) clean = false;
     }

@@ -291,7 +291,7 @@ async function loaded(
       "gerak: the page's ready() promises did not settle in 15 s (under virtual time, a promise waiting on requestAnimationFrame never settles)",
     );
   }
-  for (const failure of result.failures) errors.push(failure);
+  for (const failure of result.failures) if (!errors.includes(failure)) errors.push(failure);
 }
 
 /** The centre of an element in the current viewport; throws if missing or outside the viewport. */
