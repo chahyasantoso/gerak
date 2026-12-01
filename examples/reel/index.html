@@ -1,0 +1,58 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <title>gerak reel</title>
+    <style>
+      body {
+        margin: 0;
+        width: 640px;
+        height: 360px;
+        overflow: hidden;
+        background: #14161c;
+        color: #f4efe6;
+        font:
+          700 88px/1 Georgia,
+          serif;
+      }
+      .title {
+        position: absolute;
+        left: 0;
+        right: 0;
+        top: 110px;
+        display: flex;
+        justify-content: center;
+        gap: 4px;
+      }
+      .letter {
+        display: inline-block;
+        transform-origin: 50% 100%;
+      }
+      .bar {
+        position: absolute;
+        left: 170px;
+        top: 220px;
+        width: 300px;
+        height: 6px;
+        border-radius: 3px;
+        background: #e8a33d;
+        transform-origin: 0 50%;
+      }
+      .dot {
+        position: absolute;
+        left: 470px;
+        top: 236px;
+        width: 22px;
+        height: 22px;
+        border-radius: 50%;
+        background: #e8a33d;
+      }
+    </style>
+  </head>
+  <body>
+    <div class="title" id="title"></div>
+    <div class="bar" id="bar" data-part="bar"></div>
+    <div class="dot" id="dot" data-part="dot"></div>
+    <script type="module" src="./reel.js"></script>
+  </body>
+</html>

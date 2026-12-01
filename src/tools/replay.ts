@@ -1,0 +1,130 @@
+import {
+  createEngine,
+  type Call,
+  type Element,
+  type Engine,
+  type LaneOptions,
+  type ManualClock,
+  type Run,
+  type RunOptions,
+  type Value,
+  type Writer,
+} from "../core/index.ts";
+
+export interface Recording<N> {
+  readonly calls: readonly Call<N>[];
+  stop(): void;
+}
+
+/** Keeps every call the engine makes from now on, in order, until `stop`. */
+export function record<N>(engine: Engine<N>): Recording<N> {
+  const calls: Call<N>[] = [];
+  const stop = engine.onCall((call) => {
+    calls.push(call);
+  });
+  return { calls, stop };
+}
+
+export interface ReplayOptions<N> {
+  readonly clock: ManualClock;
+  readonly writer: Writer<N>;
+  /** Every clock time the recorded session visited, ascending. */
+  readonly times: readonly number[];
+}
+
+/** A recording that names an element, run or value no earlier call made. */
+export class ReplayError extends Error {}
+
+function known<T>(map: ReadonlyMap<number, T>, id: number, what: string): T {
+  const found = map.get(id);
+  if (found === undefined) throw new ReplayError(`replay: no ${what} ${id} was recorded before it`);
+  return found;
+}
+
+/** Makes the recorded calls on a fresh engine: a frame at each of `times`, each call at its own time
+ * without one, and at a time with both, the frame first. A call that threw when recorded is skipped. */
+export function replay<N>(calls: readonly Call<N>[], options: ReplayOptions<N>): void {
+  const engine = createEngine({ clock: options.clock, writer: options.writer });
+  const elements = new Map<number, Element<N>>();
+  const runs = new Map<number, Run<unknown>>();
+  const values = new Map<number, Value>();
+
+  const apply = (call: Call<N>): void => {
+    switch (call.kind) {
+      case "element":
+        elements.set(call.element, engine.element(call.node, call.rest));
+        break;
+      case "lane": {
+        const lane: { -readonly [K in keyof LaneOptions]: LaneOptions[K] } = { mode: call.mode };
+        if (call.order !== undefined) lane.order = call.order;
+        if (call.weight !== undefined)
+          switch (call.weight.kind) {
+            case "fixed":
+              lane.weight = call.weight.n;
+              break;
+            case "value":
+              lane.weight = known(values, call.weight.value, "value");
+              break;
+          }
+        known(elements, call.element, "element").lane(call.name, lane);
+        break;
+      }
+      case "release":
+        known(elements, call.element, "element").release(call.name, { ms: call.ms });
+        break;
+      case "run": {
+        const element = known(elements, call.element, "element");
+        const runOptions: { -readonly [K in keyof RunOptions]: RunOptions[K] } = {
+          lane: call.lane,
+        };
+        if (call.at !== undefined) runOptions.at = call.at;
+        if (call.value !== undefined) runOptions.time = known(values, call.value, "value");
+        runs.set(
+          call.run,
+          call.bound((move, params) => element.run(move, params, runOptions)),
+        );
+        break;
+      }
+      case "change":
+        known(runs, call.run, "run").change(call.params);
+        break;
+      case "stop":
+        known(runs, call.run, "run").stop();
+        break;
+      case "remove": {
+        const element = known(elements, call.element, "element");
+        if (call.exit === undefined) element.remove();
+        else call.exit((move, params) => element.remove(move, params));
+        break;
+      }
+      case "value":
+        values.set(call.value, engine.value(call.initial));
+        break;
+      case "set":
+        known(values, call.value, "value").set(call.n);
+        break;
+    }
+  };
+
+  const frames = new Set(options.times);
+  const times = [...new Set([...options.times, ...calls.map((call) => call.time)])].sort(
+    (a, b) => a - b,
+  );
+  let next = 0;
+  for (const time of times) {
+    if (frames.has(time)) {
+      if (time > options.clock.now()) options.clock.to(time);
+    } else if (time > options.clock.now()) options.clock.set(time);
+    while (next < calls.length) {
+      const call = calls[next];
+      if (call === undefined || call.time > time) break;
+      try {
+        apply(call);
+      } catch (error) {
+        // The engine threw for this call when it was recorded too, and changed nothing.
+        if (error instanceof ReplayError) throw error;
+      }
+      next += 1;
+    }
+  }
+}

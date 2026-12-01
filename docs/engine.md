@@ -1,0 +1,156 @@
+# gerak
+
+gerak moves the elements of a web page or a reel. The app decides when things move; gerak keeps each motion
+continuous when it starts, changes or stops, combines motions on one element, and draws the same frames for the same
+calls. This page is all there is to read.
+
+```js
+import { createEngine } from "gerak";
+import { createDomWriter, createFrameClock } from "gerak/dom";
+import { springTo, easeTo, arc, kick, throwOut, follow, ease, seeded } from "gerak/moves";
+
+const clock = createFrameClock(); // clock.now() is performance.now(), in ms
+const engine = createEngine({ clock, writer: createDomWriter() }); // one per page
+```
+
+It is JavaScript with types, for a `<script type="module">` under a dev server that resolves bare imports (Vite).
+
+## Pose
+
+A pose is numbers by name, as an offset from where the page's layout puts the element: `x` and `y` in px,
+`rotate` in degrees clockwise, `scale`, `scaleX`, `scaleY`, `opacity`, and any other name `n`, which the writer puts
+on the element as the CSS variable `--n`. The transform is written as translate, rotate, then the scales, around the
+element's CSS `transform-origin`.
+
+- The writer sets the inline `transform`, `opacity` and `--n` the pose carries and clears those it set when a pose
+  stops carrying them. Do not set `transform` or `opacity` yourself on a moved element and give it no CSS
+  `transition` on them; a layout transform goes on a wrapper.
+
+## Elements and runs
+
+```js
+const card = engine.element(node, { x: 0, y: 0, opacity: 1 }); // writes this rest pose at once
+const run = card.run(springTo, { to: { x: 120 } });           // starts now
+run.change({ to: { x: 60 } });                                // starts again from where it is
+run.stop();                                                   // freezes where it is
+card.remove(throwOut, { vx: 200, vy: -500, ms: 600 });        // exit, then node.remove()
+```
+
+- Every run starts from where the element is and how fast it moves. Starting a new run on a property mid-motion is
+  how to re-aim it; three clicks 80 ms apart that each start a `springTo` give one continuous path.
+- A run takes over only the properties it returns, for good: a cookie still dropping in `y` keeps dropping while a
+  new spring moves its `x`, and once a newer run has taken `x`, older runs never show it again.
+- `change(params)` starts the same run again from its pose and speed; a property its new move no longer returns
+  stays where it was. `stop()` freezes the run.
+- When a move returns `null`, its pose at the last whole ms it returned one stays. The moves below land exactly on
+  their end pose, so a finished `springTo` sits exactly on `to`.
+- `run(move, params, { at })` starts at clock time `at` (an `at` in the past starts now). Before it starts, `change`
+  replaces its params and `stop` cancels it. Time motions against each other with times the app computes:
+  `card.run(arc, params, { at: clock.now() + i * 80 })`. There are no end callbacks.
+- `remove()` with no exit takes the node out at the next frame. The node keeps its attributes; after `remove`, calls
+  on the element do nothing. Hand each node to the engine once.
+
+## Lanes
+
+A run goes in lane `main` unless it names another. Runs in one lane re-aim each other; runs in different lanes
+combine.
+
+```js
+card.lane("hover", { mode: "replace", order: 2 });
+card.run(springTo, { to: { scale: 1.1 } }, { lane: "hover" }); // pointer enter
+card.release("hover", { ms: 200 });                             // pointer leave
+card.run(sway, { amp: 4 }, { lane: "wobble" });                 // an undeclared lane adds
+```
+
+- Lanes compose from the lowest `order` up over the rest pose; `main` is `{ mode: "replace", order: 0 }`, and a lane
+  declared without an order goes above those before it.
+- A `replace` lane blends its properties over what is below: `below + (lane - below) * weight`. An `add` lane
+  combines into what is below: `scale`, `scaleX`, `scaleY` and `opacity` multiply, other numbers add.
+- `weight` is 0 to 1, a number or an engine value. Declaring a lane again changes its mode and order and keeps its
+  weight unless given.
+- A run starts from its own lane's pose and speed; a property its lane has not written starts from what is below in
+  a `replace` lane and from 0 (1 where it multiplies) in an `add` lane.
+- `release(lane, { ms })` fades the lane out and then empties it, with no jump. A run started in it during the fade
+  brings it back at the same rate.
+
+## Moves
+
+A move is `(t, start, params, world) => pose | null`: `t` is ms since the run started, `start` is `{ at, pose, speed }`
+(speed in units per second), and it returns `null` once finished and for every later `t`. `world.poseOf(element, time)`
+returns `element`'s composed offset pose at clock time `time`; a clock run reads another element at `start.at + t` (a
+value run has no clock time and does not follow), and it throws for times older than the last frame minus 1 ms or for
+follow loops. The keys it returns at `t = 0` are the properties it moves, the same keys at every `t`, and `start` holds
+those. It is pure; draw random numbers in the app with `seeded(seed)` and pass them in. A move that never returns
+`null` keeps the engine drawing until the run is stopped, taken over or released.
+
+```js
+const sway = (t, start, { amp }) => ({ rotate: amp * Math.sin(t / 200) });
+const nudge = (t, start, { by, ms }) => (t > ms ? null : { x: start.pose.x + by * Math.min(1, t / ms) });
+```
+
+`springTo`, `kick`, `arc`, `throwOut` and `follow` carry the speed the element already had; `easeTo` sets its own.
+
+<!-- moves: written from the source by npm run reference -->
+
+- **`springTo`** `{ to, stiffness?, damping? }`. Springs each property of `to` there, from where it is and as fast as it is moving. `to`: Where each named property goes. `stiffness`: Pull towards the target per second squared, per unit away; above 0. Default 170. `damping`: Drag on the speed per second; above 0. Default 26.
+- **`easeTo`** `{ to, ms, ease? }`. Eases each property of `to` there over `ms`, from where it is; it sets its own speed. `ms`: How long it takes, in ms; above 0. `ease`: A curve from `ease`, `backEase` or `springEase`, or any (u) => number; default `ease.cubicInOut`.
+- **`arc`** `{ to, ms, height }`. Travels to `to` over `ms` along a path lifted by `height`, leaving at the speed it had and arriving at rest. It always moves `y`, so it takes `y` over even when `to` has none. `to`: Where each named property goes; a `y` left out stays where it is, but the path still lifts. `height`: How far the path lifts above the straight line at its middle, in px; up is negative `y`.
+- **`kick`** `{ speed, stiffness?, damping? }`. Adds `speed` to each named property's speed and springs it back to where it began: a knock that rings and settles, for an `add` lane or on top of a pose at rest. `speed`: Units per second added to each property's speed; the spring brings it back to where it began.
+- **`throwOut`** `{ vx, vy, ms, gravity?, spin?, fade? }`. Flies off from where it is with its own speed plus `vx`, `vy`, falling under gravity, turning by `spin` and fading out, over `ms`: an exit for `remove`. `vx`: Speed added to the element's own in x, in px per second. `vy`: Speed added to the element's own in y, in px per second; up is negative. `ms`: How long the throw lasts, in ms; above 0. `gravity`: Pull down in px per second squared; default 1200. `spin`: Turn in degrees per second, added to the element's own; default none. `fade`: Whether opacity falls to 0 over the throw; default true.
+- **`follow`** `{ target, offset?, ms?, props? }`. Joins `target`'s pose plus `offset` over `ms`, from where the element is and as fast as it moves, then stays on it through every re-aim of the target. It never ends; for a clock run, not a value. `target`: The element to follow. `offset`: Added to the target's pose, including any difference between the two elements' layout places. `ms`: How long the catch takes, in ms; 0 or more. Default 200. `props`: The properties followed; default `x` and `y`.
+
+Spring moves: A unit-mass spring. It rings when damping is below `2 * sqrt(stiffness)`; the defaults, 170 and 26, sit just under that: no visible ring, settled to the eye in about half a second.
+
+Curves, each `(u) => number`: `ease.` `linear`, `sineIn`, `sineOut`, `sineInOut`, `quadIn`, `quadOut`, `quadInOut`, `cubicIn`, `cubicOut`, `cubicInOut`, `quartIn`, `quartOut`, `quartInOut`, `expoIn`, `expoOut`, `expoInOut`, `backIn`, `backOut`, `backInOut`, `elasticOut`, `bounceOut`, `bounceIn`.
+- `backEase(options)`: A back curve that pulls back by `amount` before it goes (`"in"`), overshoots by it as it ends (`"out"`), or both (`"inOut"`); `amount: 0` is the cubic.
+- `springEase(options)`: A spring from 0 settling on 1, fitted to the span; lower `damping` rings more. As `easeTo`'s `ease` it overshoots and settles within `ms`.
+- `seeded(seed)`: Repeatable random numbers from 0 up to 1 for a seed, so a scattered scene is the same each run; use it, never `Math.random()`.
+- `mix(from, to, share)`: The number `share` of the way from `from` to `to`.
+- `clamp(value, min, max)`: `value` in `[min, max]`; `NaN` propagates.
+- `spring(offset, speed, seconds, options)`: Where a spring is, `seconds` after it left `offset` from its goal at `speed`, and how fast it goes.
+- `springMemory(options, rest)`: Seconds until what a spring was doing shrinks below `rest` of its size, at half its decay rate to cover ringing.
+
+<!-- end of moves -->
+
+## Values
+
+`engine.value(n)` is a number the app provides (scroll, slider, drag); `value.set(n)` changes it, `value.current`
+reads it. `run(move, params, { time: value })` drives the move by the number instead of the clock: `t` is the
+number, and the run ends at the `set` that makes the move return `null`, resting at the number before. A lane's
+`weight` can be a value.
+
+## Same calls, same frames
+
+A pose depends only on the calls and the times they were made, never on which frames were drawn: a page draws the
+same motion at 60 Hz, 144 Hz or on a slow machine. `engine.onCall(fn)` sees every call with its time. Without a
+browser, `createManualClock()` from `gerak` is the clock: `to(ms)` and `step(ms)` move time and draw, `set(ms)`
+moves it without drawing.
+
+## Checking a page
+
+`npx gerak` drives Chromium through `playwright-core`. Pass the folder and the page's path in it, `index.html`
+with no leading slash. Each command exits 0 when clean, and its check is enough: write no other browser test.
+
+- **A page with clicks:** `npx gerak check . index.html clicks.json` plays the clicks slowly, then overlapping, and
+  is clean (`"clean": true`) when no followed element jumps, no page error happens, and the overlapping run settles
+  where the slow one did. The click script:
+
+  ```json
+  { "track": "[data-cookie]", "name": "data-cookie", "leaving": "data-leaving",
+    "bursts": [[["#add", 0], ["#add", 80], ["#add", 80]], [["#remove", 0], ["#add", 60]]], "settle": 2500 }
+  ```
+
+  `track` selects the elements followed, by their bounding-box centres, while they have a size and opacity of 0.05
+  or more; `name` is the attribute naming each one; an element with the `leaving` attribute may jump. A burst is
+  `[selector, ms after the previous click]` pairs, then `settle` ms (default 2500). A jump is a move above `jump` px
+  (default 40) between frames; settling elsewhere is beyond `near` px (default 8). The page is 1280 by 800 and every
+  clicked element must be inside it.
+- **A reel:** `npx gerak render . index.html --ms 3000 --fps 30 --size 640x360 --out frames --verify --sheet sheet.png`
+  writes `frame-00000.png` and on, `ms * fps / 1000 + 1` frames, on virtual time, prints JSON and exits 0 when
+  `"clean": true` (no page errors, and `--verify` confirms a second pass produces the same bytes). `--sheet` writes a
+  labelled contact sheet of up to 9 sampled frames into one PNG. Defaults: 1000 ms, 30 fps, 1280x720, `frames`.
+- `npx gerak replay . index.html clicks.json` plays the clicks on virtual time at 60 and 30 fps and compares every
+  shared frame.
+
+Virtual time covers `performance.now()` and animation frames, which is all gerak reads; timers, `Date.now()` and CSS
+animations stay on real time.

@@ -1,0 +1,6 @@
+{
+  "track": "[data-part]",
+  "name": "data-part",
+  "bursts": [[]],
+  "settle": 3200
+}

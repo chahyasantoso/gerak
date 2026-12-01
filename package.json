@@ -1,0 +1,58 @@
+{
+  "name": "gerak",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "description": "A motion engine: the app moves its elements, gerak keeps the motion smooth.",
+  "license": "MIT",
+  "engines": {
+    "node": ">=24"
+  },
+  "files": [
+    "dist",
+    "docs/engine.md",
+    "docs/AGENTS.user.md"
+  ],
+  "exports": {
+    ".": {
+      "types": "./dist/core/index.d.ts",
+      "default": "./dist/core/index.js"
+    },
+    "./moves": {
+      "types": "./dist/moves/index.d.ts",
+      "default": "./dist/moves/index.js"
+    },
+    "./dom": {
+      "types": "./dist/dom/index.d.ts",
+      "default": "./dist/dom/index.js"
+    }
+  },
+  "bin": {
+    "gerak": "./dist/tools/bin.js"
+  },
+  "scripts": {
+    "build": "node scripts/build.mjs",
+    "check": "node scripts/check.mjs",
+    "examples": "node scripts/build.mjs && node scripts/examples.mjs",
+    "format": "prettier . --write --log-level warn",
+    "format:check": "prettier . --check --log-level warn",
+    "reference": "node scripts/reference.mjs",
+    "typecheck": "tsc -p tsconfig.json && tsc -p src/core/tsconfig.json && tsc -p src/moves/tsconfig.json",
+    "test": "vitest run"
+  },
+  "peerDependencies": {
+    "playwright-core": "^1.65.0"
+  },
+  "peerDependenciesMeta": {
+    "playwright-core": {
+      "optional": true
+    }
+  },
+  "devDependencies": {
+    "@types/node": "24.3.0",
+    "playwright-core": "1.65.0",
+    "prettier": "3.6.2",
+    "typescript": "5.8.3",
+    "vitest": "4.1.11"
+  }
+}

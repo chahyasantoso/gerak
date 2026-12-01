@@ -1,0 +1,150 @@
+import { readFile } from "node:fs/promises";
+import { fileURLToPath } from "node:url";
+import { chromium, type Browser, type Page } from "playwright-core";
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
+
+const DIST = fileURLToPath(new URL("../../dist/", import.meta.url));
+const ORIGIN = "http://gerak.test";
+
+const PAGE = `<!doctype html>
+<html>
+  <head>
+    <script>
+      window.framesAsked = 0;
+      const ask = window.requestAnimationFrame.bind(window);
+      window.requestAnimationFrame = (callback) => {
+        window.framesAsked += 1;
+        return ask(callback);
+      };
+    </script>
+    <script type="importmap">
+      { "imports": { "gerak": "/core/index.js", "gerak/dom": "/dom/index.js" } }
+    </script>
+  </head>
+  <body>
+    <div id="box" style="width: 40px; height: 40px"></div>
+    <div id="probe"></div>
+    <script type="module">
+      import { createEngine } from "gerak";
+      import { createDomWriter, createFrameClock } from "gerak/dom";
+      const engine = createEngine({ clock: createFrameClock(), writer: createDomWriter() });
+      const node = document.getElementById("box");
+      const rest = { x: 0, y: 0, rotate: 0, scale: 1, scaleX: 1, scaleY: 1, opacity: 1, glow: 0 };
+      const el = engine.element(node, rest);
+      const move = (t) =>
+        t > 300
+          ? null
+          : { x: (40 * t) / 300, y: 10, rotate: 15, scale: 1.5, scaleX: 2, scaleY: 0.5, opacity: 0.5, glow: 0.7 };
+      el.run(move, {});
+      window.removeBox = () => el.remove();
+      const probe = document.getElementById("probe");
+      const direct = createDomWriter();
+      window.writeProbe = (pose) => {
+        direct.write(probe, pose);
+        return { transform: probe.style.transform, opacity: probe.style.opacity, glow: probe.style.getPropertyValue("--glow") };
+      };
+      window.ready = true;
+    </script>
+  </body>
+</html>`;
+
+let browser: Browser;
+let page: Page;
+
+async function serve(path: string): Promise<{ body: Buffer | string; contentType: string }> {
+  if (path === "/") return { body: PAGE, contentType: "text/html" };
+  return { body: await readFile(`${DIST}${path.slice(1)}`), contentType: "text/javascript" };
+}
+
+beforeAll(async () => {
+  browser = await chromium.launch();
+  page = await browser.newPage();
+  await page.route(`${ORIGIN}/**`, async (route) => {
+    const { body, contentType } = await serve(new URL(route.request().url()).pathname);
+    await route.fulfill({ body, contentType });
+  });
+  await page.goto(`${ORIGIN}/`);
+  await page.waitForFunction(() => Reflect.get(window, "ready") === true);
+  await page.waitForTimeout(600);
+});
+
+afterAll(async () => {
+  await browser?.close();
+});
+
+describe("E8: the DOM writer writes the pose, and the loop asks no frame while idle", () => {
+  it("writes x, y, rotate and the scales as one transform, opacity, and a CSS variable", async () => {
+    const written = await page.evaluate(() => {
+      const node = document.getElementById("box");
+      if (node === null) return null;
+      const style = getComputedStyle(node);
+      const matrix = new DOMMatrix(style.transform === "none" ? undefined : style.transform);
+      return {
+        x: matrix.e,
+        y: matrix.f,
+        across: Math.hypot(matrix.a, matrix.b),
+        down: Math.hypot(matrix.c, matrix.d),
+        rotate: (Math.atan2(matrix.b, matrix.a) * 180) / Math.PI,
+        opacity: Number(style.opacity),
+        glow: node.style.getPropertyValue("--glow").trim(),
+      };
+    });
+
+    expect(written).not.toBeNull();
+    expect(written?.x).toBeCloseTo(40, 3);
+    expect(written?.y).toBeCloseTo(10, 3);
+    expect(written?.across).toBeCloseTo(3, 3);
+    expect(written?.down).toBeCloseTo(0.75, 3);
+    expect(written?.rotate).toBeCloseTo(15, 3);
+    expect(written?.opacity).toBeCloseTo(0.5, 3);
+    expect(written?.glow).toBe("0.7");
+  });
+
+  it("asks frames while moving and none while idle", async () => {
+    const asked = await page.evaluate(() => Number(Reflect.get(window, "framesAsked")));
+    await page.waitForTimeout(300);
+    const later = await page.evaluate(() => Number(Reflect.get(window, "framesAsked")));
+
+    expect(asked).toBeGreaterThan(5);
+    expect(later).toBe(asked);
+  });
+
+  it("clears what a pose stops carrying, and leaves out numbers that are not finite", async () => {
+    const write = (pose: Record<string, number>) =>
+      page.evaluate((given) => {
+        const writeProbe = Reflect.get(window, "writeProbe");
+        return typeof writeProbe === "function" ? String(JSON.stringify(writeProbe(given))) : "";
+      }, pose);
+
+    expect(JSON.parse(await write({ x: 5, glow: 1, opacity: 0.5 }))).toEqual({
+      transform: "translate(5px, 0px)",
+      opacity: "0.5",
+      glow: "1",
+    });
+    expect(JSON.parse(await write({ rotate: 10 }))).toEqual({
+      transform: "rotate(10deg)",
+      opacity: "",
+      glow: "",
+    });
+    expect(JSON.parse(await write({ x: Number.NaN, rotate: 20 }))).toEqual({
+      transform: "rotate(20deg)",
+      opacity: "",
+      glow: "",
+    });
+    expect(JSON.parse(await write({ opacity: 1 }))).toEqual({
+      transform: "",
+      opacity: "1",
+      glow: "",
+    });
+  });
+
+  it("detach takes the node out of the page", async () => {
+    await page.evaluate(() => {
+      const remove = Reflect.get(window, "removeBox");
+      if (typeof remove === "function") remove();
+    });
+    await page.waitForTimeout(100);
+
+    expect(await page.evaluate(() => document.getElementById("box") === null)).toBe(true);
+  });
+});

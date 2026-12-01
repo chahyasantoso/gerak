@@ -1,0 +1,140 @@
+/** A number per property: x, y, rotate, scale, opacity or any custom name, as an offset from layout. */
+export type Pose = Record<string, number>;
+
+/** When a run began (clock ms), the pose it began from, and the speed there in units per second. */
+export interface Start {
+  readonly at: number;
+  readonly pose: Pose;
+  readonly speed: Pose;
+}
+
+/** A pure function of the run's own time `t` in ms; it returns `null` once the run is finished. */
+export type Move<P> = (t: number, start: Start, params: P, world: World) => Pose | null;
+
+/** What a move may read beyond its own run: other elements, by the engine that runs it. */
+export interface World {
+  /** The pose `element` shows at clock time `time`. Throws for a time older than the engine keeps. */
+  poseOf(element: { readonly id: number }, time: number): Pose;
+}
+
+export interface Clock {
+  now(): number;
+  schedule(tick: () => void): void;
+}
+
+export interface Writer<N> {
+  write(node: N, pose: Pose): void;
+  detach(node: N): void;
+}
+
+export type LaneMode = "replace" | "add";
+
+export interface LaneOptions {
+  readonly mode: LaneMode;
+  readonly order?: number;
+  readonly weight?: number | Value;
+}
+
+export interface ReleaseOptions {
+  readonly ms: number;
+}
+
+export interface RunOptions {
+  readonly lane?: string;
+  readonly at?: number;
+  readonly time?: Value;
+}
+
+export interface Run<P> {
+  change(params: P): void;
+  stop(): void;
+}
+
+export interface Value {
+  readonly current: number;
+  set(n: number): void;
+}
+
+export interface Element<N> {
+  readonly id: number;
+  readonly node: N;
+  lane(name: string, options: LaneOptions): void;
+  release(name: string, options: ReleaseOptions): void;
+  run<P>(move: Move<P>, params: P, options?: RunOptions): Run<P>;
+  remove(): void;
+  remove<P>(exit: Move<P>, params: P): void;
+}
+
+export interface EngineOptions<N> {
+  readonly clock: Clock;
+  readonly writer: Writer<N>;
+}
+
+export interface Engine<N> {
+  element(node: N, rest: Pose): Element<N>;
+  value(initial: number): Value;
+  onCall(listener: (call: Call<N>) => void): () => void;
+}
+
+/** A move with its params, handed to a caller that works for any params type. */
+export type Bound = <R>(use: <P>(move: Move<P>, params: P) => R) => R;
+
+export type Weight =
+  | { readonly kind: "fixed"; readonly n: number }
+  | { readonly kind: "value"; readonly value: number };
+
+/** One engine call, stamped with the clock time it was made at. Elements, runs and values are ids. */
+export type Call<N> =
+  | {
+      readonly kind: "element";
+      readonly time: number;
+      readonly element: number;
+      readonly node: N;
+      readonly rest: Pose;
+    }
+  | {
+      readonly kind: "lane";
+      readonly time: number;
+      readonly element: number;
+      readonly name: string;
+      readonly mode: LaneMode;
+      readonly order: number | undefined;
+      readonly weight: Weight | undefined;
+    }
+  | {
+      readonly kind: "release";
+      readonly time: number;
+      readonly element: number;
+      readonly name: string;
+      readonly ms: number;
+    }
+  | {
+      readonly kind: "run";
+      readonly time: number;
+      readonly element: number;
+      readonly run: number;
+      readonly lane: string;
+      readonly at: number | undefined;
+      readonly value: number | undefined;
+      readonly bound: Bound;
+    }
+  | {
+      readonly kind: "change";
+      readonly time: number;
+      readonly run: number;
+      readonly params: unknown;
+    }
+  | { readonly kind: "stop"; readonly time: number; readonly run: number }
+  | {
+      readonly kind: "remove";
+      readonly time: number;
+      readonly element: number;
+      readonly exit: Bound | undefined;
+    }
+  | {
+      readonly kind: "value";
+      readonly time: number;
+      readonly value: number;
+      readonly initial: number;
+    }
+  | { readonly kind: "set"; readonly time: number; readonly value: number; readonly n: number };
