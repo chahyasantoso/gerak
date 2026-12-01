@@ -8,6 +8,11 @@ export function mix(from: number, to: number, share: number): number {
   return from + (to - from) * share;
 }
 
+/** `t` wrapped into `[0, ms)`, so `0` and `k * ms` give the same bits. */
+export function wrap(t: number, ms: number): number {
+  return ((t % ms) + ms) % ms;
+}
+
 /** Repeatable random numbers from 0 up to 1 for a seed, so a scattered scene is the same each run; use
  * it, never `Math.random()`. */
 export function seeded(seed: number): () => number {

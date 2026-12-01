@@ -6,7 +6,17 @@ import {
   type World,
 } from "gerak";
 import { composeWriters, createDomWriter, createFrameClock } from "gerak/dom";
-import { follow, springTo } from "gerak/moves";
+import {
+  along,
+  follow,
+  keyframes,
+  loop,
+  oscillate,
+  path,
+  scrub,
+  springTo,
+  type Path,
+} from "gerak/moves";
 
 const nudge: Move<{ readonly by: number }> = (t, start, params) =>
   t > 100 ? null : { x: (start.pose.x ?? 0) + params.by };
@@ -22,6 +32,23 @@ leader.run(springTo, { to: { x: 10 } });
 leader.release("hover", { ms: 200, at: 500 });
 engine.element({}, { x: 0 }).run(follow, { target: leader, offset: { x: 5 }, ms: 100 });
 engine.element({}, { x: 0 }).run(peek, { target: leader });
+
+const swoop: Path = path("M 0 0 C 40 -80 120 -80 160 0");
+const ambient = engine.element({}, { x: 0, y: 0 });
+ambient.lane("bob", { mode: "add" });
+ambient.run(oscillate, { by: { y: 6 }, ms: 1200 }, { lane: "bob" });
+ambient.run(loop(along, { ms: 800 }), { path: swoop, ms: 800, rotate: true });
+const progress = engine.value(0);
+engine.element({}, { opacity: 0 }).run(
+  scrub(keyframes, { ms: 1 }),
+  {
+    stops: [
+      { at: 0.5, to: { opacity: 1 } },
+      { at: 1, to: { opacity: 0 } },
+    ],
+  },
+  { time: progress },
+);
 
 export const live = createEngine({ clock: createFrameClock(), writer: createDomWriter() });
 live.element(document.createElement("div"), { x: 0, z: 2 });
