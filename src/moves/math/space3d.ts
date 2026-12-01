@@ -48,8 +48,14 @@ type Euler3d = {
 
 type Matrix3 = readonly [number, number, number, number, number, number, number, number, number];
 
-function radiansOf(degrees: number): number {
+/** Degrees as radians, wrapped to one turn; a non-finite angle is 0. */
+export function radiansOf(degrees: number): number {
   return Number.isFinite(degrees) ? ((degrees % 360) * Math.PI) / 180 : 0;
+}
+
+/** Radians as degrees. */
+export function degreesOf(radians: number): number {
+  return (radians * 180) / Math.PI;
 }
 
 /** Row-major 3x3 rotation matrix `Rz(rotate) * Rx(rotateX) * Ry(rotateY)`, in degrees. */

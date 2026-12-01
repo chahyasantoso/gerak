@@ -1,8 +1,7 @@
 import { Euler, Material, Mesh, Quaternion, Vector3, type Object3D } from "three";
 import type { Pose, Writer } from "../core/index.ts";
-import { clamp, EULER_ORDER_3D } from "../moves/index.ts";
-
-const DEG_TO_RAD = Math.PI / 180;
+import { clamp } from "../moves/index.ts";
+import { EULER_ORDER_3D, radiansOf } from "../moves/math/space3d.ts";
 
 export interface ThreeWriterOptions {
   readonly render: () => void;
@@ -15,6 +14,7 @@ interface ClonedMaterial {
 }
 
 interface MeshRecord {
+  readonly original: Material | Material[];
   readonly assigned: Material | Material[];
   readonly entries: readonly ClonedMaterial[];
 }
@@ -45,22 +45,12 @@ function isReplaced(mesh: Mesh, record: MeshRecord): boolean {
   return false;
 }
 
-interface Base {
-  readonly opacity: number;
-  readonly transparent: boolean;
-}
-
-/** A clone's base is its original's: a clone of a clone keeps the first material's opacity. */
-const bases = new WeakMap<Material, Base>();
-
 function cloneOf(material: Material): ClonedMaterial {
-  const base = bases.get(material) ?? {
-    opacity: material.opacity,
-    transparent: material.transparent,
+  return {
+    clone: material.clone(),
+    baseOpacity: material.opacity,
+    baseTransparent: material.transparent,
   };
-  const clone = material.clone();
-  bases.set(clone, base);
-  return { clone, baseOpacity: base.opacity, baseTransparent: base.transparent };
 }
 
 function captureMesh(mesh: Mesh): MeshRecord | undefined {
@@ -69,12 +59,12 @@ function captureMesh(mesh: Mesh): MeshRecord | undefined {
     const entries = current.map(cloneOf);
     const clones = entries.map((entry) => entry.clone);
     mesh.material = clones;
-    return { assigned: clones, entries };
+    return { original: current, assigned: clones, entries };
   }
   if (current instanceof Material) {
     const entry = cloneOf(current);
     mesh.material = entry.clone;
-    return { assigned: entry.clone, entries: [entry] };
+    return { original: current, assigned: entry.clone, entries: [entry] };
   }
   return undefined;
 }
@@ -104,6 +94,7 @@ function restoreOpacity(record: MeshRecord): void {
  * removes on detach, and calls `render()` once per dirty flush. */
 export function createThreeWriter(options: ThreeWriterOptions): Writer<Object3D> {
   const states = new WeakMap<Object3D, ObjectState>();
+  const owners = new WeakMap<Mesh, ObjectState>();
   const scratchEuler = new Euler(0, 0, 0, EULER_ORDER_3D);
   const scratchQuat = new Quaternion();
   let dirty = false;
@@ -115,6 +106,17 @@ export function createThreeWriter(options: ThreeWriterOptions): Writer<Object3D>
       for (const child of node.children) visit(child);
     };
     visit(root);
+  };
+
+  /** Gives a mesh back from the object that faded it: its own material returns and the clone goes. */
+  const release = (mesh: Mesh): void => {
+    const owner = owners.get(mesh);
+    owners.delete(mesh);
+    const record = owner?.meshes.get(mesh);
+    if (owner === undefined || record === undefined) return;
+    if (!isReplaced(mesh, record)) mesh.material = record.original;
+    disposeRecord(record);
+    owner.meshes.delete(mesh);
   };
 
   return {
@@ -129,6 +131,9 @@ export function createThreeWriter(options: ThreeWriterOptions): Writer<Object3D>
           meshes: new Map(),
         };
         states.set(object, state);
+        const own: Mesh[] = [];
+        collectMeshes(object, own);
+        for (const mesh of own) release(mesh);
       }
 
       const x = finiteOr(pose.x, 0);
@@ -136,9 +141,9 @@ export function createThreeWriter(options: ThreeWriterOptions): Writer<Object3D>
       const z = finiteOr(pose.z, 0);
       object.position.set(state.position.x + x, state.position.y + y, state.position.z + z);
 
-      const rx = finiteOr(pose.rotateX, 0) * DEG_TO_RAD;
-      const ry = finiteOr(pose.rotateY, 0) * DEG_TO_RAD;
-      const rz = finiteOr(pose.rotate, 0) * DEG_TO_RAD;
+      const rx = radiansOf(pose.rotateX ?? 0);
+      const ry = radiansOf(pose.rotateY ?? 0);
+      const rz = radiansOf(pose.rotate ?? 0);
       if (rx === 0 && ry === 0 && rz === 0) {
         object.quaternion.copy(state.quaternion);
       } else {
@@ -161,13 +166,15 @@ export function createThreeWriter(options: ThreeWriterOptions): Writer<Object3D>
         for (const mesh of meshes) {
           let record = state.meshes.get(mesh);
           if (record !== undefined && isReplaced(mesh, record)) {
-            disposeRecord(record);
-            state.meshes.delete(mesh);
+            release(mesh);
             record = undefined;
           }
           if (record === undefined) {
             record = captureMesh(mesh);
-            if (record !== undefined) state.meshes.set(mesh, record);
+            if (record !== undefined) {
+              state.meshes.set(mesh, record);
+              owners.set(mesh, state);
+            }
           }
           if (record !== undefined) applyOpacity(record, u);
         }
@@ -175,8 +182,7 @@ export function createThreeWriter(options: ThreeWriterOptions): Writer<Object3D>
       } else {
         for (const [mesh, record] of state.meshes) {
           if (isReplaced(mesh, record)) {
-            disposeRecord(record);
-            state.meshes.delete(mesh);
+            release(mesh);
           } else {
             restoreOpacity(record);
           }
@@ -190,8 +196,7 @@ export function createThreeWriter(options: ThreeWriterOptions): Writer<Object3D>
     detach: (object: Object3D) => {
       const state = states.get(object);
       if (state !== undefined) {
-        for (const record of state.meshes.values()) disposeRecord(record);
-        state.meshes.clear();
+        for (const mesh of [...state.meshes.keys()]) release(mesh);
         states.delete(object);
       }
       object.removeFromParent();

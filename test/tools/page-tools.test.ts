@@ -602,16 +602,18 @@ describe("E38: a page with a Three.js scene", () => {
       });
 
       expect(errors).toEqual([]);
-      if (!isRecord(found) || !isRecord(found.projected) || !isRecord(found.slot))
-        throw new TypeError("__threeCheck returned no cookie");
-      const { projected, slot } = found;
+      if (!isRecord(found) || !isRecord(found.drawn) || !isRecord(found.slot))
+        throw new TypeError("__threeCheck found no drawn cookie");
+      const { drawn: projected, slot } = found;
       if (
         typeof projected.x !== "number" ||
         typeof projected.y !== "number" ||
+        typeof projected.count !== "number" ||
         typeof slot.x !== "number" ||
         typeof slot.y !== "number"
       )
         throw new TypeError("__threeCheck returned no numbers");
+      expect(projected.count).toBeGreaterThan(0);
       expect(found.pixelRatio).toBe(2);
       expect(found.bufferWidth).toBe(2 * Number(found.clientWidth));
       expect(Math.hypot(projected.x - slot.x, projected.y - slot.y)).toBeLessThan(1);

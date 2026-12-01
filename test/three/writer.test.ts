@@ -205,6 +205,29 @@ describe("E36: createThreeWriter", () => {
     expect(childMesh.material.opacity).toBeCloseTo(0.8, 9);
   });
 
+  it("gives a descendant's meshes back from a parent that faded them first", () => {
+    const clock = createManualClock(0);
+    const writer = createThreeWriter({ render: () => {} });
+    const engine = createEngine({ clock, writer });
+
+    const parent = new Group();
+    const original = new MeshBasicMaterial({ opacity: 0.8 });
+    const childMesh = new Mesh(new BoxGeometry(), original);
+    parent.add(childMesh);
+
+    const parentEl = engine.element(parent, { opacity: 0.5 });
+    expect(childMesh.material.opacity).toBeCloseTo(0.4, 9);
+
+    engine.element(childMesh, {});
+    expect(childMesh.material).toBe(original);
+    expect(original.opacity).toBeCloseTo(0.8, 9);
+
+    parentEl.run(() => ({ opacity: 0.25 }), {});
+    clock.step(16);
+    expect(childMesh.material).toBe(original);
+    expect(original.opacity).toBeCloseTo(0.8, 9);
+  });
+
   it("flush renders once per dirty tick, never on idle ticks, and detach removes object and disposes clones", () => {
     const clock = createManualClock(0);
     const render = vi.fn();

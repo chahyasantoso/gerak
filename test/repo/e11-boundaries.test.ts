@@ -97,3 +97,45 @@ describe("E11: core and moves know no browser and no tooling", () => {
     });
   }
 });
+
+describe("three is imported by nothing but itself", () => {
+  const THREE = join(ROOT, "src", "three");
+  const local = (specifier: string): boolean =>
+    specifier.startsWith("./") || specifier.startsWith("../");
+
+  it("src/three imports only three, core and moves", () => {
+    const outside: string[] = [];
+    for (const file of sources(THREE)) {
+      for (const specifier of specifiers(file)) {
+        const target = resolve(dirname(file), specifier);
+        const allowed = local(specifier)
+          ? [THREE, ...ALLOWED].some((folder) => inside(target, folder))
+          : specifier === "three";
+        if (!allowed) outside.push(`${relative(ROOT, file)} -> ${specifier}`);
+      }
+    }
+    expect(outside).toEqual([]);
+  });
+
+  it("no other src folder and not src/browser.ts imports src/three", () => {
+    const importers: string[] = [];
+    const files = [
+      ...sources(join(ROOT, "src")).filter((file) => !inside(file, THREE)),
+      join(ROOT, "src", "browser.ts"),
+    ];
+    for (const file of files) {
+      for (const specifier of specifiers(file)) {
+        if (!local(specifier)) continue;
+        const target = resolve(dirname(file), specifier);
+        if (target === THREE || inside(target, THREE))
+          importers.push(`${relative(ROOT, file)} -> ${specifier}`);
+      }
+    }
+    expect(importers).toEqual([]);
+  });
+
+  it("dist/gerak.browser.js contains no three import", () => {
+    const bundle = readFileSync(join(ROOT, "dist", "gerak.browser.js"), "utf8");
+    expect(bundle).not.toMatch(/(?:from|import)\s*\(?\s*["']three["']/);
+  });
+});

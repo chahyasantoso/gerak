@@ -53,7 +53,11 @@
       const slot = document.getElementById("slot");
       const stage = { width: canvas.clientWidth, height: canvas.clientHeight };
 
-      const renderer = new THREE.WebGLRenderer({ canvas, antialias: true });
+      const renderer = new THREE.WebGLRenderer({
+        canvas,
+        antialias: true,
+        preserveDrawingBuffer: true,
+      });
       renderer.setPixelRatio(2);
       renderer.setSize(stage.width, stage.height, false);
 
@@ -77,7 +81,7 @@
 
       const cookie = new THREE.Mesh(
         new THREE.SphereGeometry(0.35, 16, 16),
-        new THREE.MeshStandardMaterial({ color: 0xf59e0b }),
+        new THREE.MeshBasicMaterial({ color: 0xff00ff }),
       );
       cookie.position.set(0, 0, 0);
       scene.add(cookie);
@@ -114,7 +118,28 @@
           height: canvas.clientHeight,
         });
         const slotNow = place(slot, canvas);
+        const copy = document.createElement("canvas");
+        copy.width = canvas.width;
+        copy.height = canvas.height;
+        const context = copy.getContext("2d");
+        let count = 0;
+        let sumX = 0;
+        let sumY = 0;
+        if (context !== null) {
+          context.drawImage(canvas, 0, 0);
+          const { data } = context.getImageData(0, 0, copy.width, copy.height);
+          for (let i = 0; i < data.length; i += 4) {
+            if (data[i] > 200 && data[i + 1] < 60 && data[i + 2] > 200) {
+              const pixel = i / 4;
+              sumX += (pixel % copy.width) + 0.5;
+              sumY += Math.floor(pixel / copy.width) + 0.5;
+              count += 1;
+            }
+          }
+        }
+        const ratio = renderer.getPixelRatio();
         return {
+          drawn: count === 0 ? null : { x: sumX / count / ratio, y: sumY / count / ratio, count },
           projected: { x: projected.x, y: projected.y },
           slot: slotNow,
           pixelRatio: renderer.getPixelRatio(),

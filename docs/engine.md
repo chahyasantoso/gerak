@@ -201,7 +201,8 @@ scroll.cross(0.5, (direction) => (direction === "forward" ? openPanel() : closeP
     `EULER_ORDER_3D` = `"ZXY"`) multiply after rest in the object's own axes (`rotate` counter-clockwise from `+z`).
     `scale` × (`scaleX`, `scaleY`, `scaleZ`) multiplies rest scale. Other keys are ignored.
   - **Opacity:** clamps `opacity` to `[0, 1]`. The first write carrying `opacity` clones every material of the
-    object's meshes (`Material[]` element by element), skipping any descendant this writer also writes. Each clone
+    object's meshes (`Material[]` element by element), skipping any descendant this writer also writes. Only `Mesh` materials fade; `Points`, `Line` and `Sprite` only hide
+    at 0. Each clone
     gets `opacity = captured * u` and `transparent = captured || u < 1` (setting `needsUpdate` when `transparent`
     changes); dropping `opacity` restores both. A mesh whose material the app replaced is captured again. `visible`
     is rest `visible` and not (`opacity` given and `u === 0`). `detach` removes the object from its parent and
@@ -210,7 +211,8 @@ scroll.cross(0.5, (direction) => (direction === "forward" ? openPanel() : closeP
     clears it without a pose change, so call `render()` after `renderer.setSize(...)`.
 - `lensOf(camera)` from `gerak/three` updates `camera`'s world matrix and returns a `Lens3d` (`x`, `y`, `z`, `rotate`,
   `rotateX`, `rotateY` in `EULER_ORDER_3D` degrees, `fov: camera.getEffectiveFOV()`, `aspect: camera.aspect`) for
-  `project3d`, `unproject3d` and `viewSize3d` from `gerak/moves`.
+  `project3d`, `unproject3d` and `viewSize3d` from `gerak/moves`. It reads those and nothing else, so a camera with a
+  view offset (`setViewOffset`) or a film offset is not matched.
 - **DOM and 3D in one engine:** `routeWriters(isDomNode, createDomWriter(), createThreeWriter({ render }))` from
   `gerak/dom` routes each node to its writer and flushes DOM then Three.js. DOM poses are px with `y` down and
   `rotate` clockwise; Three.js poses are world units with `y` up and `rotate` counter-clockwise, so convert when

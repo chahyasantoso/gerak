@@ -16,7 +16,7 @@ An agent or developer building interactive pages, motion reels, ambient looping 
 | 6 | `dom` | SVG elements in `DomWriter`'s types | Works at runtime, but `createDomWriter()` is typed for `HTMLElement` | Type `createDomWriter<N extends DomNode = DomNode>()` where `DomNode = Element & ElementCSSInlineStyle` so HTML and SVG elements need no cast | **done** |
 | 7 | `core` | A drag's release speed | A value gives the position, not the speed it was let go at | A value keeps its sets of the last 100 ms; `value.speed` reads them, and a run that takes over from a run on a value starts at that speed (Batch E) | **done** |
 | 8 | separate plan | Physics between elements: collisions, springs between parts | Not covered | Its own plan, when a brief needs more than a move can give (the cookie's crumb burst is a move an agent writes) | open |
-| 9 | `core`, `moves`, `dom`, `three`, `tools` | 3D: Three.js objects beside DOM elements, 3D-to-DOM slot projection, WebGL in `gerak render`; CSS 3D, rigs & IK, compositor hand-off | `engine-plan` excluded 3D; the cookie brief (a 3D jar and cookies travelling to DOM slots on scroll) cannot be built | Batch F: `scaleZ` in `core`, `project3d`/`unproject3d`/`viewSize3d` copied into `moves`, `createThreeWriter` and `lensOf` in `gerak/three`, `routeWriters` and `place(node, origin)` in `dom`, SwiftShader WebGL in the tools. A CSS 3D writer, rigs & IK and compositor hand-off wait for a brief | **decided** |
+| 9 | `core`, `moves`, `dom`, `three`, `tools` | 3D: Three.js objects beside DOM elements, 3D-to-DOM slot projection, WebGL in `gerak render`; CSS 3D, rigs & IK, compositor hand-off | `engine-plan` excluded 3D; the cookie brief (a 3D jar and cookies travelling to DOM slots on scroll) cannot be built | Batch F: `scaleZ` in `core`, `project3d`/`unproject3d`/`viewSize3d` copied into `moves`, `createThreeWriter` and `lensOf` in `gerak/three`, `routeWriters` and `place(node, origin)` in `dom`, SwiftShader WebGL in the tools. A CSS 3D writer, rigs & IK and compositor hand-off wait for a brief | **done** |
 | 10 | `moves` | Periodic and seamless-loop ambient moves | Hand-write trig and modulo wrapping per element (`Math.sin`, `% ms`) so `t = 0` matches `t = ms` | `moves` gains the `oscillate` move and the `loop(move, { ms })` combinator (spec below) | **done** |
 | 11 | `dom` | High-frequency trails and particles (ripples, sparks, rain) | Spawning and `el.remove()` destroys DOM nodes one by one; stalls at high particle counts | A canvas `Writer` so `gerak` drives particles without DOM churn (Batch G) | open |
 | 12 | `tools` | Verifying a seamless loop in `gerak render` | Render `t = 0` and `t = ms` and compare hashes by hand | `gerak render --loop` / `renderPage(..., { loop: true })` asserts `frame-0` matches the final frame | **done** |
@@ -43,7 +43,7 @@ Build only one gap (or small batch) at a time: move it to **decided** with its i
 - **Batch C — Engine survives a throw, scrollytelling, readiness & verification (`core`, `dom`, `tools`):** Gaps 25, 16, 22, 17 (done, below).
 - **Batch D — Reels: timeline, text, browser bundle:** Gaps 18, 24, 19 (done, below).
 - **Batch E — Interaction: layout places, layout shifts, release speed:** Gaps 3, 2, 7 (done, below).
-- **Batch F — 3D beside the DOM, for the cookie brief:** Gap 9 (decided, below).
+- **Batch F — 3D beside the DOM, for the cookie brief:** Gap 9 (done, below).
 - **Batch G — Smoothed inputs and canvas particles:** Gaps 23 and 11, then Gap 8 as its own plan when a brief needs it.
 
 ## Batch D: reels play, loop and seek from one scene (done)
@@ -114,7 +114,7 @@ file with no bundler.
 | E30 | `stagger` gives `each` times the distance from each origin, with both middle items at 0 for an even `"center"`, and refuses bad input; `splitText` returns one span per word or grapheme in reading order, keeps the text readable to assistive technology once, wraps words so a line never breaks inside one but may break between them, keeps the space between words in a flex container, splits the original text again on a second call, and reads the new text once the app has replaced the node's children. | `moves` (`stagger.ts`), `dom` (`text.ts`) | `stagger.test.ts`; `text-browser.test.ts` in Chromium |
 | E31 | `dist/gerak.browser.js` has no `import`, exports every name the three entry points export, and runs an engine in Chromium on a page that maps the three specifiers to it with an import map. | packaging (`src/browser.ts`, `scripts/build.mjs`) | `bundle.test.ts` (names, no imports) and a Chromium page test |
 
-## Batch F: 3D beside the DOM (decided)
+## Batch F: 3D beside the DOM (done)
 
 An agent building the cookie brief (motion5's Warm Batch: a Three.js jar and cookies that travel to DOM slots as the
 page scrolls) moves 3D objects and DOM elements with one engine, puts a 3D object on a DOM slot, and renders the page

@@ -1,7 +1,6 @@
 import { Euler, Quaternion, Vector3, type PerspectiveCamera } from "three";
-import { EULER_ORDER_3D, type Lens3d } from "../moves/index.ts";
-
-const RAD_TO_DEG = 180 / Math.PI;
+import type { Lens3d } from "../moves/index.ts";
+import { degreesOf, EULER_ORDER_3D } from "../moves/math/space3d.ts";
 
 /** Reads `camera`'s world pose, effective vertical FOV and aspect as a `Lens3d` for `project3d`. */
 export function lensOf(camera: PerspectiveCamera): Lens3d {
@@ -15,9 +14,9 @@ export function lensOf(camera: PerspectiveCamera): Lens3d {
     x: position.x,
     y: position.y,
     z: position.z,
-    rotate: euler.z * RAD_TO_DEG,
-    rotateX: euler.x * RAD_TO_DEG,
-    rotateY: euler.y * RAD_TO_DEG,
+    rotate: degreesOf(euler.z),
+    rotateX: degreesOf(euler.x),
+    rotateY: degreesOf(euler.y),
     fov: camera.getEffectiveFOV(),
     aspect: camera.aspect,
   };
