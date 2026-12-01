@@ -7,7 +7,12 @@ export interface SplitTextOptions {
   readonly by?: SplitTextBy;
 }
 
-const originals = new WeakMap<HTMLElement, string>();
+interface Split {
+  readonly text: string;
+  readonly children: readonly Node[];
+}
+
+const splits = new WeakMap<HTMLElement, Split>();
 
 function visuallyHiddenSpan(doc: Document, text: string): HTMLSpanElement {
   const span = doc.createElement("span");
@@ -20,62 +25,75 @@ function visuallyHiddenSpan(doc: Document, text: string): HTMLSpanElement {
     margin: "-1px",
     overflow: "hidden",
     clip: "rect(0, 0, 0, 0)",
+    clipPath: "inset(50%)",
     whiteSpace: "nowrap",
     border: "0",
   });
   return span;
 }
 
+function hiddenSpan(doc: Document): HTMLSpanElement {
+  const span = doc.createElement("span");
+  span.setAttribute("aria-hidden", "true");
+  return span;
+}
+
+function spaceSpan(doc: Document): HTMLSpanElement {
+  const span = hiddenSpan(doc);
+  span.style.whiteSpace = "pre-wrap";
+  span.textContent = " ";
+  return span;
+}
+
+/** The text the last split read while the node still holds exactly its children, else the node's text. */
+function textOf(node: HTMLElement): string {
+  const last = splits.get(node);
+  const children = [...node.childNodes];
+  if (
+    last !== undefined &&
+    children.length === last.children.length &&
+    children.every((child, i) => child === last.children[i])
+  )
+    return last.text;
+  return node.textContent ?? "";
+}
+
 /** Splits an element's text into word or grapheme spans while keeping one visually hidden copy for AT. */
 export function splitText(node: HTMLElement, options?: SplitTextOptions): HTMLElement[] {
-  const raw = originals.get(node) ?? node.textContent ?? "";
-  originals.set(node, raw);
+  const raw = textOf(node);
   const text = raw.replace(/\s+/g, " ").trim();
-  if (text === "") {
-    node.replaceChildren();
-    return [];
-  }
-
   const doc = node.ownerDocument;
-  const by: SplitTextBy = options?.by ?? "letters";
-  const words = text.split(" ");
-  const children: Node[] = [visuallyHiddenSpan(doc, text)];
+  const children: Node[] = [];
   const result: HTMLElement[] = [];
-
-  switch (by) {
-    case "words": {
-      for (let i = 0; i < words.length; i++) {
-        if (i > 0) children.push(doc.createTextNode(" "));
-        const span = doc.createElement("span");
-        span.setAttribute("aria-hidden", "true");
-        span.style.display = "inline-block";
-        span.textContent = words[i] ?? "";
-        children.push(span);
-        result.push(span);
+  if (text !== "") {
+    children.push(visuallyHiddenSpan(doc, text));
+    const words = text.split(" ");
+    const by: SplitTextBy = options?.by ?? "letters";
+    const segmenter = new Intl.Segmenter(undefined, { granularity: "grapheme" });
+    words.forEach((word, i) => {
+      if (i > 0) children.push(spaceSpan(doc));
+      const wordSpan = hiddenSpan(doc);
+      wordSpan.style.display = "inline-block";
+      switch (by) {
+        case "words":
+          wordSpan.textContent = word;
+          result.push(wordSpan);
+          break;
+        case "letters":
+          wordSpan.style.whiteSpace = "nowrap";
+          for (const { segment } of segmenter.segment(word)) {
+            const letterSpan = doc.createElement("span");
+            letterSpan.style.display = "inline-block";
+            letterSpan.textContent = segment;
+            wordSpan.append(letterSpan);
+            result.push(letterSpan);
+          }
+          break;
       }
-      break;
-    }
-    case "letters": {
-      const segmenter = new Intl.Segmenter(undefined, { granularity: "grapheme" });
-      for (let i = 0; i < words.length; i++) {
-        if (i > 0) children.push(doc.createTextNode(" "));
-        const wordSpan = doc.createElement("span");
-        wordSpan.setAttribute("aria-hidden", "true");
-        wordSpan.style.display = "inline-block";
-        wordSpan.style.whiteSpace = "nowrap";
-        for (const { segment } of segmenter.segment(words[i] ?? "")) {
-          const letterSpan = doc.createElement("span");
-          letterSpan.style.display = "inline-block";
-          letterSpan.textContent = segment;
-          wordSpan.append(letterSpan);
-          result.push(letterSpan);
-        }
-        children.push(wordSpan);
-      }
-      break;
-    }
+      children.push(wordSpan);
+    });
   }
-
   node.replaceChildren(...children);
+  splits.set(node, { text: raw, children });
   return result;
 }

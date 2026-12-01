@@ -117,6 +117,7 @@ Curves, each `(u) => number`: `ease.` `linear`, `sineIn`, `sineOut`, `sineInOut`
 - `loop(move, options)`: Repeats `move` every `options.ms` (`{ ms }`, in the run's time units) from the run's start; never ends, and throws if `move` ends before `ms`.
 - `scrub(move, options)`: Clamps `t` to `[0, options.ms]` (`{ ms }`) so a value-driven run never ends and plays backwards when the value falls; throws if `move` returns null inside `[0, ms]`.
 - `path(data)`: Reads SVG path data or cubic Béziers and builds the arc-length table once for `along`. Throws a `RangeError` for malformed data, an empty path, or more than one subpath.
+- `stagger(i, count, options)`: Returns `each` times item `i`'s distance from `from` among `count` items.
 - `backEase(options)`: A back curve that pulls back by `amount` before it goes (`"in"`), overshoots by it as it ends (`"out"`), or both (`"inOut"`); `amount: 0` is the cubic.
 - `springEase(options)`: A spring from 0 settling on 1, fitted to the span; lower `damping` rings more. As `easeTo`'s `ease` it overshoots and settles within `ms`.
 - `seeded(seed)`: Repeatable random numbers from 0 up to 1 for a seed, so a scattered scene is the same each run; use it, never `Math.random()`.

@@ -59,17 +59,22 @@ file with no bundler.
     calls `build` makes; every `at` in them is a scene time in ms. Calls made on that engine after `build` returns
     are lost at the next build.
   - **Showing scene time `t`**: when `t` is at or after the build's clock, `clock.to(t)`; when before it, a new build
-    and then `clock.to(t)`. After a new build has shown its first time, every node the previous build wrote and the
-    new one did not is detached through `options.writer`, once. Then each `onTime` listener gets `t`.
-  - **Removal in a scene.** The engine's writer is the timeline's: `write` and `flush` pass through; a `detach` from
-    the scene does not reach `options.writer`; the node is written `{ opacity: 0 }` instead and stays in the page, so
-    a later build that makes an element on it shows it again.
-  - **Playing.** `createTimeline` builds and shows 0, paused. `play()` notes the page clock's `now` and the scene
-    time and schedules a page-clock tick; each tick while playing shows `time + (now - noted)`, then schedules the
-    next tick before it shows, so a throw from the scene (E23) leaves play running. At or past `ms`: with `loop`, it
-    shows `t % ms` from a new build and notes the wrap; without, it shows `ms` and stops playing. `play()` at `ms`
-    without `loop` starts from 0. `pause()` stops scheduling. `seek(t)` clamps `t` to `[0, ms]`, shows it at once and
-    notes it, playing or not. `time` is the last scene time shown. `ms` must be finite and above 0 (`RangeError`).
+    and then `clock.to(t)`. After a new build has shown `t`, every node the previous build wrote and the new one did
+    not is detached through `options.writer`, once. The engine's writer passes `write` and `detach` through and holds
+    `flush`; the show then calls `options.writer.flush?.()` once when anything was written or detached during it. The
+    orphan detaches, the flush and `time = t` happen in a `finally`, so a throw from the scene (E23) still leaves the
+    show complete, and then reaches the caller. Then each `onTime` listener gets `t`.
+  - **Removal.** `remove` has no `at`, so in `build` it takes the node out at scene time 0; an element leaves a scene by
+    a run (to `opacity: 0`, or out of view), and stays in the page for every scene time.
+  - **Playing.** `createTimeline` builds and shows 0, paused. `play()` notes the anchor (the page clock's `now` and
+    the scene time; at `ms` without `loop`, it first shows 0) and schedules a page-clock tick. The timeline keeps its
+    own scheduled flag, so it never has two ticks waiting. Each tick while playing reads `raw = anchorScene + now - anchorNow`.
+    Without `loop`, at or past `ms`, it sets `playing` false and then shows `ms`, scheduling nothing. Otherwise it
+    schedules the next tick, then shows `raw` (with `loop`, `wrap(raw, ms)` from `moves/math/numbers.ts`, the anchor
+    unchanged across wraps; a wrapped time below the shown one rebuilds). `pause()` sets `playing` false, stops
+    scheduling and calls the `onTime` listeners with `time`; `play()` calls them too. `seek(t)` throws a `RangeError`
+    for a non-finite `t`, clamps it to `[0, ms]`, shows it at once and re-anchors, playing or not. `time` is the last
+    scene time shown. `ms` must be finite and above 0 (`RangeError`).
 - **Gap 18 (`dom`), `scrubber`.** In `src/dom/scrubber.ts`, exported from `gerak/dom`:
   `scrubber(timeline: Timeline, options?: { parent?: Element }): () => void` appends to `parent` (default
   `document.body`) a bar fixed to the bottom of the view, above the page, with a play/pause button, a range input
@@ -84,9 +89,12 @@ file with no bundler.
   least 0, a numeric `from` finite; otherwise `RangeError`.
 - **Gap 24 (`dom`), `splitText`.** In `src/dom/text.ts`:
   `splitText(node: HTMLElement, options?: { by?: "letters" | "words" }): HTMLElement[]` (default `"letters"`).
-  - It reads the node's text (the text a first call read, on a later call), collapses whitespace runs to one space
-    and trims it, and replaces the node's children with: a visually hidden span holding that text for assistive
-    technology, and the split spans, each `aria-hidden="true"`, separated by plain text spaces.
+  - It reads the node's text (on a later call whose node still holds exactly the children the last call made, the text
+    that call read), collapses whitespace runs to one space and trims it, and replaces the node's children with: a
+    visually hidden, absolutely positioned span holding that text for assistive technology, and the split spans, each
+    `aria-hidden="true"`. Between two words is an `aria-hidden="true"` span holding one space with
+    `white-space: pre-wrap`, so the space keeps its width in a flex or grid container and a line may still break there.
+    Empty text gives no spans.
   - `"words"`: one `span` per word with `display: inline-block`; it returns them in reading order.
   - `"letters"`: one `span` per word with `display: inline-block; white-space: nowrap`, holding one
     `display: inline-block` `span` per grapheme (`Intl.Segmenter`); it returns the letter spans in reading order.
@@ -100,9 +108,9 @@ file with no bundler.
 
 | # | Invariant | Owner | Test |
 | --- | --- | --- | --- |
-| E28 | A timeline shows the same pose on every node at scene time `T` whether it played there at 60 fps, at 30 fps, seeked straight there, seeked past `T` and back, or looped there `k` times; a node the scene removes is written `{ opacity: 0 }`, stays in the page and shows again after a seek before its removal; a node only an earlier build wrote is detached once; without `loop` the timeline stops at `ms` and the page clock goes idle. | `core` (`timeline.ts`) | `timeline.test.ts` on manual page clocks and the collecting writer |
+| E28 | A timeline shows the same pose on every node at scene time `T` whether it played there at 60 fps, at 30 fps, seeked straight there, seeked past `T` and back, or looped there `k` times (with the wrapped time computed from the first anchor); a node only an earlier build wrote is detached once; every show flushes at most once, after its detaches; a scene that throws still completes its show; `play`, `pause`, `play` in one frame leaves one tick waiting; without `loop` the timeline stops at `ms` with `playing` false when its listeners hear `ms`, and the page clock goes idle; `seek(NaN)` throws. | `core` (`timeline.ts`) | `timeline.test.ts` on manual page clocks and the collecting writer |
 | E29 | The scrubber's input seeks and pauses the timeline, its button plays and pauses it, it follows `onTime`, and its returned function removes it. | `dom` (`scrubber.ts`) | `scrubber-browser.test.ts` in Chromium |
-| E30 | `stagger` gives `each` times the distance from each origin, with both middle items at 0 for an even `"center"`, and refuses bad input; `splitText` returns one span per word or grapheme in reading order, keeps the text readable to assistive technology once, wraps words so a line never breaks inside one, and splits the original text again on a second call. | `moves` (`stagger.ts`), `dom` (`text.ts`) | `stagger.test.ts`; `text-browser.test.ts` in Chromium |
+| E30 | `stagger` gives `each` times the distance from each origin, with both middle items at 0 for an even `"center"`, and refuses bad input; `splitText` returns one span per word or grapheme in reading order, keeps the text readable to assistive technology once, wraps words so a line never breaks inside one but may break between them, keeps the space between words in a flex container, splits the original text again on a second call, and reads the new text once the app has replaced the node's children. | `moves` (`stagger.ts`), `dom` (`text.ts`) | `stagger.test.ts`; `text-browser.test.ts` in Chromium |
 | E31 | `dist/gerak.browser.js` has no `import`, exports every name the three entry points export, and runs an engine in Chromium on a page that maps the three specifiers to it with an import map. | packaging (`src/browser.ts`, `scripts/build.mjs`) | `bundle.test.ts` (names, no imports) and a Chromium page test |
 
 ## Batch E: interaction keeps layout and release speed (decided)
@@ -112,33 +120,41 @@ the pointer lets go of; each element stays where it was seen and keeps the speed
 
 - **Gap 3 (`dom`), `place`.** In `src/dom/layout.ts`: `place(node: DomNode): { x: number; y: number }` is the centre
   of the node's layout box in page coordinates (the bounding box's centre plus `scrollX` and `scrollY`), read with the
-  node's own inline `transform` set to `none` and restored within the call: its own pose is not counted, its
-  ancestors' poses are. `place(b) - place(a)` as `x` and `y` puts `a`'s centre on `b`'s layout place.
+  node's inline `transform` property removed and restored exactly within the call (an SVG `transform` attribute
+  stays counted): its own pose is not counted, its ancestors' poses are. `place(b) - place(a)` as `x` and `y` puts
+  `a`'s centre on `b`'s layout place when `a`'s ancestors are not scaled or rotated; under a scaled or rotated
+  ancestor a page distance is not a local `translate`.
 - **Gap 2 (`core`), `engine.draw()`.** `Engine` gains `draw(): void`: it composes and writes every element at the
-  clock's `now` with the tick's own code (guard, flush and throw included) and keeps a scheduled tick scheduled once.
-  It is a frame, not a call: no `Call` is emitted.
-- **Gap 2 (`moves`), `shift`.** `shift: Move<ShiftParams>`, `ShiftParams = SpringParams & { by: Pose }`: each property
-  of `by` starts at `(start.pose[name] ?? 0) + by[name]` with the speed it had and springs to 0 as `springTo` does,
-  landing on 0 and then returning `null`. On an `add` lane, `by` the opposite of a layout move cancels it at once and
-  then travels to the new place; a second shift mid-travel adds to what is left.
+  clock's `now` with the tick's own code (guard, flush and throw included). When a tick is already scheduled it stays
+  the only one; when none is and something moves, one is scheduled. It is a frame, not a call: no `Call` is emitted.
+- **Gap 2 (`moves`), `shift`.** `shift: Move<ShiftParams>`,
+  `ShiftParams = SpringParams & { by: { x?: number; y?: number } }`: each of `x` and `y` in `by` starts at
+  `(start.pose[name] ?? 0) + by[name]` with the speed it had and springs to 0 as `springTo` does, landing on 0 and
+  then returning `null`. On an `add` lane, `by` the opposite of a layout move cancels it at once and then travels to
+  the new place; a second shift mid-travel adds to what is left.
 - **Gap 2 (`dom`), `relayout`.** `relayout(engine, elements, change, options?)` with
   `options = SpringParams & { lane?: string }`: it reads `place` of each element's node, calls `change()`, reads
-  again, and takes each node's move minus the move of its nearest ancestor among `elements`. Each element whose move
-  is not 0 runs `shift` with `by` its opposite on `lane` (default `"layout"`, an `add` lane when new). Then
-  `engine.draw()`, so no painted frame shows the jump, even when called inside an animation frame.
-- **Gap 7 (`core`), release speed.** `value.ts` keeps every set of the last 100 ms and the one before them.
-  `speedAt(value, time)` in units per second: with `L` the last set at or before `time`, 0 when there is none, when
-  `time - L.at > 100`, or when no set other than `L` is at or after `time - 100` and none is before `L`; otherwise the
-  slope from the oldest set other than `L` at or after `time - 100` (else the set just before `L`) to `L`. The initial
-  number counts as no set. `Value` gains `readonly speed: number`, `speedAt` at `now`. When a segment learns its start,
-  the sample at `at - 1` reads each value as `valueAt(at) - speedAt(at) / 1000` instead of its number at `at - 1`, so a
-  clock run that takes over from a run on a value (or a lane weighted by one) starts at that speed through the move.
+  again, and takes each node's move minus the move of its nearest ancestor among `elements`. A node out of the
+  document is skipped. Each element whose move is at least 0.01 px in `x` or `y` runs `shift` with `by` its opposite
+  on `lane` (default `"layout"`, an `add` lane when new). Then `engine.draw()`, so no painted frame shows the jump,
+  even when called inside an animation frame. The moves are page px, so the same ancestor limit as `place` holds.
+- **Gap 7 (`core`), release speed.** `value.ts` owns how fast a value moves. It keeps every set at or after
+  `now - 200` and the one before them. `speedAt(value, time)` in units per second: with `L` the last set at or before
+  `time` (the initial number counts as no set), it is 0 when there is no `L`, when `time - L.at > 100`, or when no
+  set lies in `[L.at - 100, L.at)`; otherwise it is the slope from the oldest set in `[L.at - 100, L.at)` to `L`.
+  `Value` gains `readonly speed: number`, `speedAt` at `now`.
+- **Gap 7 (`core`), the start sample.** The engine reads every value through one reader. It returns `valueAt(time)`,
+  except while a segment learning its start at `at` composes its sample at `at - 1`: then it returns
+  `valueAt(at) - speedAt(at) / 1000` for every value, in run times, lane weights and `poseOf` alike, and a run on a
+  value counts as ended there exactly as at `at`. A segment learned inside that sample sets the reader to its own
+  sample while it learns and puts it back after. A clock run that takes over from a run on a value (or from a follower
+  of one) starts at the value's speed through the move.
 
 | # | Invariant | Owner | Test |
 | --- | --- | --- | --- |
 | E32 | `place` gives the layout centre of a translated, rotated and scaled node, HTML and SVG, as if it had no pose, counts a moved ancestor, and leaves the node's transform as it was. | `dom` (`layout.ts`) | `layout-browser.test.ts` in Chromium |
 | E33 | Across `relayout` the node's painted centre does not move (within 0.5 px), also when called inside an animation frame; it then travels to its new place and lands there; a second `relayout` mid-travel keeps its pose and speed continuous; a child of a moved listed parent is not shifted twice. `draw()` writes what the next tick would and emits no call. | `dom` (`relayout`), `moves` (`shift`), `core` (`draw`) | `layout-browser.test.ts`; `shift.test.ts`; `draw.test.ts` on the manual clock |
-| E34 | A value set every 16 ms climbing 2 units per ms reads `speed` 2000; a `springTo` started 8 ms after the last set, over a run on that value, starts at that speed in `start.speed`; held still for 150 ms it reads 0 and starts at rest; a recorded drag replays the same. | `core` (`value.ts`, the start sample in `element.ts`) | `release-speed.test.ts`; `e7-replay.test.ts` unchanged |
+| E34 | A value set every 16 ms climbing 2 units per ms reads `speed` 2000; a `springTo` started 8 ms after the last set, over a run on that value, starts at that speed in `start.speed`; held still for 150 ms it reads 0 and starts at rest; one set after 200 ms of stillness reads 0; a set that ends a value run and a takeover at the same time start without a spike; a follower of a value-driven leader hands over at the leader's speed; a recorded drag replays the same. | `core` (`value.ts`, the start sample in `element.ts`) | `release-speed.test.ts`; `e7-replay.test.ts` unchanged |
 
 ## Batch C: a throwing move, scroll, readiness and scroll checks (done)
 
