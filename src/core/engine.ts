@@ -191,9 +191,8 @@ export function createEngine<N>(options: EngineOptions<N>): Engine<N> {
     }
   };
 
-  function tick(): void {
+  function draw(): void {
     failed = undefined;
-    scheduled = false;
     const now = clock.now();
     let again = false;
     let caught: { readonly error: unknown } | undefined;
@@ -233,6 +232,11 @@ export function createEngine<N>(options: EngineOptions<N>): Engine<N> {
     }
     if (again) schedule();
     if (caught !== undefined) throw caught.error;
+  }
+
+  function tick(): void {
+    scheduled = false;
+    draw();
   }
 
   const declare = (
@@ -505,6 +509,7 @@ export function createEngine<N>(options: EngineOptions<N>): Engine<N> {
   return {
     element,
     value,
+    draw,
     onCall: (listener) => {
       listeners.add(listener);
       return () => {

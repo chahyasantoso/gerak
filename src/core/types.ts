@@ -75,6 +75,7 @@ export interface EngineOptions<N> {
 export interface Engine<N> {
   element(node: N, rest: Pose): Element<N>;
   value(initial: number): Value;
+  draw(): void;
   onCall(listener: (call: Call<N>) => void): () => void;
 }
 

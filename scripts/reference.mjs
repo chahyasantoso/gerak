@@ -13,6 +13,7 @@ const MOVES = [
   "easeTo",
   "arc",
   "kick",
+  "shift",
   "throwOut",
   "follow",
   "oscillate",

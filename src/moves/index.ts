@@ -1,5 +1,5 @@
-export { kick, springTo } from "./springs.ts";
-export type { KickParams, SpringParams, SpringToParams } from "./springs.ts";
+export { kick, shift, springTo } from "./springs.ts";
+export type { KickParams, ShiftParams, SpringParams, SpringToParams } from "./springs.ts";
 export { follow } from "./follow.ts";
 export type { FollowParams } from "./follow.ts";
 export { arc, easeTo, throwOut } from "./timed.ts";

@@ -105,6 +105,7 @@ const nudge = (t, start, { by, ms }) => (t > ms ? null : { x: start.pose.x + by 
 - **`easeTo`** `{ to, ms, ease? }`. Eases each property of `to` there over `ms`, from where it is; it sets its own speed. `ms`: How long it takes, in ms; above 0. `ease`: A curve from `ease`, `backEase` or `springEase`, or any (u) => number; default `ease.cubicInOut`.
 - **`arc`** `{ to, ms, height }`. Travels to `to` over `ms` along a path lifted by `height`, leaving at the speed it had and arriving at rest. It always moves `y`, so it takes `y` over even when `to` has none. `to`: Where each named property goes; a `y` left out stays where it is, but the path still lifts. `height`: How far the path lifts above the straight line at its middle, in px; up is negative `y`.
 - **`kick`** `{ speed, stiffness?, damping? }`. Adds `speed` to each named property's speed and springs it back to where it began: a knock that rings and settles, for an `add` lane or on top of a pose at rest. `speed`: Units per second added to each property's speed; the spring brings it back to where it began.
+- **`shift`** `{ by, stiffness?, damping? }`. Adds `by` to `x` and `y` at the start and springs each back to 0, keeping the speed it had. `by`: Offset in px added to `x` and/or `y` at the start, then sprung back to 0.
 - **`throwOut`** `{ vx, vy, ms, gravity?, spin?, fade? }`. Flies off from where it is with its own speed plus `vx`, `vy`, falling under gravity, turning by `spin` and fading out, over `ms`: an exit for `remove`. `vx`: Speed added to the element's own in x, in px per second. `vy`: Speed added to the element's own in y, in px per second; up is negative. `ms`: How long the throw lasts, in ms; above 0. `gravity`: Pull down in px per second squared; default 1200. `spin`: Turn in degrees per second, added to the element's own; default none. `fade`: Whether opacity falls to 0 over the throw; default true.
 - **`follow`** `{ target, offset?, ms?, props? }`. Joins `target`'s pose plus `offset` over `ms`, from where the element is and as fast as it moves, then stays on it through every re-aim of the target. It never ends; for a clock run, not a value. `target`: The element to follow. `offset`: Added to the target's pose, including any difference between the two elements' layout places. `ms`: How long the catch takes, in ms; 0 or more. Default 200. `props`: The properties followed; default `x` and `y`.
 - **`oscillate`** `{ by, ms, phase? }`. Swings each property of `by` around its start value on a sine wave of period `ms`; never ends. `by`: Peak offset added to each named property's start value. `ms`: Period of one full cycle, in the run's time units; above 0. `phase`: Starting share of the period; default 0.
@@ -164,6 +165,22 @@ scroll.cross(0.5, (direction) => (direction === "forward" ? openPanel() : closeP
   the network are already waited for). Call it while the page loads; a rejected promise is a page error, and the
   tools give up after 15 s. Under the tools' virtual time animation frames only run when a frame is drawn, so a
   promise that waits on `requestAnimationFrame` never settles.
+
+## Layout
+
+- `place(node)` from `gerak/dom` returns `{ x, y }`, the centre of `node`'s layout box in page coordinates
+  (`getBoundingClientRect` centre plus `scrollX`/`scrollY`), with `node`'s own inline `transform` removed and
+  restored during the call (an SVG `transform` attribute stays counted; ancestors' poses stay counted).
+- `relayout(engine, elements, change, { lane?, stiffness?, damping? })` from `gerak/dom` measures `place` of each
+  connected element's node before and after `change()`, subtracts the move of each node's nearest ancestor in
+  `elements`, runs `shift` with `by` the opposite on `lane` (default `"layout"`, an `add` lane when new) for every
+  element that moved at least 0.01 px in `x` or `y`, and calls `engine.draw()`.
+- `shift` from `gerak/moves` adds `by` (`{ x?, y? }`) to the lane's pose at the start and springs each axis back to 0
+  with the speed it had; a second `relayout` mid-travel adds to what is left.
+- `engine.draw()` composes and writes every element at `clock.now()` (with the tick's guard and flush) without
+  clearing a scheduled tick and without emitting a `Call`.
+- **Ancestor limit:** `place` and `relayout` measure page px, so `place(b) - place(a)` and `relayout` match local
+  `translate` only when no ancestor is scaled or rotated.
 
 ## Text
 
