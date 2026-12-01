@@ -6,7 +6,7 @@ calls. This page is all there is to read.
 
 ```js
 import { createEngine } from "gerak";
-import { createDomWriter, createFrameClock } from "gerak/dom";
+import { composeWriters, createDomWriter, createFrameClock } from "gerak/dom";
 import { springTo, easeTo, arc, kick, throwOut, follow, ease, seeded } from "gerak/moves";
 
 const clock = createFrameClock(); // clock.now() is performance.now(), in ms
@@ -18,13 +18,16 @@ It is JavaScript with types, for a `<script type="module">` under a dev server t
 ## Pose
 
 A pose is numbers by name, as an offset from where the page's layout puts the element: `x` and `y` in px,
-`rotate` in degrees clockwise, `scale`, `scaleX`, `scaleY`, `opacity`, and any other name `n`, which the writer puts
-on the element as the CSS variable `--n`. The transform is written as translate, rotate, then the scales, around the
-element's CSS `transform-origin`.
+`rotate` in degrees clockwise, `scale`, `scaleX`, `scaleY`, `opacity`, `z` as rounded integer `z-index`, and any
+other name `n`, which the writer puts on the element as the CSS variable `--n`. The transform is written as translate,
+rotate, then the scales, around the element's CSS `transform-origin`.
 
-- The writer sets the inline `transform`, `opacity` and `--n` the pose carries and clears those it set when a pose
+- `createDomWriter({ custom? })` accepts HTML and SVG elements, sets inline `transform`, `opacity`, `z-index` and `--n`,
+  delegates keys in `custom` exclusively (passing `undefined` once when dropped), and clears properties when a pose
   stops carrying them. Do not set `transform` or `opacity` yourself on a moved element and give it no CSS
   `transition` on them; a layout transform goes on a wrapper.
+- `composeWriters(...writers)` combines writers across `write`, `detach` and optional `flush`; custom `Writer`s may
+  implement `flush()` to run once at the end of dirty ticks after all writes and detaches.
 
 ## Elements and runs
 
@@ -70,8 +73,8 @@ card.run(sway, { amp: 4 }, { lane: "wobble" });                 // an undeclared
   weight unless given.
 - A run starts from its own lane's pose and speed; a property its lane has not written starts from what is below in
   a `replace` lane and from 0 (1 where it multiplies) in an `add` lane.
-- `release(lane, { ms })` fades the lane out and then empties it, with no jump. A run started in it during the fade
-  brings it back at the same rate.
+- `release(lane, { ms, at? })` fades the lane out starting at `at` (an `at` in the past starts now) and then empties
+  it, with no jump. A run started in it during the fade brings it back at the same rate.
 
 ## Moves
 
@@ -116,8 +119,8 @@ Curves, each `(u) => number`: `ease.` `linear`, `sineIn`, `sineOut`, `sineInOut`
 
 `engine.value(n)` is a number the app provides (scroll, slider, drag); `value.set(n)` changes it, `value.current`
 reads it. `run(move, params, { time: value })` drives the move by the number instead of the clock: `t` is the
-number, and the run ends at the `set` that makes the move return `null`, resting at the number before. A lane's
-`weight` can be a value.
+number, and the run ends at the `set` that makes the move return `null`, resting at the number before. Value runs let
+the loop sleep between `set` calls. A lane's `weight` can be a value.
 
 ## Same calls, same frames
 
@@ -147,7 +150,8 @@ with no leading slash. Each command exits 0 when clean, and its check is enough:
   clicked element must be inside it.
 - **A reel:** `npx gerak render . index.html --ms 3000 --fps 30 --size 640x360 --out frames --verify --sheet sheet.png`
   writes `frame-00000.png` and on, `ms * fps / 1000 + 1` frames, on virtual time, prints JSON and exits 0 when
-  `"clean": true` (no page errors, and `--verify` confirms a second pass produces the same bytes). `--sheet` writes a
+  `"clean": true` (no page errors, and `--verify` confirms a second pass produces the same bytes). `--loop` checks
+  that at least two frames rendered and frame 0 matches the final frame byte-for-byte. `--sheet` writes a
   labelled contact sheet of up to 9 sampled frames into one PNG. Defaults: 1000 ms, 30 fps, 1280x720, `frames`.
 - `npx gerak replay . index.html clicks.json` plays the clicks on virtual time at 60 and 30 fps and compares every
   shared frame.

@@ -85,4 +85,59 @@ describe("E5: a run on a value follows the value's set calls", () => {
     v.set(3);
     expect(b.clock.pending()).toBe(true);
   });
+
+  it("lets the loop sleep after writing a non-ending value run, and wakes on set", () => {
+    const b = bench();
+    const node: Node = { name: "sleep-value" };
+    const scroll = b.engine.value(0);
+    b.engine.element(node, REST).run(follow, { until: 1000 }, { time: scroll });
+
+    b.clock.step(16);
+    expect(read(b, node, "x", 16, REST)).toBe(0);
+    expect(b.clock.pending()).toBe(false);
+
+    scroll.set(25);
+    expect(b.clock.pending()).toBe(true);
+    b.clock.step(16);
+    expect(read(b, node, "x", 32, REST)).toBe(25);
+    expect(b.clock.pending()).toBe(false);
+  });
+
+  it("keeps the loop awake until a future value run starts, then sleeps", () => {
+    const b = bench();
+    const node: Node = { name: "future-value" };
+    const scroll = b.engine.value(30);
+    b.engine.element(node, REST).run(follow, { until: 1000 }, { time: scroll, at: 100 });
+
+    b.clock.to(50);
+    expect(read(b, node, "x", 50, REST)).toBe(0);
+    expect(b.clock.pending()).toBe(true);
+
+    b.clock.to(100);
+    expect(read(b, node, "x", 100, REST)).toBe(30);
+    expect(b.clock.pending()).toBe(false);
+  });
+
+  it("keeps the loop awake while a value run's lane fades out, then sleeps", () => {
+    const b = bench();
+    const node: Node = { name: "release-value" };
+    const scroll = b.engine.value(40);
+    const el = b.engine.element(node, REST);
+    el.lane("scrub", { mode: "replace", order: 1 });
+    el.run(follow, { until: 1000 }, { lane: "scrub", time: scroll });
+
+    b.clock.to(16);
+    expect(read(b, node, "x", 16, REST)).toBe(40);
+    expect(b.clock.pending()).toBe(false);
+
+    el.release("scrub", { ms: 100 });
+    expect(b.clock.pending()).toBe(true);
+    b.clock.to(66);
+    expect(read(b, node, "x", 66, REST)).toBeCloseTo(20, 5);
+    expect(b.clock.pending()).toBe(true);
+
+    b.clock.to(116);
+    expect(read(b, node, "x", 116, REST)).toBe(0);
+    expect(b.clock.pending()).toBe(false);
+  });
 });

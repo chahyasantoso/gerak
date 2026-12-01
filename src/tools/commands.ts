@@ -189,6 +189,7 @@ export interface RenderReport {
   readonly pageErrors: readonly string[];
   readonly verified: boolean;
   readonly same: boolean;
+  readonly looped?: boolean;
   readonly differences: readonly string[];
   readonly sheet?: string;
 }
@@ -199,7 +200,7 @@ function sampleIndices(count: number, max = 9): Set<number> {
 }
 
 /** Renders the page on virtual time into numbered PNG files in `out`, optionally verifying
- * determinism and writing a contact sheet; returns the report. */
+ * determinism, loop closure, and writing a contact sheet; returns the report. */
 export async function renderPage(
   root: string,
   path: string,
@@ -210,6 +211,7 @@ export async function renderPage(
     readonly width: number;
     readonly height: number;
     readonly verify?: boolean;
+    readonly loop?: boolean;
     readonly sheet?: string;
   },
 ): Promise<RenderReport> {
@@ -223,8 +225,15 @@ export async function renderPage(
       const picked: { readonly index: number; readonly ms: number; readonly png: Buffer }[] = [];
       const hashes: string[] = [];
       const verified = options.verify === true;
+      const checkLoop = options.loop === true;
+      let firstHash: string | undefined;
+      let lastHash: string | undefined;
       const first = await render(browser, url, options, async (index, png) => {
-        if (verified) hashes.push(createHash("sha256").update(png).digest("hex"));
+        const needsHash = verified || (checkLoop && (index === 0 || index === count - 1));
+        const hash = needsHash ? createHash("sha256").update(png).digest("hex") : undefined;
+        if (verified && hash !== undefined) hashes.push(hash);
+        if (index === 0 && hash !== undefined) firstHash = hash;
+        if (index === count - 1 && hash !== undefined) lastHash = hash;
         if (pickedSet.has(index))
           picked.push({ index, ms: Math.round((index * 1000) / options.fps), png });
         await writeFile(join(options.out, `frame-${String(index).padStart(5, "0")}.png`), png);
@@ -235,25 +244,35 @@ export async function renderPage(
         await writeFile(options.sheet, sheetPng);
       }
       const pageErrors = [...first.errors];
-      const differences: string[] = [];
+      const verifyDifferences: string[] = [];
       if (verified) {
         let secondCount = 0;
         const second = await render(browser, url, options, async (index, png) => {
           secondCount += 1;
           const nextHash = createHash("sha256").update(png).digest("hex");
           if (index >= hashes.length)
-            differences.push(`frame ${index} is extra on the second render`);
+            verifyDifferences.push(`frame ${index} is extra on the second render`);
           else if (hashes[index] !== nextHash)
-            differences.push(`frame ${index} differed on the second render`);
+            verifyDifferences.push(`frame ${index} differed on the second render`);
         });
         if (secondCount !== first.frames)
-          differences.push(
+          verifyDifferences.push(
             `the second render drew ${secondCount} frames, the first ${first.frames}`,
           );
         pageErrors.push(...second.errors);
       }
-      const same = differences.length === 0;
-      const clean = pageErrors.length === 0 && (!verified || same);
+      const same = verifyDifferences.length === 0;
+      const loopDifferences: string[] = [];
+      const looped = count >= 2 && firstHash !== undefined && firstHash === lastHash;
+      if (checkLoop && !looped) {
+        loopDifferences.push(
+          count < 2
+            ? "loop check requires at least 2 frames"
+            : `frame 0 and final frame ${count - 1} differed`,
+        );
+      }
+      const differences = [...verifyDifferences, ...loopDifferences];
+      const clean = pageErrors.length === 0 && (!verified || same) && (!checkLoop || looped);
       const report: { -readonly [K in keyof RenderReport]: RenderReport[K] } = {
         clean,
         frames: first.frames,
@@ -262,6 +281,7 @@ export async function renderPage(
         same,
         differences: differences.slice(0, 20),
       };
+      if (checkLoop) report.looped = looped;
       if (options.sheet !== undefined) report.sheet = options.sheet;
       return report;
     },

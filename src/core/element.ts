@@ -241,8 +241,8 @@ export function moving<N>(element: ElementState<N>, run: RunState<N>, time: numb
     case "stop":
       return false;
     case "move": {
+      if (run.time !== undefined) return false;
       const learned = learn(element, run, i);
-      if (run.time !== undefined) return !ended(learned, time);
       return segment.step(time - segment.from, learned.start) !== null;
     }
   }

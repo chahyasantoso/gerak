@@ -10,9 +10,11 @@ describe("the collecting writer", () => {
     pose.x = 99;
     clock.to(8);
     writer.detach("a");
+    writer.flush?.();
 
     expect(writer.writes).toEqual([{ time: 3, node: "a", pose: { x: 1 } }]);
     expect(writer.detached).toEqual([{ time: 8, node: "a" }]);
+    expect(writer.flushes).toEqual([8]);
   });
 
   it("answers the latest pose of a node at or before a time", () => {

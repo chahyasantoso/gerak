@@ -5,6 +5,7 @@ import {
   type Engine,
   type LaneOptions,
   type ManualClock,
+  type ReleaseOptions,
   type Run,
   type RunOptions,
   type Value,
@@ -69,9 +70,14 @@ export function replay<N>(calls: readonly Call<N>[], options: ReplayOptions<N>):
         known(elements, call.element, "element").lane(call.name, lane);
         break;
       }
-      case "release":
-        known(elements, call.element, "element").release(call.name, { ms: call.ms });
+      case "release": {
+        const releaseOptions: { -readonly [K in keyof ReleaseOptions]: ReleaseOptions[K] } = {
+          ms: call.ms,
+        };
+        if (call.at !== undefined) releaseOptions.at = call.at;
+        known(elements, call.element, "element").release(call.name, releaseOptions);
         break;
+      }
       case "run": {
         const element = known(elements, call.element, "element");
         const runOptions: { -readonly [K in keyof RunOptions]: RunOptions[K] } = {

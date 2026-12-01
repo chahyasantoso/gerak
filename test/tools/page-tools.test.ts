@@ -124,7 +124,7 @@ function parseRenderReport(raw: string): RenderReport {
     if (typeof d !== "string") throw new TypeError("difference must be string");
     return d;
   });
-  const base = {
+  const base: { -readonly [K in keyof RenderReport]: RenderReport[K] } = {
     clean: data.clean,
     frames: data.frames,
     pageErrors,
@@ -132,9 +132,15 @@ function parseRenderReport(raw: string): RenderReport {
     same: data.same,
     differences,
   };
-  if (data.sheet === undefined) return base;
-  if (typeof data.sheet !== "string") throw new TypeError("sheet must be string");
-  return { ...base, sheet: data.sheet };
+  if (data.looped !== undefined) {
+    if (typeof data.looped !== "boolean") throw new TypeError("looped must be boolean");
+    base.looped = data.looped;
+  }
+  if (data.sheet !== undefined) {
+    if (typeof data.sheet !== "string") throw new TypeError("sheet must be string");
+    base.sheet = data.sheet;
+  }
+  return base;
 }
 
 describe("gerak render: a page drawn on virtual time", () => {
@@ -373,6 +379,151 @@ describe("gerak render: a page drawn on virtual time", () => {
         const pngB = await readFile(join(dir, "b", name));
         expect(pngA.equals(pngB), `${name} differed across launches`).toBe(true);
       }
+    } finally {
+      await rm(dir, { recursive: true, force: true });
+    }
+  });
+
+  it("E18: passes loop check when frame 0 matches the final frame on a periodic page", async () => {
+    const dir = await mkdtemp(join(tmpdir(), "gerak-render-loop-pass-"));
+    try {
+      await writeFile(
+        join(dir, "index.html"),
+        `<!doctype html><html><body style="margin:0;background:#0f172a"><div id="d" style="width:40px;height:40px;background:#38bdf8"></div><script>const d=document.getElementById("d");const draw=(t)=>{const x=Math.round(40+40*Math.cos((t/300)*Math.PI*2));d.style.transform=\`translate(\${x}px, 0px)\`;requestAnimationFrame(draw);};requestAnimationFrame(draw);</script></body></html>`,
+      );
+      const report = await renderPage(dir, "index.html", {
+        ms: 300,
+        fps: 30,
+        width: 320,
+        height: 80,
+        out: join(dir, "frames"),
+        loop: true,
+      });
+
+      expect(report).toEqual({
+        clean: true,
+        frames: 10,
+        pageErrors: [],
+        verified: false,
+        same: true,
+        looped: true,
+        differences: [],
+      });
+    } finally {
+      await rm(dir, { recursive: true, force: true });
+    }
+  });
+
+  it("E18: fails loop check when frame 0 differs from the final frame", async () => {
+    const out = await mkdtemp(join(tmpdir(), "gerak-render-loop-fail-"));
+    try {
+      const report = await renderPage(ROOT, "test/tools/pages/reel.html", {
+        ms: 300,
+        fps: 30,
+        width: 320,
+        height: 80,
+        out: join(out, "frames"),
+        loop: true,
+      });
+
+      expect(report.clean).toBe(false);
+      expect(report.same).toBe(true);
+      expect(report.looped).toBe(false);
+      expect(report.differences).toContain("frame 0 and final frame 9 differed");
+    } finally {
+      await rm(out, { recursive: true, force: true });
+    }
+  });
+
+  it("E18: fails loop check when fewer than 2 frames are rendered", async () => {
+    const out = await mkdtemp(join(tmpdir(), "gerak-render-loop-short-"));
+    try {
+      const report = await renderPage(ROOT, "test/tools/pages/reel.html", {
+        ms: 10,
+        fps: 30,
+        width: 320,
+        height: 80,
+        out: join(out, "frames"),
+        loop: true,
+      });
+
+      expect(report.frames).toBe(1);
+      expect(report.clean).toBe(false);
+      expect(report.looped).toBe(false);
+      expect(report.differences.some((d) => d.includes("at least 2 frames"))).toBe(true);
+    } finally {
+      await rm(out, { recursive: true, force: true });
+    }
+  });
+
+  it("E18: enforces --verify --loop exit codes from the CLI", async () => {
+    const dir = await mkdtemp(join(tmpdir(), "gerak-render-loop-cli-"));
+    try {
+      await writeFile(
+        join(dir, "index.html"),
+        `<!doctype html><html><body style="margin:0;background:#0f172a"><div id="d" style="width:40px;height:40px;background:#38bdf8"></div><script>const d=document.getElementById("d");const draw=(t)=>{const x=Math.round(40+40*Math.cos((t/300)*Math.PI*2));d.style.transform=\`translate(\${x}px, 0px)\`;requestAnimationFrame(draw);};requestAnimationFrame(draw);</script></body></html>`,
+      );
+      const passRun = spawnSync(
+        process.execPath,
+        [
+          join(ROOT, "dist/tools/bin.js"),
+          "render",
+          dir,
+          "index.html",
+          "--ms",
+          "300",
+          "--fps",
+          "30",
+          "--size",
+          "320x80",
+          "--out",
+          join(dir, "frames-pass"),
+          "--verify",
+          "--loop",
+        ],
+        { cwd: ROOT, encoding: "utf8" },
+      );
+
+      expect(passRun.status, passRun.stderr).toBe(0);
+      expect(parseRenderReport(passRun.stdout.trim())).toEqual({
+        clean: true,
+        frames: 10,
+        pageErrors: [],
+        verified: true,
+        same: true,
+        looped: true,
+        differences: [],
+      });
+
+      const failRun = spawnSync(
+        process.execPath,
+        [
+          join(ROOT, "dist/tools/bin.js"),
+          "render",
+          ROOT,
+          "test/tools/pages/reel.html",
+          "--ms",
+          "300",
+          "--fps",
+          "30",
+          "--size",
+          "320x80",
+          "--out",
+          join(dir, "frames-fail"),
+          "--verify",
+          "--loop",
+        ],
+        { cwd: ROOT, encoding: "utf8" },
+      );
+
+      expect(failRun.status).toBe(1);
+      expect(parseRenderReport(failRun.stdout.trim())).toMatchObject({
+        clean: false,
+        frames: 10,
+        verified: true,
+        same: true,
+        looped: false,
+      });
     } finally {
       await rm(dir, { recursive: true, force: true });
     }

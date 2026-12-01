@@ -30,36 +30,90 @@ export function cssTransform(pose: Pose): string {
   return parts.join(" ");
 }
 
-function cssName(name: string): string {
-  return isTransform(name) ? "transform" : name === "opacity" ? "opacity" : `--${name}`;
+function cssEntry(name: string, value: number): readonly [string, string] {
+  switch (name) {
+    case "opacity":
+      return ["opacity", String(value)];
+    case "z":
+      return ["z-index", String(Math.round(value) || 0)];
+    default:
+      return [`--${name}`, String(value)];
+  }
 }
 
-/** A writer for DOM elements: the transform properties as one `transform`, `opacity` as opacity,
- * any other number `n` as `--n`. It clears what a pose stops carrying and skips numbers that are not finite. */
-export function createDomWriter(): Writer<HTMLElement> {
-  const written = new WeakMap<HTMLElement, Set<string>>();
+export type DomNode = Element & ElementCSSInlineStyle;
+
+export type PropertyWriter<N extends DomNode = DomNode> = (
+  node: N,
+  value: number | undefined,
+  pose: Pose,
+) => void;
+
+export interface DomWriterOptions<N extends DomNode = DomNode> {
+  readonly custom?: Readonly<Record<string, PropertyWriter<N>>>;
+}
+
+/** A writer for HTML and SVG nodes: transforms, opacity, rounded z-index, CSS vars and optional
+ * custom writers. Clears dropped properties and skips non-finite numbers. */
+export function createDomWriter<N extends DomNode = DomNode>(
+  options?: DomWriterOptions<N>,
+): Writer<N> {
+  const custom = options?.custom;
+  const written = new WeakMap<N, Set<string>>();
+  const writtenCustom = new WeakMap<N, Set<string>>();
   return {
     write: (node, given) => {
       const pose: Pose = {};
-      for (const [name, value] of Object.entries(given))
-        if (Number.isFinite(value)) pose[name] = value;
+      const stylePose: Pose = {};
+      const nowCustom = new Set<string>();
+      for (const [name, value] of Object.entries(given)) {
+        if (!Number.isFinite(value)) continue;
+        pose[name] = value;
+        if (custom !== undefined && Object.hasOwn(custom, name)) nowCustom.add(name);
+        else stylePose[name] = value;
+      }
       const now = new Set<string>();
-      const transform = cssTransform(pose);
+      const transform = cssTransform(stylePose);
       if (transform !== "") {
         node.style.transform = transform;
         now.add("transform");
       }
-      for (const [name, value] of Object.entries(pose)) {
+      for (const [name, value] of Object.entries(stylePose)) {
         if (isTransform(name)) continue;
-        node.style.setProperty(cssName(name), String(value));
-        now.add(cssName(name));
+        const [property, cssValue] = cssEntry(name, value);
+        node.style.setProperty(property, cssValue);
+        now.add(property);
       }
       for (const property of written.get(node) ?? [])
         if (!now.has(property)) node.style.removeProperty(property);
       written.set(node, now);
+      if (custom !== undefined) {
+        for (const name of nowCustom) custom[name]?.(node, pose[name], pose);
+        for (const name of writtenCustom.get(node) ?? [])
+          if (!nowCustom.has(name)) custom[name]?.(node, undefined, pose);
+        writtenCustom.set(node, nowCustom);
+      }
     },
     detach: (node) => {
       node.remove();
     },
   };
+}
+
+/** Combines writers into one writer that forwards write, detach and optional flush in order. */
+export function composeWriters<N>(...writers: readonly Writer<N>[]): Writer<N> {
+  const composed: { -readonly [K in keyof Writer<N>]: Writer<N>[K] } = {
+    write: (node, pose) => {
+      for (const writer of writers) writer.write(node, pose);
+    },
+    detach: (node) => {
+      for (const writer of writers) writer.detach(node);
+    },
+  };
+  if (writers.some((writer) => writer.flush !== undefined)) {
+    composed.flush = () => {
+      for (const writer of writers) writer.flush?.();
+    };
+  }
+  return composed;
 }
