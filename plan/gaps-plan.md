@@ -23,16 +23,16 @@ An agent or developer building interactive pages, motion reels, ambient looping 
 | 13 | `core`, `tools` | Scheduled lane release (`el.release(lane, { ms, at? })`) | `el.run()` accepts `{ at }`, but `el.release()` always starts at `clock.now()`, forcing `rAF` polling | Add optional `at` to `ReleaseOptions`, emit `at` in `Call`, and replay it | **done** |
 | 14 | `moves` | Bidirectional / scrubbed value-driven runs | `{ time: value }` ends permanently at the first `set` returning `null`, breaking backward scroll for `easeTo` and `arc` | Keep `core`'s single `null`-ends-run rule intact; add a clamped `scrub(move, { ms })` combinator in `moves` that never returns `null` (spec below) | **done** |
 | 15 | `moves` | Multi-chapter normalized choreography | Scrollytelling and multi-beat subjects hand-write `seg(u, a, b)` and `if/else` ranges per joint | Add the `keyframes` move in `moves`, its stops in the run's own time units (spec below) | **done** |
-| 16 | `dom` | Scroll-progress `Value` and `prefers-reduced-motion` | Every scrolled page hand-rolls `scrollY / maxScroll`, `resize`, and `matchMedia` guards | Provide a `dom` scroll-value helper wired to container/window scroll, per-section & sticky-pin (`pinStart`/`pinEnd`) scroll ranges, scroll-threshold triggers (including reverse), and `prefers-reduced-motion` | open |
-| 17 | `tools` | Scroll verification in `gerak check` and `gerak replay` | Check scripts only validate click `bursts`; scroll-scrubbed pages skip jump detection across scroll travel | Support `scroll` steps (`0% -> 100% -> 0%`), interleaved scroll + click + hover scripts (with post-scroll target resolution), multi-viewport `--sizes`, and real-clock frame-gap / idle-CPU checks in `gerak check` and `gerak replay` | open |
+| 16 | `dom` | Scroll-progress `Value` and `prefers-reduced-motion` | Every scrolled page hand-rolls `scrollY / maxScroll`, `resize`, and `matchMedia` guards | Provide a `dom` scroll-value helper wired to container/window scroll, per-section & sticky-pin (`pinStart`/`pinEnd`) scroll ranges, scroll-threshold triggers (including reverse), and `prefers-reduced-motion` | **decided** |
+| 17 | `tools` | Scroll verification in `gerak check` and `gerak replay` | Check scripts only validate click `bursts`; scroll-scrubbed pages skip jump detection across scroll travel | Support `scroll` steps (`0% -> 100% -> 0%`), interleaved scroll + click + hover scripts (with post-scroll target resolution), multi-viewport `--sizes`, and real-clock frame-gap / idle-CPU checks in `gerak check` and `gerak replay` | **decided** |
 | 18 | `core`, `moves`, `tools` | Seekable timeline, `?debug=1` scrubber, and loop without DOM teardown | `gerak` runs forward on `clock.now()`; looping reels must `el.remove()` and rebuild DOM, with no backward scrubbing | Add a `timeline` / `scene` helper (backed by `engine.value(t)` or manual-clock replay) with pause, seek, loop/reset, and debug scrubber | open |
 | 19 | packaging, `tools` | Zero-build single-file browser bundle and audio/MP4 export pipeline | Bare `gerak` imports require Vite/bundler; `gerak render` stops at PNG frames without audio cue muxing | Ship a single-file browser bundle (`dist/gerak.browser.js`) for standalone `index.html` and document `ffmpeg` audio/MP4 muxing alongside `gerak render` | open |
 | 20 | `core` | Idle-loop sleep for persistent `Value`-driven runs | `moving()` returns `!ended(...)` for value runs, so non-ending scroll/scrub runs keep `rAF` spinning forever while idle | `moving()` returns `false` for value-driven runs so the loop sleeps after writing until `value.set()` wakes it | **done** |
 | 21 | `core` | Frame-end `flush?()` hook on `Writer<N>` | `Writer` exposes only `write` and `detach`, forcing `ThreeWriter` / `Canvas2DWriter` to render per node or spawn a separate `rAF` loop | Add optional `flush?()` to `Writer<N>`, invoked once at tick end whenever anything was written or detached since the last flush | **done** |
-| 22 | `dom`, `tools` | Async asset readiness gate (`ready()` / `window.__motionReady`) | `check`/`replay`/`render` wait only for `networkidle` and `document.fonts.ready`, racing GLB loading, shader compile, and WASM init | `dom` exports typed `ready(promise)` and `tools` awaits it before frame 0 | open |
+| 22 | `dom`, `tools` | Async asset readiness gate (`ready()` / `window.__motionReady`) | `check`/`replay`/`render` wait only for `networkidle` and `document.fonts.ready`, racing GLB loading, shader compile, and WASM init | `dom` exports typed `ready(promise)` and `tools` awaits it before frame 0 | **decided** |
 | 23 | `core`, `moves` | Shared spring-smoothed input values (`scroll`, `pointer`) | `engine.value(n)` is instantaneous; sharing one spring-smoothed signal across elements needs a dummy element + `poseOf` (which value runs cannot call) | Add a shared smoothed-value helper or combinator when a brief needs it | open |
 | 24 | `dom`, `moves` | DOM text splitting (`words`/`letters`) and `stagger` helper (`from: "center"`) | Kinetic headlines/wordmarks hand-split spans and compute center-out stagger offsets | Small `dom` `splitText` helper (preserving `aria-label`) and `moves` stagger timing helper | open |
-| 25 | `core` | A move that throws | A throw inside a tick stops the loop for every element, and a throw inside `value.set` keeps the new number so every later tick throws again; `loop` and `scrub` throw on purpose when their move ends early | The engine survives a throwing move: the throw reaches the caller once, the loop keeps running for the other elements, and the value or run that threw is left in a state the next tick can compose | open |
+| 25 | `core` | A move that throws | A throw inside a tick stops the loop for every element, and a throw inside `value.set` keeps the new number so every later tick throws again; `loop` and `scrub` throw on purpose when their move ends early | The engine survives a throwing move: the throw reaches the caller once, the loop keeps running for the other elements, and the value or run that threw is left in a state the next tick can compose | **decided** |
 
 ## Recommended build order
 
@@ -40,9 +40,89 @@ Build only one gap (or small batch) at a time: move it to **decided** with its i
 
 - **Batch A — Small foundations (`core`, `dom`, `tools`):** Gaps 20, 21, 13 (`core`/`tools`), Gaps 6, 5 (`dom`), Gap 12 (`tools`).
 - **Batch B — Motion vocabulary (`moves`):** Gaps 10, 4, 14, 15 (done, below).
-- **Batch C — Engine survives a throw, scrollytelling, readiness & verification (`core`, `dom`, `tools`):** Gap 25 first (scroll input drives `scrub` runs through `value.set`), then Gaps 16, 17, 22.
+- **Batch C — Engine survives a throw, scrollytelling, readiness & verification (`core`, `dom`, `tools`):** Gaps 25, 16, 22, 17 (decided, below).
 - **Batch D — Timeline seek/loop, layout shifts, gestures, text/inputs, packaging:** Gaps 18, 2, 3, 7, 23, 24, 19.
 - **Batch E — Specialized writers & separate plans:** Gaps 11, 9, 8.
+
+## Batch C: a throwing move, scroll, readiness and scroll checks (decided)
+
+A scrollytelling page drives `scrub` runs from scroll through `value.set`, waits for its assets before frame 0, and
+is checked by scrolling it down and back up. This batch makes each of those hold.
+
+- **Gap 25 (`core`), the guard.** `engine.ts` wraps every step it makes from a move (in `run`, `change` and the
+  `remove` exit) in one guard. When a move throws, the guard marks its run as the one that failed, unless a run is
+  already marked: the innermost throw wins, so a follower reading a throwing leader through `poseOf` blames the
+  leader. Every entry point clears the mark when it starts.
+  - **`run`, `change`, `remove`** keep their rollback: the call is undone and its error is thrown from the call.
+  - **A tick** drops the marked run (as `drop` does: it never ran from then on), clears the mark, relearns, and
+    composes that element again, until it composes or no run is marked. It finishes the tick for every element,
+    detaches, prunes, flushes and schedules as usual, then throws the first error it caught. A throw no run is marked
+    for is thrown at once, as today.
+  - **`value.set`** keeps the new number. It drops the marked run the same way around its settle, relearn and
+    `endValueRuns`, schedules, then throws the first error it caught.
+  - A dropped run's handle does nothing: `change` and `stop` on it are no-ops. A writer that throws is out of scope.
+    Which tick catches a throw depends on the frame rate, so frame-schedule parity is not promised for a run that
+    throws.
+- **Gap 16 (`dom`), `scrollValue`.** In a new `src/dom/scroll.ts`, exported from `gerak/dom`:
+  `scrollValue(engine: { value(initial: number): Value }, options?: ScrollOptions): Scroll` with
+  `ScrollOptions = { container?: Element; section?: Element; span?: "pass" | "pin" }` (vertical scroll only) and
+  `Scroll = { value: Value; cross(at: number, listener: (direction: "forward" | "back") => void): () => void; stop(): void }`.
+  - The view `V` is the viewport (`0` to `innerHeight`) or `container`'s bounding box; `S` is `section`'s bounding
+    box; both in viewport coordinates.
+  - No `section`: `scrollTop / (scrollHeight - clientHeight)` of the container or the page; 0 when that range is 0
+    or less.
+  - `span: "pass"` (default): `(V.bottom - S.top) / (S.height + V.height)`, 0 as the section's top enters the view's
+    bottom, 1 as its bottom leaves the view's top; 0 when the denominator is 0.
+  - `span: "pin"`: `(V.top - S.top) / (S.height - V.height)`, 0 when the section's top meets the view's top, 1 when
+    its bottom meets the view's bottom (where a sticky child stays pinned). When `S.height - V.height` is 0 or less,
+    the number is 1 once `S.top <= V.top`, else 0.
+  - The number is clamped to `[0, 1]`, is never NaN, and is read once at creation (as the value's initial number,
+    no `set`). It is recomputed on the container's (or window's) `scroll` (passive) and when the container, the
+    section or the document element changes size (`ResizeObserver`) or the window resizes, and `value.set` runs
+    only when it changed.
+  - `cross(at, listener)` calls `listener("forward")` when a change takes the number from below `at` to `at` or
+    above, `listener("back")` when it takes it from `at` or above to below; never at creation. It returns its
+    unsubscribe. `stop()` removes every listener and observer; the value keeps its last number.
+  - `reducedMotion(): boolean` reads `matchMedia("(prefers-reduced-motion: reduce)").matches`.
+  - A move on a scroll value runs on the number's units: `ms: 1` spans the whole travel.
+- **Gap 22 (`dom`, `tools`), readiness.** The page global is `window.__gerakReady`, an array of promises.
+  `ready(promise: Promise<unknown>): void` in `src/dom/ready.ts` (exported from `gerak/dom`) appends to it,
+  creating it when missing; a page without `gerak` may push to it itself. Call it while the page loads, before the
+  page's scripts finish. `loaded()` in `src/tools/page.ts` is its one owner on the tools side: after `networkidle`
+  and `document.fonts.ready` it awaits every promise in the array, again while new ones appear, for at most 15 s.
+  A rejection is recorded as a page error (so `check` is not clean and `render --verify` fails); a timeout throws
+  `gerak: the page's ready() promises did not settle in 15 s` and says that under virtual time a promise waiting on
+  `requestAnimationFrame` never settles. `check`, `replay` and `render` all go through `loaded()`.
+- **Gap 17 (`tools`), scroll, hover and sizes in scripts.**
+  - **Steps.** A burst is a list of steps. A step is a click tuple `[selector, after]` (as today), or
+    `{ "click": selector, "after"?: ms }`, `{ "hover": selector, "after"?: ms }`, or
+    `{ "scroll": share, "after"?: ms, "ms"?: ms }` (`share` in `[0, 1]` of the page's vertical scroll range,
+    `ms` default 1000, `after` default 0). `parseScript` reads them into a closed union
+    `Step = { kind: "click" | "hover"; selector; after } | { kind: "scroll"; to; after; ms }`, read with an
+    exhaustive `switch`.
+  - **Scrolling.** A scroll moves `document.scrollingElement` linearly from where it is to `share` of its range over
+    `ms`, with `behavior: "instant"`. The next step's `after` counts from the scroll's end. In a virtual session the
+    tool draws one frame per round trip while scrolling: it sets that frame's scroll position, waits for the page's
+    `scroll` event (at most 100 ms, or not at all when the position did not change), then draws the frame. A real
+    session scrolls from a page-side loop on real animation frames and waits for it to finish.
+  - **Targets.** A click or hover target's centre is found when its step runs, after any scroll before it; one
+    outside the viewport is an error. Hover moves the mouse to the centre.
+  - **Jumps.** Every frame records `scrollY`. The jump allowance between two frames grows by how far the page
+    scrolled between them, so plain content moving with the scroll and sticky content held by it are not jumps,
+    and an animation stepping on top of the scroll still is.
+  - **Sizes.** `gerak check` and `gerak replay` take `--sizes WxH,WxH` (default `1280x800`). With `--sizes`, the
+    report is `{ clean, sizes: { "WxH": report } }`, clean when every size is; without it the report is unchanged.
+  - **Real-clock numbers (check only, reported, never part of `clean`).** Each real session reports `longestGap`, the
+    longest ms between two followed frames, and `idleFrames`, the animation frames the page requested (the tool's
+    own follower excluded) during the last 1000 ms of its final settle.
+
+| # | Invariant | Owner | Test |
+| --- | --- | --- | --- |
+| E23 | A move that throws in a tick or under `value.set` has its run dropped; the tick still writes, flushes and schedules every other element, the error is thrown once (from the tick or the `set`), later ticks do not throw, a leader's throw is not blamed on its follower, `value.set` keeps its number, and the dropped run's handle is a no-op. `run`, `change` and `remove` keep their rollback. | `core` (the guard in `engine.ts`) | `throw.test.ts` on the manual clock: a `loop` whose move ends early beside a moving element; a `scrub` that throws under `set`; a follower of a throwing leader; `change`/`stop` after the drop; E12's follow-loop test unchanged |
+| E24 | `scrollValue` gives the formula's number for the page, a container and a section in both spans, clamped and never NaN (including a section shorter than the view), sets the value only when the number changes, follows scroll and resize, fires `cross` once per crossing in each direction and never at creation, and stops on `stop()`. | `dom` (`scroll.ts`) | `scroll-browser.test.ts` in Chromium |
+| E25 | `check`, `replay` and `render` draw frame 0 only after every `__gerakReady` promise has settled; a rejection makes the run unclean; a promise that never settles fails with the timeout message. | `tools` (`loaded()`), `dom` (`ready`) | `page-tools.test.ts` with a fixture that becomes ready after a timer; `ready.test.ts` for `ready()` |
+| E26 | A script that scrolls a page 0 → 1 → 0 is clean when its motion follows the scroll (plain, sticky and scroll-driven elements), and reports a jump when an element steps mid-scroll; hover and post-scroll clicks reach their targets; tuple scripts still parse; `--sizes` reports each size. | `tools` (`page.ts`, `commands.ts`) | `page-tools.test.ts` with a fixture page driven by a plain scroll listener; `scripts.test.ts` for parsing |
+| E27 | A page whose element runs `scrub(keyframes, { ms: 1 })` on `scrollValue` passes `gerak check` scrolling 0 → 1 → 0, and fails when a keyframe steps. | `tools` with `dom` and `moves` | `page-tools.test.ts` integration fixture, added once E24 and E26 land |
 
 ## Batch A: core, dom & tools foundations (done)
 
