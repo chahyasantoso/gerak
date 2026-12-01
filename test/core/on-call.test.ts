@@ -62,4 +62,19 @@ describe("onCall: the engine emits every call once, stamped with its clock time"
     if (started?.kind !== "run") return;
     expect(started.bound((move, given) => [move, given])).toEqual([glide, params]);
   });
+
+  it("emits release `at` as undefined when omitted and as the given number when provided", () => {
+    const b = bench();
+    const calls: Call<Node>[] = [];
+    b.engine.onCall((call) => calls.push(call));
+    const el = b.engine.element({ name: "card" }, { x: 0 });
+    el.lane("walk", { mode: "replace", order: 1 });
+    el.release("walk", { ms: 50 });
+    el.release("walk", { ms: 80, at: 12 });
+
+    const releases = calls.filter((call) => call.kind === "release");
+    expect(releases).toHaveLength(2);
+    expect(releases[0]).toMatchObject({ kind: "release", name: "walk", ms: 50, at: undefined });
+    expect(releases[1]).toMatchObject({ kind: "release", name: "walk", ms: 80, at: 12 });
+  });
 });

@@ -25,6 +25,7 @@ export interface Clock {
 export interface Writer<N> {
   write(node: N, pose: Pose): void;
   detach(node: N): void;
+  flush?(): void;
 }
 
 export type LaneMode = "replace" | "add";
@@ -37,6 +38,7 @@ export interface LaneOptions {
 
 export interface ReleaseOptions {
   readonly ms: number;
+  readonly at?: number;
 }
 
 export interface RunOptions {
@@ -107,6 +109,7 @@ export type Call<N> =
       readonly element: number;
       readonly name: string;
       readonly ms: number;
+      readonly at: number | undefined;
     }
   | {
       readonly kind: "run";

@@ -71,6 +71,7 @@ export function createEngine<N>(options: EngineOptions<N>): Engine<N> {
   let ids = 0;
   let seq = 0;
   let scheduled = false;
+  let dirty = false;
 
   const emit = (call: Call<N>): void => {
     for (const listener of listeners) listener(call);
@@ -110,7 +111,11 @@ export function createEngine<N>(options: EngineOptions<N>): Engine<N> {
   const active = (element: ElementState<N>, now: number): boolean => {
     if (element.written === undefined || element.removing) return true;
     for (const lane of lanesInOrder(element)) {
-      if (envelopeAt(lane.events, now, lane.epoch).fading) return true;
+      if (
+        envelopeAt(lane.events, now, lane.epoch).fading ||
+        lane.events.some((event) => event.at > now)
+      )
+        return true;
       for (const run of lane.runs) if (run.startAt > now || moving(element, run, now)) return true;
     }
     return false;
@@ -121,6 +126,7 @@ export function createEngine<N>(options: EngineOptions<N>): Engine<N> {
     if (at >= 0) elements.splice(at, 1);
     byId.delete(element.id);
     writer.detach(element.node);
+    dirty = true;
   };
 
   /** Fixes what every element's started segments learned, before a call at now changes them. */
@@ -150,6 +156,7 @@ export function createEngine<N>(options: EngineOptions<N>): Engine<N> {
       if (element.written === undefined || !samePose(pose, element.written)) {
         writer.write(element.node, pose);
         element.written = pose;
+        dirty = true;
       }
       const exit = element.exit.runs[0];
       if (element.removing && exit !== undefined && !moving(element, exit, now)) {
@@ -161,6 +168,10 @@ export function createEngine<N>(options: EngineOptions<N>): Engine<N> {
     for (const element of leaving) detach(element);
     for (const element of elements) prune(element, now - 1);
     horizon = now - 1;
+    if (dirty) {
+      dirty = false;
+      writer.flush?.();
+    }
     if (again) schedule();
   }
 
@@ -230,6 +241,7 @@ export function createEngine<N>(options: EngineOptions<N>): Engine<N> {
     emit({ kind: "element", time: clock.now(), element: id, node, rest: { ...rest } });
     state.written = { ...state.rest };
     writer.write(node, state.written);
+    dirty = true;
     schedule();
 
     return {
@@ -253,11 +265,19 @@ export function createEngine<N>(options: EngineOptions<N>): Engine<N> {
         schedule();
       },
       release: (name: string, release: ReleaseOptions): void => {
-        emit({ kind: "release", time: clock.now(), element: id, name, ms: release.ms });
+        emit({
+          kind: "release",
+          time: clock.now(),
+          element: id,
+          name,
+          ms: release.ms,
+          at: release.at,
+        });
         const lane = state.lanes.find((candidate) => candidate.name === name);
         if (!live() || lane === undefined) return;
         const now = settleBefore();
-        insertEvent(lane.events, { kind: "release", at: now, ms: release.ms, seq: seq++ });
+        const at = Math.max(release.at ?? now, now);
+        insertEvent(lane.events, { kind: "release", at, ms: release.ms, seq: seq++ });
         relearn(now);
         schedule();
       },

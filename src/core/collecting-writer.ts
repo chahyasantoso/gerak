@@ -14,6 +14,7 @@ export interface Detached<N> {
 export interface CollectingWriter<N> extends Writer<N> {
   readonly writes: readonly Written<N>[];
   readonly detached: readonly Detached<N>[];
+  readonly flushes: readonly number[];
   /** The latest pose written for `node` at or before `time`, or undefined when none was. */
   poseAt(node: N, time: number): Pose | undefined;
 }
@@ -22,14 +23,19 @@ export interface CollectingWriter<N> extends Writer<N> {
 export function createCollectingWriter<N>(clock: Pick<Clock, "now">): CollectingWriter<N> {
   const writes: Written<N>[] = [];
   const detached: Detached<N>[] = [];
+  const flushes: number[] = [];
   return {
     writes,
     detached,
+    flushes,
     write: (node, pose) => {
       writes.push({ time: clock.now(), node, pose: { ...pose } });
     },
     detach: (node) => {
       detached.push({ time: clock.now(), node });
+    },
+    flush: () => {
+      flushes.push(clock.now());
     },
     poseAt: (node, time) => {
       for (let i = writes.length - 1; i >= 0; i -= 1) {

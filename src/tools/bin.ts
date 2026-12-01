@@ -7,9 +7,9 @@ type Command = (typeof COMMANDS)[number];
 const USAGE = `usage: gerak <render | replay | check>
   gerak check <folder> <page> <script.json>    play the clicks slow and overlapping; report jumps
   gerak replay <folder> <page> <script.json>   play the clicks on virtual time at 60 and 30 fps; compare
-  gerak render <folder> <page> --ms <n> [--fps 30] [--out frames] [--size 1280x720] [--verify] [--sheet sheet.png]`;
+  gerak render <folder> <page> --ms <n> [--fps 30] [--out frames] [--size 1280x720] [--verify] [--loop] [--sheet sheet.png]`;
 
-const BOOLEAN_FLAGS: ReadonlySet<string> = new Set(["--verify"]);
+const BOOLEAN_FLAGS: ReadonlySet<string> = new Set(["--verify", "--loop"]);
 
 function isCommand(word: string | undefined): word is Command {
   return COMMANDS.some((command) => command === word);
@@ -89,6 +89,7 @@ async function main(args: readonly string[]): Promise<number> {
         width,
         height,
         verify: hasFlag(args, "verify"),
+        loop: hasFlag(args, "loop"),
       };
       const report = await renderPage(
         folder,

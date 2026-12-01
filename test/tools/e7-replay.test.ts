@@ -111,4 +111,26 @@ describe("E7: replaying recorded calls on a fresh engine with a manual clock giv
     expect(writer.writes).toEqual(b.writer.writes);
     expect(writer.detached).toEqual(b.writer.detached);
   });
+
+  it("replays a scheduled lane release with `at` identically", () => {
+    const b = bench();
+    const recording = record(b.engine);
+    const card: Node = { name: "card" };
+    const el = b.engine.element(card, REST);
+    el.lane("lift", { mode: "replace", order: 1 });
+    el.run(slide, { to: { y: 40 }, ms: 100 }, { lane: "lift" });
+    el.release("lift", { ms: 150, at: 600 });
+    const times = frames(60, 1000);
+    drive(b.clock, times);
+    recording.stop();
+
+    const clock = createManualClock(0);
+    const writer = createCollectingWriter<Node>(clock);
+    replay(recording.calls, { clock, writer, times });
+
+    expect(writer.poseAt(card, 500)?.y).toBe(40);
+    expect(writer.poseAt(card, 750)?.y).toBe(0);
+    expect(writer.writes).toEqual(b.writer.writes);
+    expect(writer.flushes).toEqual(b.writer.flushes);
+  });
 });

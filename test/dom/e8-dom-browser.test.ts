@@ -24,6 +24,11 @@ const PAGE = `<!doctype html>
   <body>
     <div id="box" style="width: 40px; height: 40px"></div>
     <div id="probe"></div>
+    <div id="counter"></div>
+    <svg width="60" height="60">
+      <path id="svg-path" d="M0 0 L40 40" />
+      <path id="svg-custom" d="M0 0 L40 40" />
+    </svg>
     <script type="module">
       import { createEngine } from "gerak";
       import { createDomWriter, createFrameClock } from "gerak/dom";
@@ -38,10 +43,63 @@ const PAGE = `<!doctype html>
       el.run(move, {});
       window.removeBox = () => el.remove();
       const probe = document.getElementById("probe");
+      const svgPath = document.getElementById("svg-path");
       const direct = createDomWriter();
       window.writeProbe = (pose) => {
         direct.write(probe, pose);
         return { transform: probe.style.transform, opacity: probe.style.opacity, glow: probe.style.getPropertyValue("--glow") };
+      };
+      window.writeSvg = (pose) => {
+        direct.write(svgPath, pose);
+        return {
+          transform: svgPath.style.transform,
+          opacity: svgPath.style.opacity,
+          zIndex: svgPath.style.zIndex,
+          draw: svgPath.style.getPropertyValue("--draw"),
+        };
+      };
+      window.mountSvg = () => {
+        engine.element(svgPath, { x: 6, y: -3, opacity: 0.5 });
+        return {
+          transform: svgPath.style.transform,
+          opacity: svgPath.style.opacity,
+        };
+      };
+      window.writeZ = (pose) => {
+        direct.write(probe, pose);
+        return {
+          zIndex: probe.style.zIndex,
+          cssZ: probe.style.getPropertyValue("--z"),
+        };
+      };
+      const customCalls = [];
+      const customWriter = createDomWriter({
+        custom: {
+          count: (target, value) => {
+            customCalls.push(["count", target.id, value === undefined ? null : value]);
+            target.textContent = value === undefined ? "" : String(Math.round(value));
+          },
+          draw: (target, value) => {
+            customCalls.push(["draw", target.id, value === undefined ? null : value]);
+            if (value === undefined) target.removeAttribute("stroke-dashoffset");
+            else target.setAttribute("stroke-dashoffset", String(value));
+          },
+        },
+      });
+      window.writeCustom = (id, pose) => {
+        customCalls.length = 0;
+        const target = document.getElementById(id);
+        customWriter.write(target, pose);
+        return {
+          calls: [...customCalls],
+          text: target.textContent,
+          strokeDashoffset: target.getAttribute("stroke-dashoffset"),
+          cssCount: target.style.getPropertyValue("--count"),
+          cssDraw: target.style.getPropertyValue("--draw"),
+          transform: target.style.transform,
+          opacity: target.style.opacity,
+          zIndex: target.style.zIndex,
+        };
       };
       window.ready = true;
     </script>
@@ -146,5 +204,127 @@ describe("E8: the DOM writer writes the pose, and the loop asks no frame while i
     await page.waitForTimeout(100);
 
     expect(await page.evaluate(() => document.getElementById("box") === null)).toBe(true);
+  });
+
+  it("E13: writes and clears poses identically on SVG elements", async () => {
+    const writeSvg = (pose: Record<string, number>) =>
+      page.evaluate((given) => {
+        const fn = Reflect.get(window, "writeSvg");
+        return typeof fn === "function" ? String(JSON.stringify(fn(given))) : "";
+      }, pose);
+
+    expect(
+      JSON.parse(await writeSvg({ x: 8, y: -4, rotate: 15, opacity: 0.5, draw: 0.4 })),
+    ).toEqual({
+      transform: "translate(8px, -4px) rotate(15deg)",
+      opacity: "0.5",
+      zIndex: "",
+      draw: "0.4",
+    });
+    expect(JSON.parse(await writeSvg({ opacity: 1 }))).toEqual({
+      transform: "",
+      opacity: "1",
+      zIndex: "",
+      draw: "",
+    });
+
+    const rest = await page.evaluate(() => {
+      const fn = Reflect.get(window, "mountSvg");
+      return typeof fn === "function" ? String(JSON.stringify(fn())) : "";
+    });
+    expect(JSON.parse(rest)).toEqual({
+      transform: "translate(6px, -3px)",
+      opacity: "0.5",
+    });
+  });
+
+  it("E14: maps z to rounded z-index and clears it when absent or non-finite", async () => {
+    const writeZ = (pose: Record<string, number>) =>
+      page.evaluate((given) => {
+        const fn = Reflect.get(window, "writeZ");
+        return typeof fn === "function" ? String(JSON.stringify(fn(given))) : "";
+      }, pose);
+
+    expect(JSON.parse(await writeZ({ z: 12.6 }))).toEqual({ zIndex: "13", cssZ: "" });
+    expect(JSON.parse(await writeZ({ z: -0.2 }))).toEqual({ zIndex: "0", cssZ: "" });
+    expect(JSON.parse(await writeZ({ z: -2.6 }))).toEqual({ zIndex: "-3", cssZ: "" });
+    expect(JSON.parse(await writeZ({ z: Number.NaN }))).toEqual({ zIndex: "", cssZ: "" });
+    expect(JSON.parse(await writeZ({ z: 4 }))).toEqual({ zIndex: "4", cssZ: "" });
+    expect(JSON.parse(await writeZ({ x: 4 }))).toEqual({ zIndex: "", cssZ: "" });
+  });
+
+  it("E14: delegates custom properties exclusively with single-shot undefined clearing", async () => {
+    const writeCustom = (id: string, pose: Record<string, number>) =>
+      page.evaluate(
+        ({ targetId, given }) => {
+          const fn = Reflect.get(window, "writeCustom");
+          return typeof fn === "function" ? String(JSON.stringify(fn(targetId, given))) : "";
+        },
+        { targetId: id, given: pose },
+      );
+
+    expect(JSON.parse(await writeCustom("counter", { count: 42, x: 12, opacity: 0.8 }))).toEqual({
+      calls: [["count", "counter", 42]],
+      text: "42",
+      strokeDashoffset: null,
+      cssCount: "",
+      cssDraw: "",
+      transform: "translate(12px, 0px)",
+      opacity: "0.8",
+      zIndex: "",
+    });
+    expect(JSON.parse(await writeCustom("counter", { x: 12 }))).toEqual({
+      calls: [["count", "counter", null]],
+      text: "",
+      strokeDashoffset: null,
+      cssCount: "",
+      cssDraw: "",
+      transform: "translate(12px, 0px)",
+      opacity: "",
+      zIndex: "",
+    });
+    expect(JSON.parse(await writeCustom("counter", { x: 14 }))).toEqual({
+      calls: [],
+      text: "",
+      strokeDashoffset: null,
+      cssCount: "",
+      cssDraw: "",
+      transform: "translate(14px, 0px)",
+      opacity: "",
+      zIndex: "",
+    });
+    expect(JSON.parse(await writeCustom("counter", { count: 5 }))).toMatchObject({
+      calls: [["count", "counter", 5]],
+      text: "5",
+    });
+    expect(JSON.parse(await writeCustom("counter", { count: Number.NaN }))).toMatchObject({
+      calls: [["count", "counter", null]],
+      text: "",
+      cssCount: "",
+    });
+    expect(JSON.parse(await writeCustom("svg-custom", { draw: 0.25, z: 3 }))).toEqual({
+      calls: [["draw", "svg-custom", 0.25]],
+      text: "",
+      strokeDashoffset: "0.25",
+      cssCount: "",
+      cssDraw: "",
+      transform: "",
+      opacity: "",
+      zIndex: "3",
+    });
+    expect(JSON.parse(await writeCustom("svg-custom", {}))).toEqual({
+      calls: [["draw", "svg-custom", null]],
+      text: "",
+      strokeDashoffset: null,
+      cssCount: "",
+      cssDraw: "",
+      transform: "",
+      opacity: "",
+      zIndex: "",
+    });
+    expect(JSON.parse(await writeCustom("probe", { x: 1 }))).toMatchObject({
+      calls: [],
+      transform: "translate(1px, 0px)",
+    });
   });
 });
