@@ -10,7 +10,9 @@ import {
   renderPage,
   replayPage,
   type RenderReport,
+  serve,
 } from "../../src/tools/index.ts";
+import { launch, launchArgs } from "../../src/tools/page.ts";
 
 const ROOT = fileURLToPath(new URL("../../", import.meta.url));
 const SCRIPT = parseScript(
@@ -526,6 +528,96 @@ describe("gerak render: a page drawn on virtual time", () => {
       });
     } finally {
       await rm(dir, { recursive: true, force: true });
+    }
+  });
+});
+
+describe("E38: a page with a Three.js scene", () => {
+  const THREE_PAGE = "test/tools/pages/three.html";
+
+  it("launches every Chromium with software WebGL, and the deterministic one with frame control", () => {
+    const webgl = ["--use-gl=angle", "--use-angle=swiftshader", "--enable-unsafe-swiftshader"];
+
+    expect(launchArgs(false)).toEqual(webgl);
+    expect(launchArgs(true)).toEqual([
+      ...webgl,
+      "--deterministic-mode",
+      "--enable-begin-frame-control",
+    ]);
+    expect(launchArgs(true)).not.toContain("--disable-gpu");
+  });
+
+  it("renders twice to the same bytes under --verify, with no page error", async () => {
+    const out = await mkdtemp(join(tmpdir(), "gerak-render-three-"));
+    try {
+      const report = await renderPage(ROOT, THREE_PAGE, {
+        ms: 300,
+        fps: 30,
+        width: 320,
+        height: 180,
+        out: join(out, "frames"),
+        verify: true,
+      });
+      const names = (await readdir(join(out, "frames"))).sort();
+      const first = await readFile(join(out, "frames", names[0] ?? ""));
+      const last = await readFile(join(out, "frames", names.at(-1) ?? ""));
+
+      expect(report.pageErrors).toEqual([]);
+      expect(report.verified).toBe(true);
+      expect(report.same).toBe(true);
+      expect(report.differences).toEqual([]);
+      expect(report.clean).toBe(true);
+      expect(first.equals(last)).toBe(false);
+    } finally {
+      await rm(out, { recursive: true, force: true });
+    }
+  });
+
+  it("is loaded by check and replay with no page error", async () => {
+    const script = parseScript(
+      JSON.stringify({ track: "[data-slot]", name: "data-slot", bursts: [[]], settle: 400 }),
+    );
+    const checked = await checkPage(ROOT, THREE_PAGE, script);
+    const replayed = await replayPage(ROOT, THREE_PAGE, script);
+
+    expect(checked.slow.pageErrors).toEqual([]);
+    expect(checked.overlapping.pageErrors).toEqual([]);
+    expect(checked.clean).toBe(true);
+    expect(replayed.differences).toEqual([]);
+    expect(replayed.same).toBe(true);
+  });
+
+  it("draws a cookie put on a DOM slot within 1 px of the slot's centre at pixel ratio 2", async () => {
+    const served = await serve(ROOT);
+    const browser = await launch();
+    try {
+      const page = await browser.newPage({ viewport: { width: 400, height: 300 } });
+      const errors: string[] = [];
+      page.on("pageerror", (error) => errors.push(String(error)));
+      await page.goto(new URL(THREE_PAGE, served.url).href, { waitUntil: "networkidle" });
+      await page.waitForTimeout(600);
+      const found: unknown = await page.evaluate(() => {
+        const check: unknown = Reflect.get(window, "__threeCheck");
+        return typeof check === "function" ? Reflect.apply(check, window, []) : undefined;
+      });
+
+      expect(errors).toEqual([]);
+      if (!isRecord(found) || !isRecord(found.projected) || !isRecord(found.slot))
+        throw new TypeError("__threeCheck returned no cookie");
+      const { projected, slot } = found;
+      if (
+        typeof projected.x !== "number" ||
+        typeof projected.y !== "number" ||
+        typeof slot.x !== "number" ||
+        typeof slot.y !== "number"
+      )
+        throw new TypeError("__threeCheck returned no numbers");
+      expect(found.pixelRatio).toBe(2);
+      expect(found.bufferWidth).toBe(2 * Number(found.clientWidth));
+      expect(Math.hypot(projected.x - slot.x, projected.y - slot.y)).toBeLessThan(1);
+    } finally {
+      await browser.close();
+      await served.close();
     }
   });
 });

@@ -173,8 +173,8 @@ the same way twice in `gerak render`.
   px size is its size in world units.
 - **`tools`, WebGL.** Every Chromium the tools launch draws WebGL in software: `--use-gl=angle`,
   `--use-angle=swiftshader`, `--enable-unsafe-swiftshader`. The deterministic launch adds `--deterministic-mode` and
-  `--enable-begin-frame-control` and no longer passes `--disable-gpu`. `render` makes the page's WebGL work finish
-  before each captured frame, so its frames stay byte-identical with a Three.js canvas.
+  `--enable-begin-frame-control` and no longer passes `--disable-gpu`. `render`'s frames of a Three.js canvas stay
+  byte-identical with no extra wait before capture (22 runs, 8 of them in parallel).
 
 | # | Invariant | Owner | Test |
 | --- | --- | --- | --- |

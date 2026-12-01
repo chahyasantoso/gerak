@@ -304,6 +304,7 @@ with no leading slash. Each command exits 0 when clean, and its check is enough:
   labelled contact sheet of up to 9 sampled frames into one PNG. Defaults: 1000 ms, 30 fps, 1280x720, `frames`.
   `ffmpeg` reads `frames/frame-%05d.png` as an image sequence at `-framerate <fps>`, with an audio file as a second `-i`
   input.
+- **WebGL:** every command draws WebGL (a Three.js canvas) in software (SwiftShader), with or without a GPU.
 - `npx gerak replay . index.html clicks.json` plays the script on virtual time at 60 and 30 fps and compares every
   shared frame; it takes `--sizes` too.
 
