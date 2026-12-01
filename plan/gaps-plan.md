@@ -11,18 +11,18 @@ An agent or developer building interactive pages, motion reels, ambient looping 
 | 1 | `core`, `moves` | One element follows, carries or attaches to another | A move can compute a leader's path itself, and loses it when the leader is re-aimed | `poseOf` and `follow` (spec below) | **done** |
 | 2 | `core`, `dom` | A layout change (a list reorders, a container reflows) | A pose is an offset from layout, so the element jumps to its new place | The app tells the engine an element's layout moved by `dx, dy`; the engine adds the opposite offset to its rest and lets it settle, so the element stays put and then travels | open |
 | 3 | `core`, `dom` | Reading where an element is now | `poseOf` gives its pose; its place on the page needs the DOM | Partly closed by gap 1; a page position waits on gap 2 | partly closed by 1 |
-| 4 | `moves` | Paths: a cubic Bézier, an SVG path, even speed along a curve, tangent rotation | Every page hand-writes `path.getPointAtLength()`, speed mapping, and tangent angle math | `moves` gains `along(path, options)`: arc-length sampling with optional tangent `rotate`, copied with its tests from `motion5`'s path code | open |
+| 4 | `moves` | Paths: a cubic Bézier, an SVG path, even speed along a curve, tangent rotation | Every page hand-writes `path.getPointAtLength()`, speed mapping, and tangent angle math | `moves` gains `path(d)` and the `along` move: arc-length sampling with optional tangent `rotate` (spec below) | **decided** |
 | 5 | `dom` | Non-style outputs & named DOM numbers: counters, SVG `d`, `clip-path`, colour, `z-index` | CSS variables carry numbers (`--draw`); integer `z-index`, text counters, and attribute/clip morphs need manual glue | `createDomWriter()` maps `z` to rounded `z-index`, delegates `options.custom` property writers exclusively, and `composeWriters()` composes writers | **done** |
 | 6 | `dom` | SVG elements in `DomWriter`'s types | Works at runtime, but `createDomWriter()` is typed for `HTMLElement` | Type `createDomWriter<N extends DomNode = DomNode>()` where `DomNode = Element & ElementCSSInlineStyle` so HTML and SVG elements need no cast | **done** |
 | 7 | `core` | A drag's release speed | A value gives the position, not the speed it was let go at | A value keeps its last two sets, so a run started from it can read a speed | open |
 | 8 | separate plan | Physics between elements: collisions, springs between parts | Not covered | Its own plan, when a brief needs it | open |
 | 9 | `dom`, separate package | 3D (`Dom3dWriter` / `ThreeWriter`), rigs & IK, and compositor hand-off | `engine-plan` excluded 3D/rigs/compositor; 2.5D needs manual projection; reels lack a 3D target | CSS 3D writer (`z`, `rotateX`, `rotateY`, `perspective`) in `dom`, `ThreeWriter` in its own package with 3D-to-DOM slot projection (`Lens3d`, `project3d`/`unproject3d`/`viewSize3d`, `fit: "contain"`), `Object3D.visible`, `scaleZ` in `core/compose.ts`, SwiftShader WebGL in `gerak render`, and 3D/canvas continuity checks (`motion5`'s 3D projection/rotation math can be copied with its tests when decided); rigs/IK and compositor hand-off wait for their own plans | open |
-| 10 | `moves` | Periodic and seamless-loop ambient moves | Hand-write trig and modulo wrapping per element (`Math.sin`, `% ms`) so `t = 0` matches `t = ms` | `moves` gains `oscillate` and `loop(move, { ms })` combinators | open |
+| 10 | `moves` | Periodic and seamless-loop ambient moves | Hand-write trig and modulo wrapping per element (`Math.sin`, `% ms`) so `t = 0` matches `t = ms` | `moves` gains the `oscillate` move and the `loop(move, { ms })` combinator (spec below) | **decided** |
 | 11 | `dom` | High-frequency trails and particles (ripples, sparks, rain) | Spawning and `el.remove()` destroys DOM nodes one by one; stalls at high particle counts | Add a `Canvas2DWriter` (or pooled sprite `Writer`) so `gerak` drives particles without DOM churn | open |
 | 12 | `tools` | Verifying a seamless loop in `gerak render` | Render `t = 0` and `t = ms` and compare hashes by hand | `gerak render --loop` / `renderPage(..., { loop: true })` asserts `frame-0` matches the final frame | **done** |
 | 13 | `core`, `tools` | Scheduled lane release (`el.release(lane, { ms, at? })`) | `el.run()` accepts `{ at }`, but `el.release()` always starts at `clock.now()`, forcing `rAF` polling | Add optional `at` to `ReleaseOptions`, emit `at` in `Call`, and replay it | **done** |
-| 14 | `moves` | Bidirectional / scrubbed value-driven runs | `{ time: value }` ends permanently at the first `set` returning `null`, breaking backward scroll for `easeTo` and `arc` | Keep `core`'s single `null`-ends-run rule intact; add a clamped `scrub(move, options)` combinator in `moves` that remaps `value` cleanly without returning `null` | open |
-| 15 | `moves` | Multi-chapter normalized choreography | Scrollytelling and multi-beat subjects hand-write `seg(u, a, b)` and `if/else` ranges per joint | Add `keyframes(stops)` over normalized `[0, 1]` or `[0, ms]` in `moves` | open |
+| 14 | `moves` | Bidirectional / scrubbed value-driven runs | `{ time: value }` ends permanently at the first `set` returning `null`, breaking backward scroll for `easeTo` and `arc` | Keep `core`'s single `null`-ends-run rule intact; add a clamped `scrub(move, { ms })` combinator in `moves` that never returns `null` (spec below) | **decided** |
+| 15 | `moves` | Multi-chapter normalized choreography | Scrollytelling and multi-beat subjects hand-write `seg(u, a, b)` and `if/else` ranges per joint | Add the `keyframes` move in `moves`, its stops in the run's own time units (spec below) | **decided** |
 | 16 | `dom` | Scroll-progress `Value` and `prefers-reduced-motion` | Every scrolled page hand-rolls `scrollY / maxScroll`, `resize`, and `matchMedia` guards | Provide a `dom` scroll-value helper wired to container/window scroll, per-section & sticky-pin (`pinStart`/`pinEnd`) scroll ranges, scroll-threshold triggers (including reverse), and `prefers-reduced-motion` | open |
 | 17 | `tools` | Scroll verification in `gerak check` and `gerak replay` | Check scripts only validate click `bursts`; scroll-scrubbed pages skip jump detection across scroll travel | Support `scroll` steps (`0% -> 100% -> 0%`), interleaved scroll + click + hover scripts (with post-scroll target resolution), multi-viewport `--sizes`, and real-clock frame-gap / idle-CPU checks in `gerak check` and `gerak replay` | open |
 | 18 | `core`, `moves`, `tools` | Seekable timeline, `?debug=1` scrubber, and loop without DOM teardown | `gerak` runs forward on `clock.now()`; looping reels must `el.remove()` and rebuild DOM, with no backward scrubbing | Add a `timeline` / `scene` helper (backed by `engine.value(t)` or manual-clock replay) with pause, seek, loop/reset, and debug scrubber | open |
@@ -38,7 +38,7 @@ An agent or developer building interactive pages, motion reels, ambient looping 
 Build only one gap (or small batch) at a time: move it to **decided** with its invariant, single owner, and failing test before editing source.
 
 - **Batch A — Small foundations (`core`, `dom`, `tools`):** Gaps 20, 21, 13 (`core`/`tools`), Gaps 6, 5 (`dom`), Gap 12 (`tools`).
-- **Batch B — Motion vocabulary (`moves`):** Gaps 10, 4, 14, 15.
+- **Batch B — Motion vocabulary (`moves`):** Gaps 10, 4, 14, 15 (decided, below).
 - **Batch C — Scrollytelling, readiness & verification (`dom`, `tools`):** Gaps 16, 17, 22.
 - **Batch D — Timeline seek/loop, layout shifts, gestures, text/inputs, packaging:** Gaps 18, 2, 3, 7, 23, 24, 19.
 - **Batch E — Specialized writers & separate plans:** Gaps 11, 9, 8.
@@ -60,6 +60,50 @@ Build only one gap (or small batch) at a time: move it to **decided** with its i
 | E16 | A non-ending run on a `Value` writes its pose and lets the loop sleep when nothing else moves; `value.set(n)` wakes the loop and updates the pose. | `core` | `e5-value.test.ts` verifies `clock.pending()` sleeps after a non-ending value run writes, wakes on `set()`, and stays awake only for future `at` or releasing lanes |
 | E17 | `Writer.flush?.()` runs at most once per tick after all writes and detaches, and never runs on ticks where nothing changed. | `core` | `flush.test.ts` verifies ordering, batching across multiple elements, detach-before-flush, first-tick flush after `element()`, and zero flushes on no-op ticks |
 | E18 | `renderPage(..., { loop: true })` and `gerak render --loop` pass iff at least 2 frames render and frame `0` matches the final frame byte-for-byte. | `tools` | `page-tools.test.ts` verifies `looped: true` on a periodic page, failure on a non-looping reel, failure on 1-frame renders, and CLI exit codes with `--verify --loop` |
+
+## Batch B: motion vocabulary (decided)
+
+Every piece lives in `src/moves` and is exported from `gerak/moves`. A move's `t` is the run's own time: ms on the
+clock, the value's number on a `Value`. Every `ms` and `at` below is in those units, so a value set from 0 to 1 drives
+a move whose `ms` is 1.
+
+- **Wrapping time (Gap 10):** `wrap(t, ms)` in `src/moves/math/numbers.ts` returns `((t % ms) + ms) % ms`. It is the
+  only place a period is applied; `oscillate` and `loop` both call it, so `t = 0` and `t = k·ms` give the same bits.
+- **`oscillate` (Gap 10):** `Move<OscillateParams>`, `{ by: Pose; ms: number; phase?: number }`. Each property in
+  `by` is `start.pose[name] ?? 0` plus `by[name] · sin(2π · wrap(t + phase · ms, ms) / ms)`; `phase` is a share of the
+  period, default 0. It never returns `null`. On an `add` lane its start is 0, so it swings around 0.
+- **`loop(move, { ms })` (Gap 10):** returns a `Move<P>` that calls `move(wrap(t, ms), start, params, world)` with the
+  run's `start`. It never returns `null`; it throws a `RangeError` when `move` returns `null` before `ms`. It is
+  seamless only when `move` gives the same pose at 0 and at `ms`; `gerak render --loop` checks that.
+- **`scrub(move, { ms })` (Gap 14):** returns a `Move<P>` that calls `move(clamp(t, 0, ms), start, params, world)`. It
+  never returns `null`; it throws a `RangeError` when `move` returns `null` inside `[0, ms]`. Core's rule that a value
+  run ends at its first `null` stays as it is; a scrubbed run never meets one, so setting the value back plays the
+  move backwards.
+- **`keyframes` (Gap 15):** `Move<KeyframesParams>`, `{ stops: readonly { at: number; to: Pose; ease?: Ease }[] }`.
+  `at` is finite, at least 0 and never below the stop before it; there is at least one stop. Each property eases
+  from the value it had at the previous stop (at 0, `start.pose[name]`, or its own first `to` when the start has
+  none) to its `to`, with that stop's `ease` (default linear). A property a stop leaves out holds its value through
+  that stop. It returns the last stop's values until `last.at + 1`, then `null`, as `easeTo` does. Bad stops throw a
+  `RangeError` on the first call.
+- **`path(data)` (Gap 4):** `path(data: string | readonly Cubic[]): Path` reads SVG path data (every command, absolute
+  and relative, arcs and quadratics made cubic) or cubics, and builds the arc-length table once. It throws a
+  `RangeError` for malformed data, an empty path, or more than one subpath. `Cubic` is
+  `{ x0, y0, x1, y1, x2, y2, x3, y3 }`.
+- **`along` (Gap 4):** `Move<AlongParams>`, `{ path: Path; ms: number; ease?: Ease; rotate?: boolean }`. The share
+  `u = ease(clamp(t / ms, 0, 1))` (default linear) is a share of the path's length. `x` and `y` are `start.pose` plus
+  the point at `u` minus the path's first point: the element travels the path's shape from where it is, with no jump.
+  With `rotate: true`, `rotate` is `start.pose.rotate ?? 0` plus how far the heading has turned since the path's start
+  (degrees, down is 90). It returns `null` from `ms + 1`, as `easeTo` does.
+- **Copied from `motion5`** (`C:\Data\dev\motion5\motion5\packages\core`), with their tests: `src/path/arc-length.ts`
+  and `src/path/along.ts` (with `test/along.test.ts`); `pathFrom` and the arc conversion in `src/geometry/path-data.ts`
+  (with the `pathFrom` and `arcPath` cases of `test/path-geometry.test.ts`). Nothing else from `motion5`.
+
+| # | Invariant | Owner | Test |
+| --- | --- | --- | --- |
+| E19 | `oscillate` and `loop(move, { ms })` give bit-identical poses at `t` and `t + k·ms`; `oscillate` at `t = 0` with phase 0 is its start; `loop` throws when the move ends before `ms`. | `moves` (`wrap`) | `loop.test.ts`: `toBe` equality at `t` and `t + 3·ms` for both, start equality, the throw |
+| E20 | `along` starts at the element's pose, covers equal path length in equal time (within 2%), ends at its start plus the path's end minus its first point, and turns `rotate` by the heading's change; `path()` reads every SVG command and refuses bad, empty and multi-subpath data. | `moves` (`path.ts`) | `path.test.ts` with the copied `along`, `arc-length` and `pathFrom` cases, adapted to `Path` and `rotate` |
+| E21 | A run `{ time: value }` of `scrub(easeTo, …)` or `scrub(arc, …)` set 0, past `ms`, 0, then halfway shows its start, its end, its start and its midpoint, and never ends. | `moves` (`scrub`) | `scrub.test.ts` drives a real engine with the manual clock and collecting writer; without `scrub` the run ends past `ms` and the later sets are ignored |
+| E22 | `keyframes` shows each stop's `to` at its `at`, eases between stops with each stop's ease, holds what a stop leaves out, ends at `last.at + 1`, and refuses bad stops. | `moves` (`keyframes`) | `keyframes.test.ts` |
 
 ## Gap 1: follow (done)
 
