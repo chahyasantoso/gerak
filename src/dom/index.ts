@@ -149,6 +149,7 @@ export function routeWriters<A, B>(
   return routed;
 }
 
+export { createCanvasWriter, type CanvasWriter, type CanvasWriterOptions } from "./canvas.ts";
 export { place, relayout, type Point, type RelayoutOptions } from "./layout.ts";
 export { ready } from "./ready.ts";
 export { reducedMotion, scrollValue, type Scroll, type ScrollOptions } from "./scroll.ts";

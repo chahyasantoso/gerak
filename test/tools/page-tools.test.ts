@@ -624,6 +624,36 @@ describe("E38: a page with a Three.js scene", () => {
   });
 });
 
+describe("E42: a canvas particle page", () => {
+  const CANVAS_PAGE = "test/tools/pages/canvas.html";
+
+  it("renders twice to the same bytes under --verify, with no page error", async () => {
+    const out = await mkdtemp(join(tmpdir(), "gerak-render-canvas-"));
+    try {
+      const report = await renderPage(ROOT, CANVAS_PAGE, {
+        ms: 300,
+        fps: 30,
+        width: 320,
+        height: 180,
+        out: join(out, "frames"),
+        verify: true,
+      });
+      const names = (await readdir(join(out, "frames"))).sort();
+      const first = await readFile(join(out, "frames", names[0] ?? ""));
+      const last = await readFile(join(out, "frames", names.at(-1) ?? ""));
+
+      expect(report.pageErrors).toEqual([]);
+      expect(report.verified).toBe(true);
+      expect(report.same).toBe(true);
+      expect(report.differences).toEqual([]);
+      expect(report.clean).toBe(true);
+      expect(first.equals(last)).toBe(false);
+    } finally {
+      await rm(out, { recursive: true, force: true });
+    }
+  });
+});
+
 describe("E25: loaded() awaits window.__gerakReady before frame 0", () => {
   it("waits for ready promises (including chained ones) before rendering frame 0", async () => {
     const dir = await mkdtemp(join(tmpdir(), "gerak-ready-pass-"));

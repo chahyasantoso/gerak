@@ -1,0 +1,83 @@
+<!doctype html>
+<html>
+  <head>
+    <meta charset="utf-8" />
+    <style>
+      body {
+        margin: 0;
+        background: #0f172a;
+      }
+      #stage {
+        display: block;
+        width: 320px;
+        height: 180px;
+      }
+    </style>
+    <script type="importmap">
+      {
+        "imports": {
+          "gerak": "/dist/core/index.js",
+          "gerak/dom": "/dist/dom/index.js",
+          "gerak/moves": "/dist/moves/index.js"
+        }
+      }
+    </script>
+  </head>
+  <body>
+    <canvas id="stage"></canvas>
+    <script type="module">
+      import { createEngine } from "gerak";
+      import { createCanvasWriter, createFrameClock } from "gerak/dom";
+      import { easeTo, seeded } from "gerak/moves";
+
+      const canvas = document.getElementById("stage");
+      const width = canvas.clientWidth;
+      const height = canvas.clientHeight;
+      const ratio = 2;
+      canvas.width = width * ratio;
+      canvas.height = height * ratio;
+
+      const writer = createCanvasWriter({
+        canvas,
+        draw: (context, particle) => {
+          context.fillStyle = particle.color;
+          context.arc(0, 0, particle.radius, 0, Math.PI * 2);
+          context.fill();
+        },
+      });
+
+      const engine = createEngine({
+        clock: createFrameClock(),
+        writer,
+      });
+
+      const next = seeded(42);
+      const colors = ["#38bdf8", "#f472b6", "#facc15", "#34d399", "#c084fc"];
+      for (let i = 0; i < 240; i += 1) {
+        const particle = {
+          radius: 1.5 + next() * 3,
+          color: colors[i % colors.length],
+        };
+        const x0 = next() * width;
+        const y0 = next() * height;
+        const dx = (next() - 0.5) * 140;
+        const dy = (next() - 0.5) * 90;
+        const el = engine.element(particle, {
+          x: x0,
+          y: y0,
+          scale: 0.6 + next() * 0.8,
+          opacity: 0.4 + next() * 0.6,
+          z: next() * 10,
+        });
+        el.run(
+          easeTo,
+          {
+            to: { x: x0 + dx, y: y0 + dy, opacity: 0.2 + next() * 0.8 },
+            ms: 300,
+          },
+          { at: 0 },
+        );
+      }
+    </script>
+  </body>
+</html>
