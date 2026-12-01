@@ -137,6 +137,32 @@ describe("E28: createTimeline", () => {
     expect(log.filter((e) => e === "flush")).toHaveLength(1);
   });
 
+  it("detaches once a node the previous build wrote and the new build removes", () => {
+    const clock = createManualClock(0);
+    const log: string[] = [];
+    const writer: Writer<string> = {
+      write: (node) => log.push(`write:${node}`),
+      detach: (node) => log.push(`detach:${node}`),
+    };
+    let buildCount = 0;
+    const timeline = createTimeline({
+      clock,
+      writer,
+      ms: 500,
+      build: (engine) => {
+        buildCount += 1;
+        const a = engine.element("a", { x: 0 });
+        if (buildCount > 1) a.remove();
+      },
+    });
+
+    timeline.seek(200);
+    log.length = 0;
+    timeline.seek(100);
+
+    expect(log.filter((e) => e === "detach:a")).toHaveLength(1);
+  });
+
   it("completes orphan detaches, flush and time update when a scene throws", () => {
     const clock = createManualClock(0);
     const log: string[] = [];

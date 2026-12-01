@@ -63,6 +63,7 @@ export function createTimeline<N>(options: TimelineOptions<N>): Timeline {
           },
           detach: (node) => {
             written.delete(node);
+            previous?.delete(node);
             showDirty = true;
             writer.detach(node);
           },
