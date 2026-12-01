@@ -282,4 +282,80 @@ describe("gerak render: a page drawn on virtual time", () => {
       await rm(out, { recursive: true, force: true });
     }
   });
+
+  it("captures frame 0 and stays byte-identical on a static page", async () => {
+    const dir = await mkdtemp(join(tmpdir(), "gerak-render-static-"));
+    try {
+      await writeFile(
+        join(dir, "index.html"),
+        `<!doctype html><html><body style="margin:0;background:#123456"><div style="width:40px;height:40px;border-radius:8px;background:#38bdf8"></div></body></html>`,
+      );
+      const options = { ms: 100, fps: 30, width: 320, height: 80 };
+      const first = await renderPage(dir, "index.html", { ...options, out: join(dir, "a") });
+      const second = await renderPage(dir, "index.html", { ...options, out: join(dir, "b") });
+
+      expect(first.clean).toBe(true);
+      expect(second.clean).toBe(true);
+      expect(first.frames).toBe(4);
+      const names = (await readdir(join(dir, "a"))).sort();
+      expect(names).toHaveLength(4);
+      for (const name of names) {
+        const pngA = await readFile(join(dir, "a", name));
+        const pngB = await readFile(join(dir, "b", name));
+        expect(pngA.subarray(0, 4)).toEqual(Buffer.from([0x89, 0x50, 0x4e, 0x47]));
+        expect(pngA.equals(pngB)).toBe(true);
+      }
+    } finally {
+      await rm(dir, { recursive: true, force: true });
+    }
+  });
+
+  it("matches byte-for-byte across separate browser launches for scaled rounded elements", async () => {
+    const dir = await mkdtemp(join(tmpdir(), "gerak-render-compositor-"));
+    try {
+      await writeFile(
+        join(dir, "index.html"),
+        `<!doctype html><html><body style="margin:0;background:#0f172a;position:relative">
+          <div id="wrap"></div>
+          <script>
+            const wrap = document.getElementById("wrap");
+            const nodes = Array.from({ length: 6 }, (_, i) => {
+              const d = document.createElement("div");
+              d.style.cssText = "position:absolute;left:0;top:0;width:48px;height:48px;border-radius:10px;will-change:transform,opacity;background:#38bdf8";
+              wrap.appendChild(d);
+              return d;
+            });
+            const draw = (t) => {
+              nodes.forEach((d, i) => {
+                const u = Math.min(1, t / 400);
+                const x = 40 + i * 44;
+                const y = 70 - u * 18;
+                const s = 1 + u * (0.4 + i * 0.25);
+                const r = u * 35 * (i % 2 === 0 ? 1 : -1);
+                d.style.transform = \`translate(\${x}px, \${y}px) rotate(\${r}deg) scaleY(\${s})\`;
+                d.style.opacity = String(0.6 + 0.4 * u);
+              });
+              requestAnimationFrame(draw);
+            };
+            requestAnimationFrame(draw);
+          </script>
+        </body></html>`,
+      );
+      const options = { ms: 400, fps: 30, width: 320, height: 160 };
+      const first = await renderPage(dir, "index.html", { ...options, out: join(dir, "a") });
+      const second = await renderPage(dir, "index.html", { ...options, out: join(dir, "b") });
+
+      expect(first.clean).toBe(true);
+      expect(second.clean).toBe(true);
+      const names = (await readdir(join(dir, "a"))).sort();
+      expect(names).toHaveLength(13);
+      for (const name of names) {
+        const pngA = await readFile(join(dir, "a", name));
+        const pngB = await readFile(join(dir, "b", name));
+        expect(pngA.equals(pngB), `${name} differed across launches`).toBe(true);
+      }
+    } finally {
+      await rm(dir, { recursive: true, force: true });
+    }
+  });
 });

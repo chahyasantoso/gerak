@@ -1,4 +1,4 @@
-import type { Browser, Page } from "playwright-core";
+import type { Browser, CDPSession, Page } from "playwright-core";
 
 /** A click script: which elements to follow, and bursts of clicks, each followed by a settle. */
 export interface Script {
@@ -38,7 +38,13 @@ export interface Session {
   readonly errors: readonly string[];
 }
 
-export async function launch(): Promise<Browser> {
+const DETERMINISTIC_ARGS = [
+  "--deterministic-mode",
+  "--enable-begin-frame-control",
+  "--disable-gpu",
+] as const;
+
+export async function launch(deterministic = false): Promise<Browser> {
   let loaded: typeof import("playwright-core");
   try {
     loaded = await import("playwright-core");
@@ -47,7 +53,9 @@ export async function launch(): Promise<Browser> {
       "gerak: the tools need playwright-core; install it with `npm i -D playwright-core`",
     );
   }
-  return loaded.chromium.launch();
+  return deterministic
+    ? loaded.chromium.launch({ args: [...DETERMINISTIC_ARGS] })
+    : loaded.chromium.launch();
 }
 
 /** Replaces the page's clock: `performance.now()` reads a time the tool sets, and an animation
@@ -294,6 +302,37 @@ export function frameCount(ms: number, fps: number): number {
   return Math.floor((ms * fps) / 1000) + 1;
 }
 
+async function warmupFrame(cdp: CDPSession, interval: number): Promise<void> {
+  await cdp.send("HeadlessExperimental.beginFrame", {
+    frameTimeTicks: 500,
+    interval,
+    noDisplayUpdates: true,
+  });
+}
+
+/** Advances one deterministic compositor frame and returns its PNG bytes. */
+async function captureFrame(
+  cdp: CDPSession,
+  frameTimeTicks: number,
+  interval: number,
+  previous?: Buffer,
+): Promise<Buffer> {
+  const first = await cdp.send("HeadlessExperimental.beginFrame", {
+    frameTimeTicks,
+    interval,
+    screenshot: { format: "png" },
+  });
+  if (first.screenshotData !== undefined) return Buffer.from(first.screenshotData, "base64");
+  if (previous !== undefined) return previous;
+  const retry = await cdp.send("HeadlessExperimental.beginFrame", {
+    frameTimeTicks: frameTimeTicks + interval / 2,
+    interval,
+    screenshot: { format: "png" },
+  });
+  if (retry.screenshotData !== undefined) return Buffer.from(retry.screenshotData, "base64");
+  throw new Error("gerak: browser produced no screenshot for frame");
+}
+
 /** Draws the page on virtual time at `fps` for `ms`, handing each frame's screenshot to `keep`. */
 export async function render(
   browser: Browser,
@@ -314,10 +353,17 @@ export async function render(
   try {
     await page.addInitScript(VIRTUAL_TIME);
     await loaded(page, url);
+    const cdp = await page.context().newCDPSession(page);
+    const interval = 1000 / options.fps;
+    await warmupFrame(cdp, interval);
     const count = frameCount(options.ms, options.fps);
+    let previous: Buffer | undefined;
     for (let index = 0; index < count; index += 1) {
-      await callPage(page, "__gerakTime", [(index * 1000) / options.fps, true]);
-      await keep(index, await page.screenshot({ animations: "disabled" }));
+      const ms = (index * 1000) / options.fps;
+      await callPage(page, "__gerakTime", [ms, true]);
+      const png = await captureFrame(cdp, 1000 + ms, interval, previous);
+      previous = png;
+      await keep(index, png);
     }
     await page.evaluate(() => new Promise((resolve) => setTimeout(resolve, 0)));
     return { frames: count, errors };
@@ -338,6 +384,7 @@ export async function contactSheet(
   const cols = Math.min(3, Math.max(1, tiles.length));
   const tileW = 420;
   const tileH = Math.max(80, Math.round((tileW * height) / width));
+  const sheetW = cols * (tileW + 12) + 12;
   const cells = tiles
     .map(
       (tile) =>
@@ -346,14 +393,20 @@ export async function contactSheet(
     .join("");
   const html = `<!doctype html><html><head><style>body{margin:0;background:#0b1120;color:#e2e8f0;font:12px/1.4 monospace}.grid{display:grid;grid-template-columns:repeat(${cols},${tileW}px);gap:12px;padding:12px;width:max-content}.cell{display:flex;flex-direction:column;gap:4px}.label{white-space:nowrap}img{display:block;object-fit:contain;background:#020617;outline:1px solid #334155}</style></head><body><div class="grid">${cells}</div></body></html>`;
   const page = await browser.newPage({
-    viewport: { width: cols * (tileW + 12) + 12, height: 800 },
+    viewport: { width: sheetW, height: 800 },
   });
   try {
     await page.setContent(html);
     await page.evaluate(() =>
       Promise.all([...document.images].map((img) => img.decode().catch(() => undefined))),
     );
-    return await page.screenshot({ fullPage: true });
+    const sheetH = await page.evaluate(() =>
+      Math.max(1, Math.ceil(document.documentElement.scrollHeight)),
+    );
+    await page.setViewportSize({ width: sheetW, height: sheetH });
+    const cdp = await page.context().newCDPSession(page);
+    await warmupFrame(cdp, 1000 / 60);
+    return await captureFrame(cdp, 1000, 1000 / 60);
   } finally {
     await page.close();
   }

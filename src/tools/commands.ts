@@ -111,11 +111,12 @@ function cleanOf(report: SessionReport): boolean {
 async function withBrowser<T>(
   root: string,
   use: (browser: Browser, served: Served) => Promise<T>,
+  deterministic = false,
 ): Promise<T> {
   const served = await serve(root);
   let browser: Browser | undefined;
   try {
-    browser = await launch();
+    browser = await launch(deterministic);
     return await use(browser, served);
   } finally {
     await browser?.close();
@@ -209,53 +210,59 @@ export async function renderPage(
   },
 ): Promise<RenderReport> {
   await mkdir(options.out, { recursive: true });
-  return withBrowser(root, async (browser, served) => {
-    const url = new URL(path, served.url).href;
-    const count = frameCount(options.ms, options.fps);
-    const pickedSet = options.sheet === undefined ? new Set<number>() : sampleIndices(count);
-    const picked: { readonly index: number; readonly ms: number; readonly png: Buffer }[] = [];
-    const hashes: string[] = [];
-    const verified = options.verify === true;
-    const first = await render(browser, url, options, async (index, png) => {
-      if (verified) hashes.push(createHash("sha256").update(png).digest("hex"));
-      if (pickedSet.has(index))
-        picked.push({ index, ms: Math.round((index * 1000) / options.fps), png });
-      await writeFile(join(options.out, `frame-${String(index).padStart(5, "0")}.png`), png);
-    });
-    if (options.sheet !== undefined && picked.length > 0) {
-      const sheetPng = await contactSheet(browser, picked, options.width, options.height);
-      await mkdir(dirname(options.sheet), { recursive: true });
-      await writeFile(options.sheet, sheetPng);
-    }
-    const pageErrors = [...first.errors];
-    const differences: string[] = [];
-    if (verified) {
-      let secondCount = 0;
-      const second = await render(browser, url, options, async (index, png) => {
-        secondCount += 1;
-        const nextHash = createHash("sha256").update(png).digest("hex");
-        if (index >= hashes.length)
-          differences.push(`frame ${index} is extra on the second render`);
-        else if (hashes[index] !== nextHash)
-          differences.push(`frame ${index} differed on the second render`);
+  return withBrowser(
+    root,
+    async (browser, served) => {
+      const url = new URL(path, served.url).href;
+      const count = frameCount(options.ms, options.fps);
+      const pickedSet = options.sheet === undefined ? new Set<number>() : sampleIndices(count);
+      const picked: { readonly index: number; readonly ms: number; readonly png: Buffer }[] = [];
+      const hashes: string[] = [];
+      const verified = options.verify === true;
+      const first = await render(browser, url, options, async (index, png) => {
+        if (verified) hashes.push(createHash("sha256").update(png).digest("hex"));
+        if (pickedSet.has(index))
+          picked.push({ index, ms: Math.round((index * 1000) / options.fps), png });
+        await writeFile(join(options.out, `frame-${String(index).padStart(5, "0")}.png`), png);
       });
-      if (secondCount !== first.frames)
-        differences.push(`the second render drew ${secondCount} frames, the first ${first.frames}`);
-      pageErrors.push(...second.errors);
-    }
-    const same = differences.length === 0;
-    const clean = pageErrors.length === 0 && (!verified || same);
-    const report: { -readonly [K in keyof RenderReport]: RenderReport[K] } = {
-      clean,
-      frames: first.frames,
-      pageErrors,
-      verified,
-      same,
-      differences: differences.slice(0, 20),
-    };
-    if (options.sheet !== undefined) report.sheet = options.sheet;
-    return report;
-  });
+      if (options.sheet !== undefined && picked.length > 0) {
+        const sheetPng = await contactSheet(browser, picked, options.width, options.height);
+        await mkdir(dirname(options.sheet), { recursive: true });
+        await writeFile(options.sheet, sheetPng);
+      }
+      const pageErrors = [...first.errors];
+      const differences: string[] = [];
+      if (verified) {
+        let secondCount = 0;
+        const second = await render(browser, url, options, async (index, png) => {
+          secondCount += 1;
+          const nextHash = createHash("sha256").update(png).digest("hex");
+          if (index >= hashes.length)
+            differences.push(`frame ${index} is extra on the second render`);
+          else if (hashes[index] !== nextHash)
+            differences.push(`frame ${index} differed on the second render`);
+        });
+        if (secondCount !== first.frames)
+          differences.push(
+            `the second render drew ${secondCount} frames, the first ${first.frames}`,
+          );
+        pageErrors.push(...second.errors);
+      }
+      const same = differences.length === 0;
+      const clean = pageErrors.length === 0 && (!verified || same);
+      const report: { -readonly [K in keyof RenderReport]: RenderReport[K] } = {
+        clean,
+        frames: first.frames,
+        pageErrors,
+        verified,
+        same,
+        differences: differences.slice(0, 20),
+      };
+      if (options.sheet !== undefined) report.sheet = options.sheet;
+      return report;
+    },
+    true,
+  );
 }
 
 export async function readScript(file: string): Promise<Script> {
