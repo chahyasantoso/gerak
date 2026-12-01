@@ -1,0 +1,48 @@
+<!doctype html>
+<html>
+  <head>
+    <meta charset="utf-8" />
+    <style>
+      body {
+        margin: 0;
+        height: 2400px;
+        background: #0f172a;
+      }
+      #box {
+        position: fixed;
+        top: 80px;
+        left: 80px;
+        width: 60px;
+        height: 60px;
+        background: #38bdf8;
+      }
+    </style>
+  </head>
+  <body>
+    <div id="box" data-item="box"></div>
+    <script type="module">
+      import { createEngine } from "/dist/core/index.js";
+      import { createDomWriter, createFrameClock, scrollValue } from "/dist/dom/index.js";
+      import { keyframes, scrub } from "/dist/moves/index.js";
+
+      const engine = createEngine({ clock: createFrameClock(), writer: createDomWriter() });
+      const scroll = scrollValue(engine);
+      const box = engine.element(document.getElementById("box"), { x: 0, y: 0 });
+      const step = new URLSearchParams(location.search).get("step") === "1";
+
+      const stops = step
+        ? [
+            { at: 0, to: { x: 0, y: 0 } },
+            { at: 0.5, to: { x: 100, y: 0 } },
+            { at: 0.5, to: { x: 400, y: 0 } },
+            { at: 1, to: { x: 500, y: 0 } },
+          ]
+        : [
+            { at: 0, to: { x: 0, y: 0 } },
+            { at: 1, to: { x: 200, y: 100 } },
+          ];
+
+      box.run(scrub(keyframes, { ms: 1 }), { stops }, { time: scroll.value });
+    </script>
+  </body>
+</html>

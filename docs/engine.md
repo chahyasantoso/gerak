@@ -52,6 +52,10 @@ card.remove(throwOut, { vx: 200, vy: -500, ms: 600 });        // exit, then node
   `card.run(arc, params, { at: clock.now() + i * 80 })`. There are no end callbacks.
 - `remove()` with no exit takes the node out at the next frame. The node keeps its attributes; after `remove`, calls
   on the element do nothing. Hand each node to the engine once.
+- A move that throws loses its run. From `run`, `change` or `remove` the call is undone and throws. In a frame, that
+  run is dropped as if it never ran, every other element still draws, and the frame throws the error once after it
+  finishes; under `value.set` the value keeps the new number and the `set` throws once. The dropped run's `change`
+  and `stop` do nothing; a follower of a throwing leader keeps following what is left of it.
 
 ## Lanes
 
@@ -130,6 +134,34 @@ number, and the run ends at the `set` that makes the move return `null`, resting
 the number falls. Every `ms` and `at` of a value run is in the number's units. Value runs let the loop sleep
 between `set` calls. A lane's `weight` can be a value.
 
+## Scroll
+
+```js
+import { scrollValue, reducedMotion, ready } from "gerak/dom";
+
+const scroll = scrollValue(engine, { section: chapter, span: "pin" }); // scroll.value runs 0 to 1
+title.run(scrub(keyframes, { ms: 1 }), { stops: [{ at: 0.5, to: { y: -40 } }, { at: 1, to: { opacity: 0 } }] },
+  { time: scroll.value });
+scroll.cross(0.5, (direction) => (direction === "forward" ? openPanel() : closePanel()));
+```
+
+- `scrollValue(engine, { container?, section?, span? })` sets a value to how far the page (or `container`) has
+  scrolled, from 0 to 1, only when that number changes, on scroll and when the container, section or page resizes.
+  It is vertical only. Without `section` it is the whole scroll range. With `section`, `span: "pass"` (default) runs
+  from the section's top entering the view's bottom to its bottom leaving the view's top; `span: "pin"` runs from its
+  top meeting the view's top to its bottom meeting the view's bottom, the stretch a `position: sticky` child stays
+  pinned (a section no taller than the view steps from 0 to 1 when its top reaches the view's top).
+- Moves on it use the number's units: `ms: 1` and `at` from 0 to 1. Wrap them in `scrub` so scrolling back plays
+  them backwards.
+- `scroll.cross(at, listener)` calls `listener("forward")` when the number reaches `at` from below and
+  `listener("back")` when it falls below it again, never at creation; it returns its unsubscribe. `scroll.stop()`
+  removes its listeners.
+- `reducedMotion()` is whether the user asked for reduced motion; the page decides what to leave out.
+- `ready(promise)` makes `gerak check`, `replay` and `render` wait for `promise` before the first frame (fonts and
+  the network are already waited for). Call it while the page loads; a rejected promise is a page error, and the
+  tools give up after 15 s. Under the tools' virtual time animation frames only run when a frame is drawn, so a
+  promise that waits on `requestAnimationFrame` never settles.
+
 ## Same calls, same frames
 
 A pose depends only on the calls and the times they were made, never on which frames were drawn: a page draws the
@@ -152,17 +184,25 @@ with no leading slash. Each command exits 0 when clean, and its check is enough:
   ```
 
   `track` selects the elements followed, by their bounding-box centres, while they have a size and opacity of 0.05
-  or more; `name` is the attribute naming each one; an element with the `leaving` attribute may jump. A burst is
-  `[selector, ms after the previous click]` pairs, then `settle` ms (default 2500). A jump is a move above `jump` px
-  (default 40) between frames; settling elsewhere is beyond `near` px (default 8). The page is 1280 by 800 and every
-  clicked element must be inside it.
+  or more; `name` is the attribute naming each one; an element with the `leaving` attribute may jump. A burst is a
+  list of steps, then `settle` ms (default 2500). A step is `[selector, ms]` (a click `ms` after the step before),
+  `{ "click": selector, "after": ms }`, `{ "hover": selector, "after": ms }` or
+  `{ "scroll": share, "after": ms, "ms": ms }`, which scrolls the page evenly to `share` (0 to 1) of its scroll range
+  over `ms` (default 1000) before the next step; `after` defaults to 0. A scrolled page is checked by scrolling it
+  down and back: `[[{ "scroll": 1, "ms": 1500 }], [{ "scroll": 0, "ms": 1500 }]]`. A jump is a move above `jump` px
+  (default 40) between frames, plus however far the page scrolled between them; settling elsewhere is beyond `near`
+  px (default 8). The page is 1280 by 800, and each clicked or hovered element must be inside it when its step runs.
+  `--sizes 1280x800,390x844` checks at each size and reports `{ "clean": ..., "sizes": { "1280x800": ... } }`, clean
+  when every size is. Each session also reports `longestGap`, the longest ms between two drawn frames, and
+  `idleFrames`, the animation frames the page asked for in the last second of its final settle (0 when nothing
+  moves, so the page sleeps); neither decides `clean`.
 - **A reel:** `npx gerak render . index.html --ms 3000 --fps 30 --size 640x360 --out frames --verify --sheet sheet.png`
   writes `frame-00000.png` and on, `ms * fps / 1000 + 1` frames, on virtual time, prints JSON and exits 0 when
   `"clean": true` (no page errors, and `--verify` confirms a second pass produces the same bytes). `--loop` checks
   that at least two frames rendered and frame 0 matches the final frame byte-for-byte. `--sheet` writes a
   labelled contact sheet of up to 9 sampled frames into one PNG. Defaults: 1000 ms, 30 fps, 1280x720, `frames`.
-- `npx gerak replay . index.html clicks.json` plays the clicks on virtual time at 60 and 30 fps and compares every
-  shared frame.
+- `npx gerak replay . index.html clicks.json` plays the script on virtual time at 60 and 30 fps and compares every
+  shared frame; it takes `--sizes` too.
 
 Virtual time covers `performance.now()` and animation frames, which is all gerak reads; timers, `Date.now()` and CSS
 animations stay on real time.
