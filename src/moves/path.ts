@@ -9,6 +9,16 @@ export type { Cubic } from "./path/path-data.ts";
 
 const HEADING_STEPS = 64;
 
+/** The tangent's heading in degrees at `t` (down is 90); the chord's when the tangent vanishes. */
+function headingOf(c: Cubic, t: number): number {
+  const slope = slopeOf(c, t);
+  const radians =
+    slope.dx === 0 && slope.dy === 0
+      ? Math.atan2(c.y3 - c.y0, c.x3 - c.x0)
+      : Math.atan2(slope.dy, slope.dx);
+  return (radians * 180) / Math.PI;
+}
+
 /** `heading` plus the whole turns that bring it within 180 degrees of `near`. */
 function nearestTurn(heading: number, near: number): number {
   return heading + 360 * Math.round((near - heading) / 360);
@@ -95,30 +105,23 @@ export function path(data: string | readonly Cubic[]): Path {
     const p = pointOf(c, t);
     return [p.x, p.y];
   });
-  const raw = (share: number): PathSample => {
+  // Headings at even t in every segment, however short, unwrapped so they never step by 360 at ±180.
+  const turns: number[] = [];
+  segments.forEach((cubic, segment) => {
+    for (let i = 0; i <= HEADING_STEPS; i += 1) {
+      const heading = headingOf(cubic, i / HEADING_STEPS);
+      const before = turns[segment * (HEADING_STEPS + 1) + i - 1];
+      turns.push(before === undefined ? heading : nearestTurn(heading, before));
+    }
+  });
+  const sample = (share: number): PathSample => {
     const { segment, t } = arc.locate(clamp(share, 0, 1) * arc.total);
     const cubic = segments[segment];
     if (cubic === undefined) throw new RangeError("path: the path has no segments.");
     const point = pointOf(cubic, t);
-    const slope = slopeOf(cubic, t);
-    const heading =
-      slope.dx === 0 && slope.dy === 0
-        ? Math.atan2(cubic.y3 - cubic.y0, cubic.x3 - cubic.x0)
-        : Math.atan2(slope.dy, slope.dx);
-    return { x: point.x, y: point.y, heading: (heading * 180) / Math.PI };
-  };
-  // Headings at even shares, unwrapped so they never step by 360 where atan2 wraps at ±180.
-  const steps = segments.length * HEADING_STEPS;
-  const turns: number[] = [];
-  for (let i = 0; i <= steps; i += 1) {
-    const heading = raw(i / steps).heading;
-    const before = turns[i - 1];
-    turns.push(before === undefined ? heading : nearestTurn(heading, before));
-  }
-  const sample = (share: number): PathSample => {
-    const here = raw(share);
-    const before = turns[Math.floor(clamp(share, 0, 1) * steps)] ?? here.heading;
-    return { ...here, heading: nearestTurn(here.heading, before) };
+    const heading = headingOf(cubic, t);
+    const before = turns[segment * (HEADING_STEPS + 1) + Math.floor(t * HEADING_STEPS)] ?? heading;
+    return { x: point.x, y: point.y, heading: nearestTurn(heading, before) };
   };
   return { length: arc.total, sample };
 }

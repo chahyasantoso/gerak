@@ -31,6 +31,7 @@ An agent or developer building interactive pages, motion reels, ambient looping 
 | 21 | `core` | Frame-end `flush?()` hook on `Writer<N>` | `Writer` exposes only `write` and `detach`, forcing `ThreeWriter` / `Canvas2DWriter` to render per node or spawn a separate `rAF` loop | Add optional `flush?()` to `Writer<N>`, invoked once at tick end whenever anything was written or detached since the last flush | **done** |
 | 22 | `dom`, `tools` | Async asset readiness gate (`ready()` / `window.__motionReady`) | `check`/`replay`/`render` wait only for `networkidle` and `document.fonts.ready`, racing GLB loading, shader compile, and WASM init | `dom` exports typed `ready(promise)` and `tools` awaits it before frame 0 | open |
 | 23 | `core`, `moves` | Shared spring-smoothed input values (`scroll`, `pointer`) | `engine.value(n)` is instantaneous; sharing one spring-smoothed signal across elements needs a dummy element + `poseOf` (which value runs cannot call) | Add a shared smoothed-value helper or combinator when a brief needs it | open |
+| 25 | `core` | A move that throws | A throw inside a tick stops the loop for every element, and a throw inside `value.set` keeps the new number so every later tick throws again; `loop` and `scrub` throw on purpose when their move ends early | The engine survives a throwing move: the throw reaches the caller once, the loop keeps running for the other elements, and the value or run that threw is left in a state the next tick can compose | open |
 | 24 | `dom`, `moves` | DOM text splitting (`words`/`letters`) and `stagger` helper (`from: "center"`) | Kinetic headlines/wordmarks hand-split spans and compute center-out stagger offsets | Small `dom` `splitText` helper (preserving `aria-label`) and `moves` stagger timing helper | open |
 
 ## Recommended build order
@@ -39,7 +40,7 @@ Build only one gap (or small batch) at a time: move it to **decided** with its i
 
 - **Batch A — Small foundations (`core`, `dom`, `tools`):** Gaps 20, 21, 13 (`core`/`tools`), Gaps 6, 5 (`dom`), Gap 12 (`tools`).
 - **Batch B — Motion vocabulary (`moves`):** Gaps 10, 4, 14, 15 (done, below).
-- **Batch C — Scrollytelling, readiness & verification (`dom`, `tools`):** Gaps 16, 17, 22.
+- **Batch C — Engine survives a throw, scrollytelling, readiness & verification (`core`, `dom`, `tools`):** Gap 25 first (scroll input drives `scrub` runs through `value.set`), then Gaps 16, 17, 22.
 - **Batch D — Timeline seek/loop, layout shifts, gestures, text/inputs, packaging:** Gaps 18, 2, 3, 7, 23, 24, 19.
 - **Batch E — Specialized writers & separate plans:** Gaps 11, 9, 8.
 

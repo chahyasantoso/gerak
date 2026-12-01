@@ -12,7 +12,7 @@ Current project state only. Replace stale entries rather than append history.
 - **`moves`:** `springTo`, `kick`, `easeTo`, `arc`, `throwOut`, `follow`, `oscillate`, `keyframes`, `along` with `path(d)` (SVG path data, arc-length sampling, unwrapped tangent `rotate`), the `loop` and `scrub` combinators, the easing curves, the spring math, `mix`, `clamp`, `wrap` and `seeded`.
 - **`dom`:** the frame clock, `createDomWriter({ custom? })` typed for HTML and SVG `DomNode`s (transform, opacity, `z` -> rounded `z-index`, CSS vars, exclusive custom property writers), and `composeWriters()`, which clear what a pose stops carrying.
 - **`tools`:** `record` and `replay` (including scheduled `release` `at`), and the bin's `check`, `replay` and `render` (concurrent `check`/`replay` sessions, batched `virtualSession`, deterministic `beginFrame` capture, `pageerror` check, `--verify`, `--loop`, `--sheet`).
-- **Gaps plan:** `plan/gaps-plan.md` is the active plan (Gaps 1–24); Gap 1 (`follow` / `world.poseOf`) and Batches A (Gaps 5, 6, 12, 13, 20, 21) and B (Gaps 4, 10, 14, 15) are `done`; Gaps 2, 3, 7–9, 11, 16–19, 22–24 are `open` in Batches C–E.
+- **Gaps plan:** `plan/gaps-plan.md` is the active plan (Gaps 1–25); Gap 1 (`follow` / `world.poseOf`) and Batches A (Gaps 5, 6, 12, 13, 20, 21) and B (Gaps 4, 10, 14, 15) are `done`; Gaps 2, 3, 7–9, 11, 16–19, 22–25 are `open` in Batches C–E.
 - **Measure (`measure/`):** in-repo harness holding `briefs/jar.md`, `briefs/reel.md`, `briefs/showcase.md` (identical 22 s, 6-act, 50-part storyboard including ink line and helix), `score-jar.mjs`, `score-showcase.mjs` (verified in Chromium by `test/measure/score-showcase.test.ts`), `count.py` (Claude and Antigravity transcripts) and `results.md`.
 - **Gates:** `npm run check` (`format:check`, `typecheck`, `build`, `test`) runs locally and in CI (`.github/workflows/ci.yml`); `npm run examples` passes locally.
 - **Recorded runs (Jar & Reel, Sonnet 5.5 at medium effort; start context ~41.6k):**
@@ -38,4 +38,4 @@ Current project state only. Replace stale entries rather than append history.
 
 ## Next in line
 
-- **Next session (`plan/gaps-plan.md`):** merge `batch-b`, then decide and build Batch C (Gaps 16, 17, 22: scroll values, scroll verification, readiness gate).
+- **Next session (`plan/gaps-plan.md`):** merge `batch-b`, then decide and build Batch C (Gap 25: the engine survives a throwing move; then Gaps 16, 17, 22: scroll values, scroll verification, readiness gate).

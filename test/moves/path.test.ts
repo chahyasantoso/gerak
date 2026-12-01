@@ -148,6 +148,17 @@ describe("along", () => {
     expect(Math.abs(turns[400] ?? 0)).toBeCloseTo(360, 0);
   });
 
+  it("turns rotate by the corner's own angle at a short segment, never the long way round", () => {
+    const hook = path("M 0 0 L 101 0 L 101 0.5 L 1 -1.25");
+    const turns = Array.from(
+      { length: 2001 },
+      (_, i) => at(along, i, from, { path: hook, ms: 2000, rotate: true }).rotate ?? Number.NaN,
+    );
+    for (let i = 1; i < turns.length; i += 1)
+      expect(Math.abs((turns[i] ?? 0) - (turns[i - 1] ?? 0))).toBeLessThan(92);
+    expect(turns[2000]).toBeCloseTo(181, 0);
+  });
+
   it("applies custom ease to the path share", () => {
     const straight = path("M 0 0 L 100 0");
     const mid = at(along, 50, from, { path: straight, ms: 100, ease: ease.quadIn });
