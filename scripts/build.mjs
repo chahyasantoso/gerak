@@ -2,11 +2,12 @@ import { spawnSync } from "node:child_process";
 import { rmSync } from "node:fs";
 import { createRequire } from "node:module";
 import { fileURLToPath } from "node:url";
+import { buildSync } from "esbuild";
 
 const root = fileURLToPath(new URL("..", import.meta.url));
 const tsc = createRequire(import.meta.url).resolve("typescript/bin/tsc");
 
-/** Empties dist/ and compiles src/ into it as JavaScript with declarations. */
+/** Empties dist/, compiles src/ with declarations, and bundles the browser entry. */
 export function build(log = console.log) {
   rmSync(`${root}dist`, { recursive: true, force: true });
   const run = spawnSync(process.execPath, [tsc, "-p", `${root}tsconfig.build.json`], {
@@ -16,6 +17,19 @@ export function build(log = console.log) {
   if (run.status !== 0) {
     log("FAIL build");
     log(`${run.stdout ?? ""}${run.stderr ?? ""}`.trimEnd());
+    return 1;
+  }
+  try {
+    buildSync({
+      entryPoints: [`${root}src/browser.ts`],
+      outfile: `${root}dist/gerak.browser.js`,
+      bundle: true,
+      format: "esm",
+      minify: false,
+    });
+  } catch (error) {
+    log("FAIL build");
+    log(error instanceof Error ? error.message : String(error));
     return 1;
   }
   return 0;

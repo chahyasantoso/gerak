@@ -25,6 +25,10 @@
     "./dom": {
       "types": "./dist/dom/index.d.ts",
       "default": "./dist/dom/index.js"
+    },
+    "./browser": {
+      "types": "./dist/browser.d.ts",
+      "default": "./dist/gerak.browser.js"
     }
   },
   "bin": {
@@ -50,6 +54,7 @@
   },
   "devDependencies": {
     "@types/node": "24.3.0",
+    "esbuild": "0.28.2",
     "playwright-core": "1.65.0",
     "prettier": "3.6.2",
     "typescript": "5.8.3",

@@ -120,3 +120,4 @@ export function composeWriters<N>(...writers: readonly Writer<N>[]): Writer<N> {
 
 export { ready } from "./ready.ts";
 export { reducedMotion, scrollValue, type Scroll, type ScrollOptions } from "./scroll.ts";
+export { splitText, type SplitTextBy, type SplitTextOptions } from "./text.ts";

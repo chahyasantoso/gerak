@@ -15,6 +15,8 @@ const engine = createEngine({ clock, writer: createDomWriter() }); // one per pa
 
 It is JavaScript with types, for a `<script type="module">` under a dev server that resolves bare imports (Vite).
 
+**Without a bundler:** map `"gerak"`, `"gerak/moves"` and `"gerak/dom"` to `dist/gerak.browser.js` (exported as `gerak/browser`) in a `<script type="importmap">`.
+
 ## Pose
 
 A pose is numbers by name, as an offset from where the page's layout puts the element: `x` and `y` in px,
@@ -162,6 +164,16 @@ scroll.cross(0.5, (direction) => (direction === "forward" ? openPanel() : closeP
   tools give up after 15 s. Under the tools' virtual time animation frames only run when a frame is drawn, so a
   promise that waits on `requestAnimationFrame` never settles.
 
+## Text
+
+- `splitText(node, { by? })` from `gerak/dom` (`by`: `"letters"` default, or `"words"`) collapses whitespace runs,
+  trims, keeps one visually hidden span of the text for assistive technology, and replaces the node's children with
+  `aria-hidden="true"` spans separated by spaces (`"letters"` wraps each word in `display: inline-block; white-space: nowrap`
+  holding one `display: inline-block` span per `Intl.Segmenter` grapheme). Returns the word or letter spans in reading
+  order; a later call re-splits the original text.
+- `stagger(i, count, { each, from? })` from `gerak/moves` returns `each` times item `i`'s distance from `from`
+  (`"start"` default, `"end"`, `"center"` with both middle items at 0 for an even `count`, or a numeric index).
+
 ## Same calls, same frames
 
 A pose depends only on the calls and the times they were made, never on which frames were drawn: a page draws the
@@ -201,6 +213,8 @@ with no leading slash. Each command exits 0 when clean, and its check is enough:
   `"clean": true` (no page errors, and `--verify` confirms a second pass produces the same bytes). `--loop` checks
   that at least two frames rendered and frame 0 matches the final frame byte-for-byte. `--sheet` writes a
   labelled contact sheet of up to 9 sampled frames into one PNG. Defaults: 1000 ms, 30 fps, 1280x720, `frames`.
+  `ffmpeg` reads `frames/frame-%05d.png` as an image sequence at `-framerate <fps>`, with an audio file as a second `-i`
+  input.
 - `npx gerak replay . index.html clicks.json` plays the script on virtual time at 60 and 30 fps and compares every
   shared frame; it takes `--sizes` too.
 
