@@ -9,12 +9,12 @@ An agent or developer building interactive pages, motion reels, ambient looping 
 | # | Layer | Gap | Today | How it closes | State |
 | --- | --- | --- | --- | --- | --- |
 | 1 | `core`, `moves` | One element follows, carries or attaches to another | A move can compute a leader's path itself, and loses it when the leader is re-aimed | `poseOf` and `follow` (spec below) | **done** |
-| 2 | `core`, `moves`, `dom` | A layout change (a list reorders, a container reflows) | A pose is an offset from layout, so the element jumps to its new place | `dom`'s `relayout` measures each element's layout place around the app's DOM change and starts the `shift` move on an `add` lane by the opposite of the move; `engine.draw()` writes it before any frame paints (Batch E) | **decided** |
-| 3 | `dom` | Reading where an element is now | `poseOf` gives its pose; its place on the page needs the DOM | `dom`'s `place(node)`: the centre of the node's layout box in page coordinates, its own pose taken out (Batch E) | **decided** |
+| 2 | `core`, `moves`, `dom` | A layout change (a list reorders, a container reflows) | A pose is an offset from layout, so the element jumps to its new place | `dom`'s `relayout` measures each element's layout place around the app's DOM change and starts the `shift` move on an `add` lane by the opposite of the move; `engine.draw()` writes it before any frame paints (Batch E) | **done** |
+| 3 | `dom` | Reading where an element is now | `poseOf` gives its pose; its place on the page needs the DOM | `dom`'s `place(node)`: the centre of the node's layout box in page coordinates, its own pose taken out (Batch E) | **done** |
 | 4 | `moves` | Paths: a cubic Bézier, an SVG path, even speed along a curve, tangent rotation | Every page hand-writes `path.getPointAtLength()`, speed mapping, and tangent angle math | `moves` gains `path(d)` and the `along` move: arc-length sampling with optional tangent `rotate` (spec below) | **done** |
 | 5 | `dom` | Non-style outputs & named DOM numbers: counters, SVG `d`, `clip-path`, colour, `z-index` | CSS variables carry numbers (`--draw`); integer `z-index`, text counters, and attribute/clip morphs need manual glue | `createDomWriter()` maps `z` to rounded `z-index`, delegates `options.custom` property writers exclusively, and `composeWriters()` composes writers | **done** |
 | 6 | `dom` | SVG elements in `DomWriter`'s types | Works at runtime, but `createDomWriter()` is typed for `HTMLElement` | Type `createDomWriter<N extends DomNode = DomNode>()` where `DomNode = Element & ElementCSSInlineStyle` so HTML and SVG elements need no cast | **done** |
-| 7 | `core` | A drag's release speed | A value gives the position, not the speed it was let go at | A value keeps its sets of the last 100 ms; `value.speed` reads them, and a run that takes over from a run on a value starts at that speed (Batch E) | **decided** |
+| 7 | `core` | A drag's release speed | A value gives the position, not the speed it was let go at | A value keeps its sets of the last 100 ms; `value.speed` reads them, and a run that takes over from a run on a value starts at that speed (Batch E) | **done** |
 | 8 | separate plan | Physics between elements: collisions, springs between parts | Not covered | Its own plan, when a brief needs it | open |
 | 9 | `dom`, separate package | 3D (`Dom3dWriter` / `ThreeWriter`), rigs & IK, and compositor hand-off | `engine-plan` excluded 3D/rigs/compositor; 2.5D needs manual projection; reels lack a 3D target | CSS 3D writer (`z`, `rotateX`, `rotateY`, `perspective`) in `dom`, `ThreeWriter` in its own package with 3D-to-DOM slot projection (`Lens3d`, `project3d`/`unproject3d`/`viewSize3d`, `fit: "contain"`), `Object3D.visible`, `scaleZ` in `core/compose.ts`, SwiftShader WebGL in `gerak render`, and 3D/canvas continuity checks (`motion5`'s 3D projection/rotation math can be copied with its tests when decided); rigs/IK and compositor hand-off wait for their own plans | open |
 | 10 | `moves` | Periodic and seamless-loop ambient moves | Hand-write trig and modulo wrapping per element (`Math.sin`, `% ms`) so `t = 0` matches `t = ms` | `moves` gains the `oscillate` move and the `loop(move, { ms })` combinator (spec below) | **done** |
@@ -42,7 +42,7 @@ Build only one gap (or small batch) at a time: move it to **decided** with its i
 - **Batch B — Motion vocabulary (`moves`):** Gaps 10, 4, 14, 15 (done, below).
 - **Batch C — Engine survives a throw, scrollytelling, readiness & verification (`core`, `dom`, `tools`):** Gaps 25, 16, 22, 17 (done, below).
 - **Batch D — Reels: timeline, text, browser bundle:** Gaps 18, 24, 19 (done, below).
-- **Batch E — Interaction: layout places, layout shifts, release speed:** Gaps 3, 2, 7 (decided, below).
+- **Batch E — Interaction: layout places, layout shifts, release speed:** Gaps 3, 2, 7 (done, below).
 - **Batch F — Specialized writers & separate plans:** Gaps 11, 9, 8, and 23 when a brief needs it.
 
 ## Batch D: reels play, loop and seek from one scene (done)
@@ -113,7 +113,7 @@ file with no bundler.
 | E30 | `stagger` gives `each` times the distance from each origin, with both middle items at 0 for an even `"center"`, and refuses bad input; `splitText` returns one span per word or grapheme in reading order, keeps the text readable to assistive technology once, wraps words so a line never breaks inside one but may break between them, keeps the space between words in a flex container, splits the original text again on a second call, and reads the new text once the app has replaced the node's children. | `moves` (`stagger.ts`), `dom` (`text.ts`) | `stagger.test.ts`; `text-browser.test.ts` in Chromium |
 | E31 | `dist/gerak.browser.js` has no `import`, exports every name the three entry points export, and runs an engine in Chromium on a page that maps the three specifiers to it with an import map. | packaging (`src/browser.ts`, `scripts/build.mjs`) | `bundle.test.ts` (names, no imports) and a Chromium page test |
 
-## Batch E: interaction keeps layout and release speed (decided)
+## Batch E: interaction keeps layout and release speed (done)
 
 An interactive page reorders a list, reflows a container, flies a card to another element's place, and throws what
 the pointer lets go of; each element stays where it was seen and keeps the speed it had.

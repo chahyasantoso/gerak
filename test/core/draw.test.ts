@@ -53,7 +53,7 @@ describe("E33: engine.draw() draws at now without clearing a scheduled tick", ()
     expect(writer.poseAt("a", 25)?.x).toBeCloseTo(15.625, 6);
   });
 
-  it("schedules a tick when none is scheduled and something moves", () => {
+  it("keeps the loop running when called mid-motion and leaves it idle when nothing moves", () => {
     const clock = createManualClock(0);
     const writer = createCollectingWriter<string>(clock);
     const engine = createEngine({ clock, writer });
@@ -66,8 +66,16 @@ describe("E33: engine.draw() draws at now without clearing a scheduled tick", ()
 
     el.run(slide, { to: { x: 100 }, ms: 100 });
     clock.step(50);
+    clock.set(70);
+    engine.draw();
+    const mid = writer.poseAt("a", 70)?.x ?? 0;
+    expect(mid).toBeGreaterThan(writer.poseAt("a", 66)?.x ?? 0);
+    expect(mid).toBeLessThan(100);
     expect(clock.pending()).toBe(true);
-    expect(writer.poseAt("a", 66)?.x).toBeCloseTo(50, 6);
+    clock.to(120);
+    expect(writer.poseAt("a", 120)?.x).toBe(100);
+    clock.step(16);
+    expect(clock.pending()).toBe(false);
   });
 
   it("recovers from a throwing move the same way a tick does", () => {
