@@ -133,10 +133,11 @@ Curves, each `(u) => number`: `ease.` `linear`, `sineIn`, `sineOut`, `sineInOut`
 ## Values
 
 `engine.value(n)` is a number the app provides (scroll, slider, drag); `value.set(n)` changes it, `value.current`
-reads it. `run(move, params, { time: value })` drives the move by the number instead of the clock: `t` is the
+reads it, and `value.speed` reads its rate of change in units per second from sets in the last 100 ms. `run(move, params, { time: value })` drives the move by the number instead of the clock: `t` is the
 number, and the run ends at the `set` that makes the move return `null`, resting at the number before; `scrub(move, { ms })` keeps it from ending, so the move plays backwards when
 the number falls. Every `ms` and `at` of a value run is in the number's units. Value runs let the loop sleep
-between `set` calls. A lane's `weight` can be a value.
+between `set` calls. A clock run that takes over from a value run (or from a follower of one) starts at the value's
+speed through the move. A lane's `weight` can be a value.
 
 ## Scroll
 

@@ -1,7 +1,7 @@
 import { applyLane, identity } from "./compose.ts";
 import { envelopeAt, type FadeEvent } from "./envelope.ts";
 import type { LaneMode, Pose, Start } from "./types.ts";
-import { valueAt, type ValueState } from "./value.ts";
+import { readValue, sampleTime, valueAt, withSample, type ValueState } from "./value.ts";
 
 export type Step = (t: number, start: Start) => Pose | null;
 
@@ -106,7 +106,7 @@ function weightAt<N>(lane: LaneState<N>, time: number): number {
     case "fixed":
       return Math.min(1, Math.max(0, weight.n));
     case "value":
-      return Math.min(1, Math.max(0, valueAt(weight.value, time)));
+      return Math.min(1, Math.max(0, readValue(weight.value, time)));
   }
 }
 
@@ -226,7 +226,7 @@ function movePose(
     return pose;
   }
   if (!ended(learned, time)) {
-    const pose = step(valueAt(value, time), learned.start);
+    const pose = step(readValue(value, time), learned.start);
     if (pose !== null) return pose;
   }
   return learned.rest ?? pick(learned.start.pose, learned.props);
@@ -249,7 +249,7 @@ export function moving<N>(element: ElementState<N>, run: RunState<N>, time: numb
 }
 
 function ended(learned: Learned, time: number): boolean {
-  return learned.endedAt !== undefined && time >= learned.endedAt;
+  return learned.endedAt !== undefined && sampleTime(time) >= learned.endedAt;
 }
 
 /** Marks each run on `value` whose move returns null for the number set at `at` as ended there,
@@ -350,29 +350,31 @@ function learnMove<N>(
     for (const name of names) view[name] = own[name] ?? fallback(lane.mode, below, name);
     return view;
   };
-  const now = viewAt(at);
-  const before = viewAt(at - 1);
-  const speed: Pose = {};
-  for (const [name, value] of Object.entries(now))
-    speed[name] = (value - (before[name] ?? value)) * 1000;
-  const probe = segment.step(0, { at, pose: now, speed });
-  const props = new Set(probe === null ? [] : Object.keys(probe));
-  const held: Pose = {};
-  if (i > 0)
-    for (const [name, value] of Object.entries(runPose(element, run, at, i) ?? {}))
-      if (!props.has(name)) held[name] = value;
-  const begun: Start = { at, pose: pick(now, props), speed: pick(speed, props) };
-  const done = run.time !== undefined && segment.step(valueAt(run.time, at), begun) === null;
-  const learned: Learned = {
-    start: begun,
-    props,
-    held,
-    rest: undefined,
-    endedAt: done ? at : undefined,
-    seen: 0,
-  };
-  segment.learned = learned;
-  return learned;
+  return withSample(undefined, () => {
+    const now = viewAt(at);
+    const before = withSample(at, () => viewAt(at - 1));
+    const speed: Pose = {};
+    for (const [name, value] of Object.entries(now))
+      speed[name] = (value - (before[name] ?? value)) * 1000;
+    const probe = segment.step(0, { at, pose: now, speed });
+    const props = new Set(probe === null ? [] : Object.keys(probe));
+    const held: Pose = {};
+    if (i > 0)
+      for (const [name, value] of Object.entries(runPose(element, run, at, i) ?? {}))
+        if (!props.has(name)) held[name] = value;
+    const begun: Start = { at, pose: pick(now, props), speed: pick(speed, props) };
+    const done = run.time !== undefined && segment.step(readValue(run.time, at), begun) === null;
+    const learned: Learned = {
+      start: begun,
+      props,
+      held,
+      rest: undefined,
+      endedAt: done ? at : undefined,
+      seen: 0,
+    };
+    segment.learned = learned;
+    return learned;
+  });
 }
 
 function fallback(mode: LaneMode, below: Pose, name: string): number {

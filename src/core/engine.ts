@@ -32,7 +32,7 @@ import type {
   Weight,
   World,
 } from "./types.ts";
-import { createValueState, setValue, valueAt, type ValueState } from "./value.ts";
+import { createValueState, setValue, speedAt, valueAt, type ValueState } from "./value.ts";
 
 const MAIN = "main";
 const FULL: LaneWeight = { kind: "fixed", n: 1 };
@@ -463,6 +463,9 @@ export function createEngine<N>(options: EngineOptions<N>): Engine<N> {
       get current() {
         return valueAt(state, clock.now());
       },
+      get speed() {
+        return speedAt(state, clock.now());
+      },
       set: (n: number): void => {
         failed = undefined;
         const now = clock.now();
@@ -480,7 +483,7 @@ export function createEngine<N>(options: EngineOptions<N>): Engine<N> {
           false,
         );
         const previous = valueAt(state, now);
-        setValue(state, now, n, now - 1);
+        setValue(state, now, n, now - 200);
         recover(
           now,
           () => {

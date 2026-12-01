@@ -54,6 +54,8 @@ export interface Run<P> {
 
 export interface Value {
   readonly current: number;
+  /** Rate of change in units per second at now, from sets in the last 100 ms. */
+  readonly speed: number;
   set(n: number): void;
 }
 
