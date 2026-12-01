@@ -21,6 +21,11 @@ export interface KickParams extends SpringParams {
   readonly speed: Pose;
 }
 
+export interface ShiftParams extends SpringParams {
+  /** Offset in px added to `x` and/or `y` at the start, then sprung back to 0. */
+  readonly by: { readonly x?: number; readonly y?: number };
+}
+
 const STIFFNESS = 170;
 const DAMPING = 26;
 const REST = 1e-4;
@@ -69,4 +74,22 @@ export const kick: Move<KickParams> = (t, start, params) => {
     home[name] = start.pose[name] ?? 0;
   }
   return settle(t, home, speed, home, optionsOf("kick", params, params.speed));
+};
+
+/** Adds `by` to `x` and `y` at the start and springs each back to 0, keeping the speed it had. */
+export const shift: Move<ShiftParams> = (t, start, params) => {
+  const from: Pose = {};
+  const to: Pose = {};
+  const targets: Pose = {};
+  if (params.by.x !== undefined) {
+    targets.x = params.by.x;
+    from.x = (start.pose.x ?? 0) + params.by.x;
+    to.x = 0;
+  }
+  if (params.by.y !== undefined) {
+    targets.y = params.by.y;
+    from.y = (start.pose.y ?? 0) + params.by.y;
+    to.y = 0;
+  }
+  return settle(t, from, start.speed, to, optionsOf("shift", params, targets));
 };

@@ -118,6 +118,7 @@ export function composeWriters<N>(...writers: readonly Writer<N>[]): Writer<N> {
   return composed;
 }
 
+export { place, relayout, type Point, type RelayoutOptions } from "./layout.ts";
 export { ready } from "./ready.ts";
 export { reducedMotion, scrollValue, type Scroll, type ScrollOptions } from "./scroll.ts";
 export { scrubber, type ScrubberOptions } from "./scrubber.ts";
