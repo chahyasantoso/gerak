@@ -118,6 +118,32 @@ export function composeWriters<N>(...writers: readonly Writer<N>[]): Writer<N> {
   return composed;
 }
 
+/** Routes each node's writes and detaches to `a` when `is(node)` holds, else `b`, and flushes
+ * `a` then `b`. */
+export function routeWriters<A, B>(
+  is: (node: A | B) => node is A,
+  a: Writer<A>,
+  b: Writer<B>,
+): Writer<A | B> {
+  const routed: { -readonly [K in keyof Writer<A | B>]: Writer<A | B>[K] } = {
+    write: (node, pose) => {
+      if (is(node)) a.write(node, pose);
+      else b.write(node, pose);
+    },
+    detach: (node) => {
+      if (is(node)) a.detach(node);
+      else b.detach(node);
+    },
+  };
+  if (a.flush !== undefined || b.flush !== undefined) {
+    routed.flush = () => {
+      a.flush?.();
+      b.flush?.();
+    };
+  }
+  return routed;
+}
+
 export { place, relayout, type Point, type RelayoutOptions } from "./layout.ts";
 export { ready } from "./ready.ts";
 export { reducedMotion, scrollValue, type Scroll, type ScrollOptions } from "./scroll.ts";

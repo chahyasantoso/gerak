@@ -21,15 +21,17 @@ It is JavaScript with types, for a `<script type="module">` under a dev server t
 
 A pose is numbers by name, as an offset from where the page's layout puts the element: `x` and `y` in px,
 `rotate` in degrees clockwise, `scale`, `scaleX`, `scaleY`, `opacity`, `z` as rounded integer `z-index`, and any
-other name `n`, which the writer puts on the element as the CSS variable `--n`. The transform is written as translate,
-rotate, then the scales, around the element's CSS `transform-origin`.
+other name `n`, which the writer puts on the element as the CSS variable `--n` (`scaleZ` multiplies on `add` lanes
+like the other scales). The transform is written as translate, rotate, then the scales, around the element's CSS
+`transform-origin`.
 
 - `createDomWriter({ custom? })` accepts HTML and SVG elements, sets inline `transform`, `opacity`, `z-index` and `--n`,
   delegates keys in `custom` exclusively (passing `undefined` once when dropped), and clears properties when a pose
   stops carrying them. Do not set `transform` or `opacity` yourself on a moved element and give it no CSS
   `transition` on them; a layout transform goes on a wrapper.
-- `composeWriters(...writers)` combines writers across `write`, `detach` and optional `flush`; custom `Writer`s may
-  implement `flush()` to run once at the end of dirty ticks after all writes and detaches.
+- `composeWriters(...writers)` combines writers across `write`, `detach` and optional `flush`; `routeWriters(is, a, b)`
+  routes each node's `write` and `detach` to `a` when `is(node)` holds or `b` otherwise, and flushes `a` then `b`.
+  Custom `Writer`s may implement `flush()` to run once at the end of dirty ticks after all writes and detaches.
 
 ## Elements and runs
 
@@ -74,7 +76,7 @@ card.run(sway, { amp: 4 }, { lane: "wobble" });                 // an undeclared
 - Lanes compose from the lowest `order` up over the rest pose; `main` is `{ mode: "replace", order: 0 }`, and a lane
   declared without an order goes above those before it.
 - A `replace` lane blends its properties over what is below: `below + (lane - below) * weight`. An `add` lane
-  combines into what is below: `scale`, `scaleX`, `scaleY` and `opacity` multiply, other numbers add.
+  combines into what is below: `scale`, `scaleX`, `scaleY`, `scaleZ` and `opacity` multiply, other numbers add.
 - `weight` is 0 to 1, a number or an engine value. Declaring a lane again changes its mode and order and keeps its
   weight unless given.
 - A run starts from its own lane's pose and speed; a property its lane has not written starts from what is below in
@@ -127,6 +129,9 @@ Curves, each `(u) => number`: `ease.` `linear`, `sineIn`, `sineOut`, `sineInOut`
 - `wrap(t, ms)`: `t` wrapped into `[0, ms)`, so `0` and `k * ms` give the same bits.
 - `spring(offset, speed, seconds, options)`: Where a spring is, `seconds` after it left `offset` from its goal at `speed`, and how fast it goes.
 - `springMemory(options, rest)`: Seconds until what a spring was doing shrinks below `rest` of its size, at half its decay rate to cover ringing.
+- `project3d(point, lens, stage)`: Where a world point lands on `stage`, in px from its top left; `visible` is false behind `lens`.
+- `unproject3d(point, lens, stage, depth)`: The world point that `project3d` draws at `point` on `stage`, `depth` along the view from `lens`.
+- `viewSize3d(lens, stage, depth)`: Visible world-unit width, height, and units per CSS px at `depth` in front of `lens`.
 
 <!-- end of moves -->
 
@@ -169,9 +174,10 @@ scroll.cross(0.5, (direction) => (direction === "forward" ? openPanel() : closeP
 
 ## Layout
 
-- `place(node)` from `gerak/dom` returns `{ x, y }`, the centre of `node`'s layout box in page coordinates
+- `place(node, origin?)` from `gerak/dom` returns `{ x, y }`, the centre of `node`'s layout box in page coordinates
   (`getBoundingClientRect` centre plus `scrollX`/`scrollY`), with `node`'s own inline `transform` removed and
-  restored during the call (an SVG `transform` attribute stays counted; ancestors' poses stay counted).
+  restored during the call (an SVG `transform` attribute stays counted; ancestors' poses stay counted). With `origin`,
+  it subtracts `origin`'s layout top left (with `origin`'s own inline `transform` also removed and restored).
 - `relayout(engine, elements, change, { lane?, stiffness?, damping? })` from `gerak/dom` measures `place` of each
   connected element's node before and after `change()`, subtracts the move of each node's nearest ancestor in
   `elements`, runs `shift` with `by` the opposite on `lane` (default `"layout"`, an `add` lane when new) for every

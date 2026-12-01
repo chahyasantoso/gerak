@@ -31,19 +31,20 @@ describe("E3: lanes compose by order, replace lanes by weight, add lanes by one 
     expect(read(b, node, "opacity", 50, REST)).toBeCloseTo(0.4, 12);
   });
 
-  it("an add lane multiplies scale, scaleX and scaleY, over the rest pose where main writes none", () => {
+  it("an add lane multiplies scale, scaleX, scaleY and scaleZ, over the rest pose where main writes none", () => {
     const b = bench();
     const node: Node = { name: "pulsed" };
-    const rest: Pose = { scale: 2, scaleX: 1, scaleY: 1 };
+    const rest: Pose = { scale: 2, scaleX: 1, scaleY: 1, scaleZ: 2 };
     const el = b.engine.element(node, rest);
     el.lane("pulse", { mode: "add" });
     el.run(hold, { pose: { scaleX: 3 } });
-    el.run(hold, { pose: { scale: 1.5, scaleX: 0.5, scaleY: 4 } }, { lane: "pulse" });
+    el.run(hold, { pose: { scale: 1.5, scaleX: 0.5, scaleY: 4, scaleZ: 0.5 } }, { lane: "pulse" });
     drive(b.clock, MS);
 
     expect(read(b, node, "scale", 50, rest)).toBe(3);
     expect(read(b, node, "scaleX", 50, rest)).toBe(1.5);
     expect(read(b, node, "scaleY", 50, rest)).toBe(4);
+    expect(read(b, node, "scaleZ", 50, rest)).toBe(1);
   });
 
   it("a replace lane at weight 0.3 goes 30% of the way, and what it does not write shows through", () => {

@@ -194,6 +194,34 @@ describe("E32: place in Chromium", () => {
     expect(result.p.y).toBeCloseTo(155, 2);
     expect(result.restored).toBe("translate(80px, -40px) rotate(45deg) scale(2)");
   });
+
+  it("E37: place(node, origin) is place(node) minus origin's layout top left, ignoring origin's own inline transform", async () => {
+    const result = await page.evaluate(() => {
+      const { place } = Reflect.get(window, "__api");
+      const box = document.getElementById("box");
+      const svg = document.getElementById("svg");
+      if (!box || !svg) throw new Error("missing nodes");
+
+      svg.style.setProperty("transform", "translate(45px, -30px) scale(1.5)", "important");
+      window.scrollTo({ left: 25, top: 35, behavior: "instant" });
+
+      const fromPage = place(box);
+      const fromOrigin = place(box, svg);
+      const afterTransform = svg.style.getPropertyValue("transform");
+      const afterPriority = svg.style.getPropertyPriority("transform");
+      svg.style.removeProperty("transform");
+
+      return { fromPage, fromOrigin, afterTransform, afterPriority };
+    });
+
+    // box centre is (130, 100); svg layout top-left is (300, 100) => (-170, 0)
+    expect(result.fromPage.x).toBeCloseTo(130, 2);
+    expect(result.fromPage.y).toBeCloseTo(100, 2);
+    expect(result.fromOrigin.x).toBeCloseTo(-170, 2);
+    expect(result.fromOrigin.y).toBeCloseTo(0, 2);
+    expect(result.afterTransform).toBe("translate(45px, -30px) scale(1.5)");
+    expect(result.afterPriority).toBe("important");
+  });
 });
 
 describe("E33: relayout in Chromium", () => {

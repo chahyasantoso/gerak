@@ -15,20 +15,33 @@ export interface RelayoutOptions extends SpringParams {
 const THRESHOLD = 0.01;
 const DEFAULT_LANE = "layout";
 
-/** The centre of `node`'s layout box in page coordinates, with its own inline `transform` ignored. */
-export function place(node: DomNode): Point {
+function withoutInlineTransform<T>(node: DomNode, read: () => T): T {
   const value = node.style.getPropertyValue("transform");
   const priority = node.style.getPropertyPriority("transform");
   if (value !== "") node.style.removeProperty("transform");
   try {
+    return read();
+  } finally {
+    if (value !== "") node.style.setProperty("transform", value, priority);
+  }
+}
+
+/** The centre of `node`'s layout box in page px, or from `origin`'s layout top left, ignoring own
+ * inline `transform`s. */
+export function place(node: DomNode, origin?: DomNode): Point {
+  const centre = withoutInlineTransform(node, () => {
     const rect = node.getBoundingClientRect();
     return {
       x: rect.left + rect.width / 2 + window.scrollX,
       y: rect.top + rect.height / 2 + window.scrollY,
     };
-  } finally {
-    if (value !== "") node.style.setProperty("transform", value, priority);
-  }
+  });
+  if (origin === undefined) return centre;
+  const topLeft = withoutInlineTransform(origin, () => {
+    const rect = origin.getBoundingClientRect();
+    return { x: rect.left + window.scrollX, y: rect.top + window.scrollY };
+  });
+  return { x: centre.x - topLeft.x, y: centre.y - topLeft.y };
 }
 
 /** Measures `elements` around `change()`, shifts each moved element back on an `add` lane, and draws. */

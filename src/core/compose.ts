@@ -1,6 +1,6 @@
 import type { LaneMode, Pose } from "./types.ts";
 
-const MULTIPLIED: ReadonlySet<string> = new Set(["scale", "scaleX", "scaleY", "opacity"]);
+const MULTIPLIED: ReadonlySet<string> = new Set(["scale", "scaleX", "scaleY", "scaleZ", "opacity"]);
 
 /** Whether an `add` lane multiplies this property rather than adding to it. */
 export function multiplies(name: string): boolean {
