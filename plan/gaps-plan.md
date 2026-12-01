@@ -129,40 +129,59 @@ the same way twice in `gerak render`.
   cases of `test/stage3d.test.ts` and `test/rotation3d.test.ts`, renamed `rotation*` to `rotate*`. The turn is
   `Rz·Rx·Ry` (Three.js Euler order `"ZXY"`); `space3d.ts` is the one owner of that order and exports it as
   `EULER_ORDER_3D`. Nothing else from `motion5`.
+- **`moves`, the lens's aspect.** `Lens3d` also takes `aspect?`; `project3d`, `unproject3d` and `viewSize3d` use it,
+  else `stage.width / stage.height`.
 - **`three`, `createThreeWriter`.** A new folder `src/three`, exported as `gerak/three`; `three` is an optional peer
-  dependency and an exact devDependency; `src/three` imports `three`, `core` and `moves`, and nothing else imports
-  `src/three` (the browser bundle leaves it out). `createThreeWriter(options: { render: () => void }): Writer<Object3D>`:
-  - The first write to an object captures its rest: position, quaternion, scale, `visible`.
-  - Every write sets the object from its rest and the whole pose, so a key the pose stops carrying returns to rest:
-    position = rest + (`x`, `y`, `z`) in the parent's units (Three.js axes, `y` up); quaternion = rest ·
-    Euler(`rotateX`, `rotateY`, `rotate` in degrees, order `EULER_ORDER_3D`); scale = rest × (`scale`·`scaleX`,
-    `scale`·`scaleY`, `scale`·`scaleZ`); `visible` = rest `visible` and `opacity` not 0.
-  - `opacity` multiplies the captured opacity of every material in the object's subtree and sets `transparent` while
-    below 1; dropping it restores each material's captured `opacity` and `transparent`. The first time a write gives
-    an object an opacity, each of its materials that a mesh outside its subtree also uses is cloned for it, so no
-    other object changes. Other keys are ignored.
-  - `detach` removes the object from its parent. `flush` calls `render()` once when anything was written or detached
-    since the last flush.
-- **`three`, `lensOf`.** `lensOf(camera: PerspectiveCamera): Lens3d` reads the camera's world position, its world turn
-  as `EULER_ORDER_3D` degrees, and its `fov`, so `project3d` with it agrees with what the camera draws.
-- **`dom`, `place` from an origin and `routeWriters`.** `place(node, origin?)`: with `origin`, the point is in px from
-  the top left of `origin`'s layout box (its own pose also taken out), for a canvas stage. `routeWriters(is, a, b)`
-  with `is: (node: A | B) => node is A` returns a `Writer<A | B>` that writes and detaches each node with the writer
-  `is` picks, and flushes `a` then `b`. A page with DOM elements and Three.js objects runs one engine on
-  `routeWriters(isDomNode, createDomWriter(), createThreeWriter(...))`, so a 3D object can `follow` a DOM element.
-- **Putting a 3D object on a DOM slot.** `unproject3d(place(slot, canvas), lensOf(camera), { width, height }, depth)`
-  is the world point drawn at the slot's centre; minus the object's rest position (in world units when its parent is
-  the scene) it is the pose. `viewSize3d(...).unitsPerPx` turns a slot's px size into world units for a `scale`.
-- **`tools`, WebGL.** Every Chromium the tools launch draws WebGL in software (SwiftShader), with the flags this needs
-  on the pinned Chromium, so `check`, `replay` and `render` see a Three.js canvas; `render`'s deterministic frames stay
-  byte-identical.
+  dependency, and `three` and `@types/three` are exact devDependencies; `src/three` imports `three`, `core` and
+  `moves`, and nothing else imports `src/three` (the browser bundle leaves it out).
+  `createThreeWriter(options: { render: () => void }): Writer<Object3D>`:
+  - **Rest.** The first write to an object captures its rest: position, quaternion, scale, `visible`. The engine's
+    rest pose is an offset from it, so `engine.element(object, {})` leaves the object where the app put it.
+  - **Transform.** Every write sets the object from its rest and the whole pose, so a key the pose stops carrying
+    returns to rest. Position = rest + (`x`, `y`, `z`) in the parent's units and axes (Three.js: `y` up, `z` toward
+    the viewer). Quaternion = rest · Euler(`rotateX`, `rotateY`, `rotate` in degrees, order `EULER_ORDER_3D`): the
+    turn is in the object's own axes after its rest turn, counter-clockwise seen from `+z` for `rotate`; a model that
+    needs turning about other axes goes in a `Group` the engine moves. Scale = rest × (`scale`·`scaleX`,
+    `scale`·`scaleY`, `scale`·`scaleZ`).
+  - **Opacity.** `u = clamp(opacity, 0, 1)`. The first write that carries `opacity` clones every material of the
+    object's meshes (a `Material[]` element by element), so no other object changes; a descendant this writer also
+    writes is not part of the object's meshes, and keeps its own. Each clone gets `opacity = captured × u` and
+    `transparent = captured transparent || u < 1`, with `needsUpdate` set when `transparent` changes; dropping
+    `opacity` restores both. A mesh whose material the app replaced since is captured again. `visible` = rest
+    `visible` and not (`opacity` given and `u` is 0). `detach` disposes the clones.
+  - Other keys are ignored. `detach` removes the object from its parent. `flush` calls `render()` once when anything
+    was written or detached since the last flush. A canvas resize clears it with no pose change, so the page calls
+    `render()` itself after `renderer.setSize`.
+- **`three`, `lensOf`.** `lensOf(camera: PerspectiveCamera): Lens3d` updates the camera's world matrix, then reads its
+  world position, its world turn as `EULER_ORDER_3D` degrees, `getEffectiveFOV()` and `aspect`, so `project3d` with it
+  agrees with what the camera draws.
+- **`dom`, `place` from an origin and `routeWriters`.** `place(node, origin?)`: with `origin`, both nodes' inline
+  transforms are taken out together and the point is in px from the top left of `origin`'s content box (inside its
+  border), for a canvas stage. `place` reads the page as it is now, so it is read when the page is set up, resized or
+  scrolled to the point that matters, never inside a move. `routeWriters(is, a, b)` with
+  `is: (node: A | B) => node is A` returns a `Writer<A | B>` that writes and detaches each node with the writer `is`
+  picks, and flushes `a` then `b`; `isDomNode(node: unknown): node is DomNode` is the guard for DOM nodes. A page
+  with DOM elements and Three.js objects runs one engine on
+  `routeWriters(isDomNode, createDomWriter(), createThreeWriter(...))`: one clock, one timeline, lanes and `follow`
+  within each kind. A DOM pose is px with `y` down and `rotate` clockwise; a Three.js pose is world units with `y`
+  up and `rotate` counter-clockwise, so a move that reads a DOM element's pose for a 3D object converts it
+  (`x · unitsPerPx`, `-y · unitsPerPx`, `-rotate`).
+- **Putting a 3D object on a DOM slot.** With `stage = { width: canvas.clientWidth, height: canvas.clientHeight }`
+  (CSS px, not the drawing buffer) and `depth` the object's rest depth from `project3d`,
+  `unproject3d(place(slot, canvas), lensOf(camera), stage, depth)` is the world point drawn at the slot's centre; minus
+  the object's rest position (when its parent is the scene) it is the pose. `viewSize3d(...).unitsPerPx` times a slot's
+  px size is its size in world units.
+- **`tools`, WebGL.** Every Chromium the tools launch draws WebGL in software: `--use-gl=angle`,
+  `--use-angle=swiftshader`, `--enable-unsafe-swiftshader`. The deterministic launch adds `--deterministic-mode` and
+  `--enable-begin-frame-control` and no longer passes `--disable-gpu`. `render` makes the page's WebGL work finish
+  before each captured frame, so its frames stay byte-identical with a Three.js canvas.
 
 | # | Invariant | Owner | Test |
 | --- | --- | --- | --- |
-| E35 | The copied projection cases hold; for random lenses and points, `project3d` with `lensOf(camera)` agrees with Three.js's own projection through that camera within 1e-6 of the stage, and `unproject3d` inverts it. | `moves` (`space3d.ts`) | `space3d.test.ts` (copied cases); `test/three/lens.test.ts` in Node |
-| E36 | A written rest pose leaves the object exactly at its captured rest; each key moves, turns or scales as specified and returns to rest when dropped; `opacity` scales and restores materials and never changes an object outside the subtree that shared a material; `flush` renders once per tick that wrote or detached and never on an idle tick; `detach` removes the object. | `three` (`createThreeWriter`) | `test/three/writer.test.ts` in Node with a real engine and the manual clock |
-| E37 | `routeWriters` sends each node's writes and detaches to the writer `is` picks and flushes both in order; `place(node, origin)` is `place(node)` minus `origin`'s layout top left. | `dom` | `writer.test.ts`; `layout-browser.test.ts` |
-| E38 | A page with a Three.js scene renders twice to the same bytes under `gerak render --verify` with no page error, and a cookie put on a DOM slot through `unproject3d` draws its centre within 1 px of the slot's centre. | `tools`, `three` | `page-tools.test.ts` with a Three.js fixture page |
+| E35 | The copied projection cases hold; for random lenses (aspect given or not) and points, `project3d` with `lensOf(camera)` agrees with Three.js's own projection through that camera within 1e-6 of the stage, also before the camera has rendered and with a camera aspect unlike the stage's, and `unproject3d` inverts it. | `moves` (`space3d.ts`), `three` (`lensOf`) | `space3d.test.ts`; `test/three/lens.test.ts` in Node |
+| E36 | `engine.element(object, {})` leaves the object exactly at its captured rest; each key moves, turns or scales as specified and returns to rest when dropped; `opacity` clamps, scales and restores each material (arrays too), keeps a material transparent at rest transparent, never changes another object sharing a material (also when written before it is in a scene), and leaves a written descendant's own opacity alone; `flush` renders once per tick that wrote or detached and never on an idle tick; `detach` removes the object and disposes its clones. | `three` (`createThreeWriter`) | `test/three/writer.test.ts` in Node with a real engine and the manual clock |
+| E37 | `routeWriters` sends each node's writes and detaches to the writer `is` picks and flushes both in order; `place(node, origin)` is the node's layout centre from `origin`'s content-box top left, also when both carry a pose and `origin` has a border. | `dom` | `writer.test.ts`; `layout-browser.test.ts` |
+| E38 | A page with a Three.js scene renders twice to the same bytes under `gerak render --verify` with no page error, `check` and `replay` load it with no page error, the existing render tests stay byte-identical, and a cookie put on a DOM slot through `unproject3d` (canvas at device pixel ratio 2) draws its centre within 1 px of the slot's centre. | `tools`, `three` | `page-tools.test.ts` with a Three.js fixture page |
 
 ## Batch E: interaction keeps layout and release speed (done)
 
