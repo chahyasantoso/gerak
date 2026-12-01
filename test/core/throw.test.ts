@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { Move, Pose } from "../../src/core/index.ts";
 import { easeTo, follow, loop, scrub, springTo } from "../../src/moves/index.ts";
+import { createEngine, createManualClock } from "../../src/core/index.ts";
 import { bench, read, type Node } from "./bench.ts";
 
 const REST: Pose = { x: 0, y: 0 };
@@ -102,5 +103,69 @@ describe("E23: a throwing move in a tick or value.set drops only its run and kee
     expect(() => handle.stop()).not.toThrow();
     expect(() => b.clock.step(50)).not.toThrow();
     expect(read(b, node, "x", 500, REST)).toBe(0);
+  });
+
+  it("draws again an element whose run was dropped after it was written in the same tick", () => {
+    const b = bench();
+    const leaderNode: Node = { name: "written-first" };
+    const readerNode: Node = { name: "reads-the-past" };
+    const leader = b.engine.element(leaderNode, REST);
+    const reader = b.engine.element(readerNode, REST);
+
+    let armed = false;
+    const failsWhenArmed: Move<null> = (t) => {
+      if (armed) throw new Error("leader failed");
+      return { x: t };
+    };
+    const armsThenReads: Move<{ readonly target: { readonly id: number } }> = (
+      t,
+      start,
+      params,
+      world,
+    ) => {
+      if (t < 80) return { y: 0 };
+      armed = true;
+      world.poseOf(params.target, start.at + t);
+      return null;
+    };
+
+    const v = b.engine.value(50);
+    leader.run(failsWhenArmed, null, { time: v });
+    reader.run(armsThenReads, { target: leader }, { at: 20 });
+    b.clock.to(50);
+    expect(() => b.clock.to(100)).toThrow("leader failed");
+
+    // The idle leader was drawn at x 50 this tick before its run was dropped; the next tick draws its rest.
+    expect(read(b, leaderNode, "x", 100, REST)).toBe(50);
+    expect(b.clock.pending()).toBe(true);
+    b.clock.step(16);
+    expect(read(b, leaderNode, "x", 116, REST)).toBe(0);
+  });
+
+  it("finishes removing an element whose exit throws after it was composed in the same tick", () => {
+    const clock = createManualClock(0);
+    let armed = false;
+    const written: Pose[] = [];
+    const engine = createEngine<Node>({
+      clock,
+      writer: {
+        write: (_node, pose) => {
+          written.push(pose);
+          armed = true;
+        },
+        detach: () => undefined,
+      },
+    });
+    const el = engine.element({ name: "leaving" }, REST);
+    armed = false;
+    const exit: Move<null> = (t) => {
+      if (armed && t > 0) throw new Error("exit failed");
+      return { x: t };
+    };
+    el.remove(exit, null);
+    // compose writes (which arms the exit), then moving() evaluates the exit and it throws.
+    expect(() => clock.to(10)).toThrow("exit failed");
+    expect(() => clock.step(16)).not.toThrow();
+    expect(clock.pending()).toBe(false);
   });
 });

@@ -7,8 +7,8 @@ export interface ScrollOptions {
   readonly container?: Element;
   /** The element whose travel through the view the number measures; default the whole scroll range. */
   readonly section?: Element;
-  /** `pass`: 0 as the section enters the view's bottom, 1 as it leaves its top (default). `pin`: 0 when its top
-   * meets the view's top, 1 when its bottom meets the view's bottom, where a sticky child stays pinned. */
+  /** `pass` (default): 0 as the section enters the view, 1 as it leaves. `pin`: 0 when its top meets the
+   * view's top, 1 when its bottom meets the view's bottom. */
   readonly span?: "pass" | "pin";
 }
 
@@ -82,6 +82,7 @@ export function scrollValue(
       value.set(next);
     } finally {
       for (const entry of [...crossings]) {
+        if (!crossings.has(entry)) continue;
         if (prev < entry.at && next >= entry.at) entry.listener("forward");
         else if (prev >= entry.at && next < entry.at) entry.listener("back");
       }

@@ -154,6 +154,13 @@ export function createEngine<N>(options: EngineOptions<N>): Engine<N> {
     for (const element of elements) learnStarted(element, now);
   };
 
+  /** The run the last throw was blamed on, clearing the mark. */
+  const takeFailed = (): RunState<N> | undefined => {
+    const run = failed;
+    failed = undefined;
+    return run;
+  };
+
   const recover = <T>(
     now: number,
     work: () => T,
@@ -165,9 +172,9 @@ export function createEngine<N>(options: EngineOptions<N>): Engine<N> {
       try {
         return work();
       } catch (error) {
-        let bad = failed;
-        failed = undefined;
-        if (bad === undefined) throw error;
+        let bad = takeFailed();
+        // A dropped run never runs again, so its mark here would only repeat the same throw.
+        if (bad === undefined || bad.dropped) throw error;
         onError(error);
         while (bad !== undefined) {
           drop(bad);
@@ -176,9 +183,8 @@ export function createEngine<N>(options: EngineOptions<N>): Engine<N> {
             relearn(now);
             break;
           } catch (next) {
-            bad = failed;
-            failed = undefined;
-            if (bad === undefined) throw next;
+            bad = takeFailed();
+            if (bad === undefined || bad.dropped) throw next;
           }
         }
       }
@@ -191,8 +197,10 @@ export function createEngine<N>(options: EngineOptions<N>): Engine<N> {
     const now = clock.now();
     let again = false;
     let caught: { readonly error: unknown } | undefined;
+    // A drop can change elements already written this tick, so the next tick draws them again.
     const onError = (error: unknown): void => {
       caught ??= { error };
+      again = true;
     };
     const leaving: ElementState<N>[] = [];
     for (const element of [...elements]) {
@@ -206,11 +214,11 @@ export function createEngine<N>(options: EngineOptions<N>): Engine<N> {
         element.written = pose;
         dirty = true;
       }
-      const exit = element.exit.runs[0];
-      if (
-        element.removing &&
-        (exit === undefined || !recover(now, () => moving(element, exit, now), onError, true))
-      ) {
+      const exitMoving = (): boolean => {
+        const exit = element.exit.runs[0];
+        return exit !== undefined && moving(element, exit, now);
+      };
+      if (element.removing && !recover(now, exitMoving, onError, true)) {
         leaving.push(element);
         continue;
       }
