@@ -7,7 +7,8 @@ export interface ScrubOptions {
   readonly ms: number;
 }
 
-/** Clamps `t` to `[0, ms]` so a value-driven run never ends and can play backwards; throws if `move` returns null inside `[0, ms]`. */
+/** Clamps `t` to `[0, options.ms]` (`{ ms }`) so a value-driven run never ends and plays backwards when
+ * the value falls; throws if `move` returns null inside `[0, ms]`. */
 export function scrub<P>(move: Move<P>, options: ScrubOptions): Move<P> {
   checkMs("scrub", options.ms);
   return (t, start, params, world) => {

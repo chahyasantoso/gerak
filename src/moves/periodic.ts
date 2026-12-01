@@ -5,14 +5,14 @@ import { wrap } from "./math/numbers.ts";
 export interface OscillateParams {
   /** Peak offset added to each named property's start value. */
   readonly by: Pose;
-  /** Period of one full cycle, in ms; above 0. */
+  /** Period of one full cycle, in the run's time units; above 0. */
   readonly ms: number;
   /** Starting share of the period; default 0. */
   readonly phase?: number;
 }
 
 export interface LoopOptions {
-  /** Period of one full cycle, in ms; above 0. */
+  /** Period of one full cycle, in the run's time units; above 0. */
   readonly ms: number;
 }
 
@@ -29,7 +29,8 @@ export const oscillate: Move<OscillateParams> = (t, start, params) => {
   return pose;
 };
 
-/** Repeats `move` every `ms` from the run's start; never ends, and throws if `move` ends before `ms`. */
+/** Repeats `move` every `options.ms` (`{ ms }`, in the run's time units) from the run's start; never ends,
+ * and throws if `move` ends before `ms`. */
 export function loop<P>(move: Move<P>, options: LoopOptions): Move<P> {
   checkMs("loop", options.ms);
   return (t, start, params, world) => {
