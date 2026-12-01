@@ -1,0 +1,419 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>gerak — Continuous Motion Scrollytelling</title>
+    <script>
+      if (!window.matchMedia("(prefers-reduced-motion: reduce)").matches) {
+        document.documentElement.classList.add("has-motion");
+      }
+    </script>
+    <style>
+      :root {
+        --bg-night: #080b14;
+        --ink: #f5f2eb;
+        --muted: rgba(245, 242, 235, 0.68);
+        --cyan: #38bdf8;
+        --amber: #fb923c;
+        --gold: #fde047;
+      }
+      * {
+        box-sizing: border-box;
+      }
+      html {
+        scroll-behavior: smooth;
+      }
+      body {
+        margin: 0;
+        background: var(--bg-night);
+        color: var(--ink);
+        font-family:
+          "Inter",
+          system-ui,
+          -apple-system,
+          sans-serif;
+        overflow-x: hidden;
+      }
+
+      /* Top scroll progress bar driven by gerak --progress */
+      .progress-bar {
+        position: fixed;
+        top: 0;
+        left: 0;
+        right: 0;
+        height: 3px;
+        background: linear-gradient(90deg, var(--cyan), var(--amber), var(--gold));
+        transform-origin: 0 50%;
+        z-index: 50;
+      }
+
+      /* Sticky / Fixed visual stage behind the editorial copy */
+      .stage-viewport {
+        position: fixed;
+        inset: 0;
+        overflow: hidden;
+        pointer-events: none;
+        z-index: 1;
+      }
+      .backdrop-night {
+        position: absolute;
+        inset: 0;
+        background:
+          radial-gradient(circle at 74% 40%, rgba(56, 189, 248, 0.16), transparent 52%),
+          radial-gradient(circle at 20% 78%, rgba(99, 102, 241, 0.14), transparent 52%), #080b14;
+      }
+      .grid-bg {
+        position: absolute;
+        inset: -80px;
+        background-image:
+          linear-gradient(rgba(255, 255, 255, 0.03) 1px, transparent 1px),
+          linear-gradient(90deg, rgba(255, 255, 255, 0.03) 1px, transparent 1px);
+        background-size: 56px 56px;
+      }
+      .portal-wipe {
+        position: absolute;
+        right: 22%;
+        top: 44%;
+        width: 80px;
+        height: 80px;
+        border-radius: 50%;
+        background: radial-gradient(circle, #fb923c 0%, #e11d48 58%, #1a0f1f 100%);
+      }
+      .backdrop-horizon {
+        position: absolute;
+        inset: 0;
+        background:
+          radial-gradient(circle at 75% 32%, rgba(251, 146, 60, 0.32), transparent 50%),
+          radial-gradient(circle at 22% 76%, rgba(244, 63, 94, 0.18), transparent 52%),
+          linear-gradient(180deg, #160d20 0%, #241122 58%, #150b16 100%);
+      }
+      .sun-orb {
+        position: absolute;
+        right: 14%;
+        top: 16%;
+        width: 180px;
+        height: 180px;
+        border-radius: 50%;
+        background: linear-gradient(180deg, #fde047, #fb923c);
+        box-shadow: 0 0 90px rgba(251, 146, 60, 0.45);
+      }
+      .ground-line {
+        position: absolute;
+        left: 0;
+        right: 0;
+        top: 72vh;
+        height: 1px;
+        background: linear-gradient(
+          90deg,
+          transparent,
+          rgba(255, 255, 255, 0.22) 20%,
+          rgba(255, 255, 255, 0.22) 80%,
+          transparent
+        );
+      }
+
+      /* SVG Path Ribbon */
+      .ribbon-svg {
+        position: absolute;
+        inset: 0;
+        width: 100%;
+        height: 100%;
+      }
+      .ribbon-path {
+        fill: none;
+        stroke: rgba(253, 224, 71, 0.72);
+        stroke-width: 3;
+        stroke-linecap: round;
+        stroke-dasharray: 100;
+        stroke-dashoffset: calc((1 - var(--draw, 0)) * 100);
+      }
+      .comet {
+        position: absolute;
+        left: -12px;
+        top: -5px;
+        width: 24px;
+        height: 10px;
+        border-radius: 999px;
+        background: linear-gradient(90deg, transparent, #fde047 55%, #ffffff);
+        box-shadow: 0 0 22px rgba(253, 224, 71, 0.9);
+      }
+
+      /* Continuous Stickman Subject (hip center anchored at 72vh - 56px) */
+      .rig {
+        position: absolute;
+        left: 0;
+        top: calc(72vh - 56px);
+        width: 0;
+        height: 0;
+        pointer-events: auto;
+        cursor: pointer;
+      }
+      .rig-hit {
+        position: absolute;
+        left: -34px;
+        top: -82px;
+        width: 68px;
+        height: 145px;
+      }
+      .limb,
+      .head,
+      .scarf {
+        pointer-events: none;
+      }
+      .limb {
+        position: absolute;
+        width: 6px;
+        margin-left: -3px;
+        border-radius: 999px;
+        background: #f8fafc;
+        box-shadow: 0 0 12px rgba(248, 250, 252, 0.25);
+        transform-origin: 50% 3px;
+      }
+      .torso {
+        top: -40px;
+        height: 44px;
+        transform-origin: 50% 41px;
+      }
+      .head {
+        position: absolute;
+        left: 50%;
+        top: -26px;
+        width: 24px;
+        height: 24px;
+        margin-left: -12px;
+        border-radius: 50%;
+        background: #f8fafc;
+        box-shadow: 0 0 16px rgba(248, 250, 252, 0.35);
+        transform-origin: 50% 24px;
+      }
+      .scarf {
+        position: absolute;
+        left: 50%;
+        top: 2px;
+        width: 24px;
+        height: 5px;
+        margin-left: -22px;
+        border-radius: 999px;
+        background: var(--amber);
+        transform-origin: 21px 2.5px;
+      }
+      .arm-upper {
+        left: 50%;
+        top: 6px;
+        height: 24px;
+      }
+      .arm-lower {
+        left: 50%;
+        top: 20px;
+        height: 22px;
+      }
+      .thigh {
+        left: 50%;
+        top: 0;
+        height: 30px;
+      }
+      .shin {
+        left: 50%;
+        top: 26px;
+        height: 30px;
+      }
+      .back {
+        opacity: 0.7;
+      }
+      .companion {
+        position: absolute;
+        left: 0;
+        top: calc(72vh - 56px);
+        width: 14px;
+        height: 14px;
+        margin-left: -7px;
+        margin-top: -7px;
+        border-radius: 50%;
+        background: radial-gradient(circle at 35% 35%, #ffffff, #38bdf8 65%, #0284c7);
+        box-shadow: 0 0 20px rgba(56, 189, 248, 0.85);
+      }
+
+      /* Editorial Scrollytelling Sections */
+      main {
+        position: relative;
+        z-index: 2;
+        pointer-events: none;
+      }
+      .chapter {
+        min-height: 100vh;
+        max-width: 1120px;
+        margin: 0 auto;
+        padding: 12vh 6vw;
+        display: flex;
+        align-items: center;
+      }
+      .chapter.align-right {
+        justify-content: flex-end;
+      }
+      .card {
+        max-width: 460px;
+        padding: 32px 34px;
+        border-radius: 20px;
+        background: rgba(12, 16, 28, 0.62);
+        backdrop-filter: blur(18px);
+        border: 1px solid rgba(255, 255, 255, 0.1);
+        box-shadow: 0 24px 60px rgba(0, 0, 0, 0.45);
+        pointer-events: auto;
+      }
+      .eyebrow {
+        margin: 0 0 10px;
+        font-size: 11px;
+        font-weight: 700;
+        letter-spacing: 0.22em;
+        text-transform: uppercase;
+        color: var(--cyan);
+      }
+      .chapter[data-chapter="2"] .eyebrow,
+      .chapter[data-chapter="3"] .eyebrow {
+        color: var(--amber);
+      }
+      h1,
+      h2 {
+        margin: 0 0 14px;
+        font-size: clamp(32px, 4vw, 48px);
+        line-height: 1.04;
+        letter-spacing: -0.03em;
+      }
+      p {
+        margin: 0 0 20px;
+        font-size: 16px;
+        line-height: 1.6;
+        color: var(--muted);
+      }
+      .cta {
+        display: inline-flex;
+        align-items: center;
+        gap: 10px;
+        padding: 12px 22px;
+        border-radius: 999px;
+        border: 1px solid rgba(253, 224, 71, 0.45);
+        background: rgba(253, 224, 71, 0.12);
+        color: var(--gold);
+        font-size: 14px;
+        font-weight: 600;
+        text-decoration: none;
+        cursor: pointer;
+      }
+      .scroll-hint {
+        font-size: 12px;
+        letter-spacing: 0.14em;
+        text-transform: uppercase;
+        color: rgba(245, 242, 235, 0.45);
+      }
+
+      /* Progressive enhancement: only hide reveals when JS is active */
+      .has-motion [data-reveal] {
+        opacity: 0;
+      }
+      @media (prefers-reduced-motion: reduce) {
+        .portal-wipe,
+        .comet {
+          display: none;
+        }
+      }
+    </style>
+  </head>
+  <body>
+    <div class="progress-bar" id="progress-bar"></div>
+
+    <div class="stage-viewport" aria-hidden="true">
+      <div class="backdrop-night" id="backdrop-night">
+        <div class="grid-bg" id="grid-bg"></div>
+      </div>
+      <div class="portal-wipe" id="portal-wipe"></div>
+      <div class="backdrop-horizon" id="backdrop-horizon">
+        <div class="sun-orb" id="sun-orb"></div>
+      </div>
+      <div class="ground-line"></div>
+
+      <svg class="ribbon-svg" viewBox="0 0 1000 600" preserveAspectRatio="none">
+        <path
+          id="ribbon-path"
+          class="ribbon-path"
+          pathLength="100"
+          d="M 80 432 C 240 240, 390 480, 560 270 S 820 210, 940 340"
+        />
+      </svg>
+      <div class="comet" id="comet"></div>
+      <div class="companion" id="companion"></div>
+
+      <!-- Stickman rig authored in HTML for progressive enhancement -->
+      <div class="rig" id="rig" title="Hover me!">
+        <div class="rig-hit" id="rig-hit"></div>
+        <div class="limb thigh back" id="leg-r-upper">
+          <div class="limb shin back" id="leg-r-lower"></div>
+        </div>
+        <div class="limb torso" id="torso">
+          <div class="limb arm-upper back" id="arm-r-upper">
+            <div class="limb arm-lower back" id="arm-r-lower"></div>
+          </div>
+          <div class="head" id="head"></div>
+          <div class="scarf" id="scarf"></div>
+          <div class="limb arm-upper" id="arm-l-upper">
+            <div class="limb arm-lower" id="arm-l-lower"></div>
+          </div>
+        </div>
+        <div class="limb thigh" id="leg-l-upper">
+          <div class="limb shin" id="leg-l-lower"></div>
+        </div>
+      </div>
+    </div>
+
+    <main>
+      <section class="chapter" data-chapter="0">
+        <article class="card" data-reveal>
+          <p class="eyebrow">01 // Continuous Subject</p>
+          <h1>Motion that carries its momentum.</h1>
+          <p>
+            Scroll down to drive the character forward. Every stride, joint angle, and scarf trail
+            scrubs deterministically with your scroll position—forward or backward.
+          </p>
+          <span class="scroll-hint">Scroll to walk &darr;</span>
+        </article>
+      </section>
+
+      <section class="chapter align-right" data-chapter="1">
+        <article class="card" data-reveal>
+          <p class="eyebrow">02 // Anticipation &amp; Leap</p>
+          <h2>Crouch, launch, and cross worlds.</h2>
+          <p>
+            As you scroll into the second chapter, the walk cycle blends into a crouch and launches
+            into a mid-air flip—triggering a radial portal transition across the entire viewport.
+          </p>
+        </article>
+      </section>
+
+      <section class="chapter" data-chapter="2">
+        <article class="card" data-reveal>
+          <p class="eyebrow">03 // Autonomous Impact</p>
+          <h2>Scrubbed paths meet live physics.</h2>
+          <p>
+            Crossing into the Golden Horizon fires a real-time spring <code>kick</code> on an
+            additive lane—giving the landing physical weight without freezing mid-bounce if you stop
+            scrolling.
+          </p>
+        </article>
+      </section>
+
+      <section class="chapter align-right" data-chapter="3">
+        <article class="card" data-reveal>
+          <p class="eyebrow">04 // Path Trace &amp; Interaction</p>
+          <h2>Built for the web, readable without JS.</h2>
+          <p>
+            Hover the stickman or this card to trigger a <code>replace</code> lane that blends
+            smoothly back to the scroll state when you leave.
+          </p>
+          <a class="cta" href="#top" id="cta-top">Back to top &uarr;</a>
+        </article>
+      </section>
+    </main>
+
+    <script type="module" src="./main.js"></script>
+  </body>
+</html>

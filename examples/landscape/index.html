@@ -1,0 +1,238 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <title>gerak — Shanshui Sunset &amp; Pelican on a Bicycle</title>
+    <style>
+      * {
+        box-sizing: border-box;
+      }
+      html,
+      body {
+        margin: 0;
+        width: 100%;
+        height: 100%;
+        overflow: hidden;
+        background: #0c0d18;
+      }
+      .stage {
+        position: relative;
+        width: 1280px;
+        height: 720px;
+        overflow: hidden;
+        background: linear-gradient(
+          180deg,
+          #121329 0%,
+          #282046 22%,
+          #663256 43%,
+          #c4514e 58%,
+          #ee8d59 69%,
+          #f8cb86 75%,
+          #2c223e 76%,
+          #131426 100%
+        );
+      }
+      .layer {
+        position: absolute;
+        inset: 0;
+        pointer-events: none;
+      }
+      .sun-wrap {
+        position: absolute;
+        left: 740px;
+        top: 295px;
+        width: 220px;
+        height: 220px;
+        margin-left: -110px;
+        margin-top: -110px;
+      }
+      .sun-halo {
+        position: absolute;
+        inset: -150px;
+        border-radius: 50%;
+        background: radial-gradient(
+          circle,
+          rgba(255, 196, 120, 0.45) 0%,
+          rgba(228, 86, 60, 0.2) 42%,
+          rgba(228, 86, 60, 0) 68%
+        );
+      }
+      .sun-disc {
+        position: absolute;
+        inset: 34px;
+        border-radius: 50%;
+        background: radial-gradient(circle at 50% 35%, #ffe6a8 0%, #ff844b 58%, #d93b2b 100%);
+        box-shadow: 0 0 60px rgba(255, 130, 75, 0.65);
+      }
+      .star {
+        position: absolute;
+        border-radius: 50%;
+        background: #fff3d6;
+      }
+      .cloud,
+      .bird,
+      .petal,
+      .lantern,
+      .bike-root {
+        position: absolute;
+        left: 0;
+        top: 0;
+      }
+      .ridge {
+        position: absolute;
+        left: -80px;
+        top: 0;
+        width: 1440px;
+        height: 720px;
+      }
+      .mist {
+        position: absolute;
+        left: -120px;
+        width: 1520px;
+        height: 90px;
+        border-radius: 50%;
+        background: radial-gradient(
+          ellipse at center,
+          rgba(255, 206, 170, 0.25) 0%,
+          rgba(255, 190, 160, 0) 70%
+        );
+      }
+      .lake {
+        position: absolute;
+        left: 0;
+        right: 0;
+        top: 525px;
+        bottom: 0;
+        overflow: hidden;
+        background: linear-gradient(180deg, #663b52 0%, #352745 32%, #1a1930 70%, #0d0e1c 100%);
+      }
+      .lake-glow {
+        position: absolute;
+        left: 560px;
+        top: -10px;
+        width: 360px;
+        height: 220px;
+        background: radial-gradient(
+          ellipse at 50% 0%,
+          rgba(255, 190, 120, 0.55) 0%,
+          rgba(220, 90, 65, 0.22) 45%,
+          rgba(220, 90, 65, 0) 78%
+        );
+      }
+      .ripple {
+        position: absolute;
+        height: 2px;
+        border-radius: 2px;
+        background: linear-gradient(
+          90deg,
+          rgba(255, 214, 150, 0) 0%,
+          rgba(255, 214, 150, 0.85) 50%,
+          rgba(255, 214, 150, 0) 100%
+        );
+      }
+      .bamboo,
+      .lantern {
+        position: absolute;
+        transform-origin: 50% 100%;
+      }
+      .lantern {
+        transform-origin: 50% 0%;
+      }
+      .path-road {
+        position: absolute;
+        left: 0;
+        right: 0;
+        top: 540px;
+        height: 18px;
+        background: linear-gradient(180deg, #1b172c 0%, #100f1f 100%);
+        border-top: 1px solid rgba(255, 190, 140, 0.22);
+      }
+      .bike-root {
+        left: -150px;
+        top: 446px;
+        width: 130px;
+        height: 105px;
+        transform-origin: 65px 95px;
+      }
+      .wheel {
+        position: absolute;
+        width: 42px;
+        height: 42px;
+        transform-origin: 50% 50%;
+      }
+      .wheel-back {
+        left: 14px;
+        top: 56px;
+      }
+      .wheel-front {
+        left: 78px;
+        top: 56px;
+      }
+      .crank {
+        position: absolute;
+        left: 46px;
+        top: 66px;
+        width: 20px;
+        height: 20px;
+        transform-origin: 50% 50%;
+      }
+      .pelican-body {
+        position: absolute;
+        left: 0;
+        top: 0;
+        width: 130px;
+        height: 105px;
+        transform-origin: 58px 66px;
+      }
+      .water-ring {
+        position: absolute;
+        width: 96px;
+        height: 30px;
+        margin-left: -48px;
+        margin-top: -15px;
+        border-radius: 50%;
+        border: 1.5px solid rgba(255, 224, 168, 0.78);
+        box-shadow: 0 0 8px rgba(255, 200, 130, 0.3);
+        pointer-events: none;
+      }
+      .hint {
+        position: absolute;
+        right: 18px;
+        bottom: 14px;
+        font:
+          500 12px/1 system-ui,
+          sans-serif;
+        letter-spacing: 0.08em;
+        text-transform: uppercase;
+        color: rgba(255, 232, 206, 0.45);
+        pointer-events: none;
+      }
+    </style>
+  </head>
+  <body>
+    <main class="stage" id="stage">
+      <div class="layer" id="stars"></div>
+      <div class="sun-wrap" id="sun">
+        <div class="sun-halo"></div>
+        <div class="sun-disc"></div>
+      </div>
+      <div class="layer" id="clouds-back"></div>
+      <div class="layer" id="mountains"></div>
+      <div class="layer" id="landmarks"></div>
+      <div class="layer" id="clouds-front"></div>
+      <div class="lake" id="lake">
+        <div class="lake-glow" id="lake-glow"></div>
+        <div class="layer" id="lake-reflections"></div>
+        <div class="layer" id="ripples"></div>
+      </div>
+      <div class="path-road"></div>
+      <div class="layer" id="shore"></div>
+      <div class="layer" id="pelican-layer"></div>
+      <div class="layer" id="birds"></div>
+      <div class="layer" id="petals"></div>
+      <div class="layer" id="lanterns"></div>
+      <div class="hint">Drag on pond for water rings · Click sky for wind gust &amp; wheelie</div>
+    </main>
+    <script type="module" src="./main.js"></script>
+  </body>
+</html>

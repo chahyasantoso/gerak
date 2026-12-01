@@ -1,0 +1,237 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>stickman scene transition — gerak</title>
+    <style>
+      * {
+        box-sizing: border-box;
+      }
+      body {
+        margin: 0;
+        min-height: 100vh;
+        display: grid;
+        place-items: center;
+        background: #06080d;
+        color: #f4f1ea;
+        font-family:
+          "Inter",
+          system-ui,
+          -apple-system,
+          sans-serif;
+        overflow: hidden;
+      }
+      .frame {
+        position: relative;
+        width: 960px;
+        height: 540px;
+        overflow: hidden;
+        border-radius: 16px;
+        background: #0c1020;
+        box-shadow:
+          0 32px 96px rgba(0, 0, 0, 0.7),
+          inset 0 0 0 1px rgba(255, 255, 255, 0.08);
+      }
+      .scene-layer {
+        position: absolute;
+        inset: 0;
+        overflow: hidden;
+      }
+      .scene-1 {
+        background:
+          radial-gradient(circle at 70% 42%, rgba(56, 189, 248, 0.16), transparent 52%),
+          radial-gradient(circle at 20% 80%, rgba(99, 102, 241, 0.14), transparent 50%), #0c1020;
+      }
+      .grid {
+        position: absolute;
+        inset: 0;
+        background-image:
+          linear-gradient(rgba(255, 255, 255, 0.035) 1px, transparent 1px),
+          linear-gradient(90deg, rgba(255, 255, 255, 0.035) 1px, transparent 1px);
+        background-size: 48px 48px;
+      }
+      .scene-2 {
+        background:
+          radial-gradient(circle at 72% 38%, rgba(251, 146, 60, 0.34), transparent 54%),
+          radial-gradient(circle at 28% 72%, rgba(244, 63, 94, 0.2), transparent 55%),
+          linear-gradient(180deg, #1b1124 0%, #2a1426 60%, #1c101b 100%);
+        transform-origin: 560px 250px;
+      }
+      .sun {
+        position: absolute;
+        left: 640px;
+        top: 120px;
+        width: 140px;
+        height: 140px;
+        border-radius: 50%;
+        background: linear-gradient(180deg, #fde047, #fb923c);
+        box-shadow: 0 0 60px rgba(251, 146, 60, 0.45);
+      }
+      .ground {
+        position: absolute;
+        left: 0;
+        right: 0;
+        top: 396px;
+        bottom: 0;
+        background: rgba(255, 255, 255, 0.04);
+        border-top: 2px solid rgba(255, 255, 255, 0.16);
+      }
+      .portal {
+        position: absolute;
+        left: 525px;
+        top: 215px;
+        width: 70px;
+        height: 70px;
+        border-radius: 50%;
+        border: 3px solid #38bdf8;
+        box-shadow:
+          0 0 28px rgba(56, 189, 248, 0.6),
+          inset 0 0 18px rgba(56, 189, 248, 0.35);
+      }
+      .label {
+        position: absolute;
+        left: 40px;
+        top: 34px;
+        font-size: 12px;
+        font-weight: 700;
+        letter-spacing: 0.2em;
+        text-transform: uppercase;
+        color: rgba(244, 241, 234, 0.72);
+      }
+      .caption {
+        position: absolute;
+        left: 40px;
+        top: 58px;
+        font-size: 28px;
+        font-weight: 800;
+        letter-spacing: -0.02em;
+        color: #f4f1ea;
+      }
+      .wipe-circle {
+        position: absolute;
+        left: 530px;
+        top: 220px;
+        width: 60px;
+        height: 60px;
+        border-radius: 50%;
+        background: radial-gradient(circle, #fb923c 0%, #f43f5e 65%, #1b1124 100%);
+        pointer-events: none;
+      }
+      .curtain {
+        position: absolute;
+        inset: 0;
+        background: #0c1020;
+        transform-origin: 0 50%;
+        pointer-events: none;
+      }
+      /* Stick man rig: hip center at (left: 0, top: 340px) */
+      .rig {
+        position: absolute;
+        left: 0;
+        top: 340px;
+        width: 0;
+        height: 0;
+        transform-origin: 0 0;
+      }
+      .limb {
+        position: absolute;
+        width: 6px;
+        margin-left: -3px;
+        border-radius: 999px;
+        background: #f8fafc;
+        box-shadow: 0 0 10px rgba(248, 250, 252, 0.25);
+        transform-origin: 50% 3px;
+      }
+      .torso {
+        top: -40px;
+        height: 44px;
+        transform-origin: 50% 41px;
+      }
+      .head {
+        position: absolute;
+        left: 50%;
+        top: -26px;
+        width: 24px;
+        height: 24px;
+        margin-left: -12px;
+        border-radius: 50%;
+        background: #f8fafc;
+        box-shadow: 0 0 14px rgba(248, 250, 252, 0.35);
+        transform-origin: 50% 24px;
+      }
+      .scarf {
+        position: absolute;
+        left: 50%;
+        top: 2px;
+        width: 22px;
+        height: 5px;
+        margin-left: -20px;
+        border-radius: 999px;
+        background: #fb923c;
+        transform-origin: 19px 2.5px;
+      }
+      .arm-upper {
+        left: 50%;
+        top: 6px;
+        height: 24px;
+      }
+      .arm-lower {
+        left: 50%;
+        top: 20px;
+        height: 22px;
+      }
+      .thigh {
+        left: 50%;
+        top: 0;
+        height: 30px;
+      }
+      .shin {
+        left: 50%;
+        top: 26px;
+        height: 30px;
+      }
+      .back {
+        opacity: 0.72;
+      }
+      .particle {
+        position: absolute;
+        left: 0;
+        top: 392px;
+        width: 8px;
+        height: 8px;
+        border-radius: 50%;
+        background: #fde047;
+        pointer-events: none;
+      }
+      .stroke-svg {
+        position: absolute;
+        inset: 0;
+        width: 960px;
+        height: 540px;
+        pointer-events: none;
+      }
+      .stroke-path {
+        fill: none;
+        stroke-linecap: round;
+        stroke-dasharray: 100;
+        stroke-dashoffset: calc((1 - var(--draw, 0)) * 100);
+      }
+      .comet {
+        position: absolute;
+        left: -10px;
+        top: -5px;
+        width: 20px;
+        height: 10px;
+        border-radius: 999px;
+        background: linear-gradient(90deg, transparent, #fde047 60%, #ffffff);
+        box-shadow: 0 0 18px rgba(253, 224, 71, 0.9);
+        pointer-events: none;
+      }
+    </style>
+  </head>
+  <body>
+    <div class="frame" id="frame"></div>
+    <script type="module" src="./main.js"></script>
+  </body>
+</html>

@@ -1,0 +1,136 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>bang-motion x gerak</title>
+    <style>
+      * {
+        box-sizing: border-box;
+      }
+      body {
+        margin: 0;
+        min-height: 100vh;
+        display: grid;
+        place-items: center;
+        background: #07090e;
+        color: #f4f1ea;
+        font-family:
+          "Inter",
+          system-ui,
+          -apple-system,
+          sans-serif;
+        overflow: hidden;
+      }
+      .frame {
+        position: relative;
+        width: 960px;
+        height: 540px;
+        overflow: hidden;
+        border-radius: 16px;
+        background:
+          radial-gradient(circle at 50% 42%, rgba(232, 163, 61, 0.16), transparent 58%),
+          radial-gradient(circle at 20% 80%, rgba(77, 171, 247, 0.12), transparent 50%), #0d1018;
+        box-shadow:
+          0 30px 90px rgba(0, 0, 0, 0.65),
+          inset 0 0 0 1px rgba(255, 255, 255, 0.08);
+      }
+      .grid {
+        position: absolute;
+        inset: -40px;
+        background-image:
+          linear-gradient(rgba(255, 255, 255, 0.03) 1px, transparent 1px),
+          linear-gradient(90deg, rgba(255, 255, 255, 0.03) 1px, transparent 1px);
+        background-size: 48px 48px;
+        pointer-events: none;
+      }
+      .stage {
+        position: absolute;
+        inset: 0;
+        transform-origin: 50% 50%;
+      }
+      .badge {
+        position: absolute;
+        left: 50%;
+        top: 122px;
+        margin-left: -95px;
+        width: 190px;
+        height: 30px;
+        display: grid;
+        place-items: center;
+        border-radius: 999px;
+        background: rgba(232, 163, 61, 0.14);
+        border: 1px solid rgba(232, 163, 61, 0.42);
+        color: #f5b95b;
+        font-size: 11px;
+        font-weight: 700;
+        letter-spacing: 0.22em;
+        text-transform: uppercase;
+      }
+      .title {
+        position: absolute;
+        left: 0;
+        right: 0;
+        top: 174px;
+        display: flex;
+        justify-content: center;
+        gap: 6px;
+        font-size: 112px;
+        font-weight: 800;
+        line-height: 1;
+        letter-spacing: -0.04em;
+      }
+      .letter {
+        display: inline-block;
+        transform-origin: 50% 85%;
+      }
+      .bar {
+        position: absolute;
+        left: 260px;
+        top: 306px;
+        width: 440px;
+        height: 5px;
+        border-radius: 999px;
+        background: linear-gradient(90deg, #e8a33d, #ff6b6b);
+        transform-origin: 0 50%;
+      }
+      .dot {
+        position: absolute;
+        left: 260px;
+        top: 298px;
+        width: 20px;
+        height: 20px;
+        border-radius: 50%;
+        background: #f4f1ea;
+        box-shadow: 0 0 24px rgba(232, 163, 61, 0.85);
+      }
+      .pills {
+        position: absolute;
+        left: 0;
+        right: 0;
+        top: 356px;
+        display: flex;
+        justify-content: center;
+        gap: 16px;
+      }
+      .pill {
+        padding: 10px 18px;
+        border-radius: 999px;
+        background: rgba(255, 255, 255, 0.05);
+        border: 1px solid rgba(255, 255, 255, 0.12);
+        color: #cfd6e6;
+        font-size: 13px;
+        font-weight: 600;
+        letter-spacing: 0.08em;
+        text-transform: uppercase;
+      }
+    </style>
+  </head>
+  <body>
+    <div class="frame">
+      <div class="grid"></div>
+      <div class="stage" id="stage"></div>
+    </div>
+    <script type="module" src="./main.js"></script>
+  </body>
+</html>
