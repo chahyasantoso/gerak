@@ -1,5 +1,7 @@
 # Engine: the app moves its elements, gerak keeps the motion smooth
 
+**Status:** Complete — slices 1–7 landed on branch `engine-plan` ([PR #1](https://github.com/chahyasantoso/gerak/pull/1)). Next work lives in [plan/gaps-plan.md](gaps-plan.md).
+
 ## Goal
 
 An agent or a developer building a web page or a reel adds, changes and removes movements on its elements whenever
@@ -173,12 +175,12 @@ this repository's pieces. Each returns only with its own plan, when a brief need
 
 One pull request for the plan. Each slice gets its own cold review.
 
-| Slice | Scope | Done when |
-| --- | --- | --- |
-| 1 | The repository: the one package with its four folders and exports, build, `AGENTS.md`, the check script; tests first for E1–E11 | each test fails for its reason; E11 green |
-| 2 | `core`: engine, element, run, change, stop, remove, lanes (modes, order, weight, release) with per-property takeover, value, `at`, `onCall`, manual clock, collecting writer | E1–E6, E9 and E10 green |
-| 3 | `moves`: `springTo`, `easeTo`, `throwOut`, `kick`, `arc`, the easing curves, with the copied math | each move's unit tests green |
-| 4 | `dom`: frame clock, writer, sleep | E8 green in Chromium |
-| 5 | `tools`: replay, render frames, jump check from a click script | E7 green; the jar page from slice 6 checks clean |
-| 6 | Docs (`engine.md`, the `moves` reference, the `AGENTS.md` a user's project gets) and the jar and reel written by hand | both run and check clean |
-| 7 | The measure | counts recorded; every gate green |
+| Slice | Scope | Done when | State |
+| --- | --- | --- | --- |
+| 1 | The repository: the one package with its four folders and exports, build, `AGENTS.md`, the check script; tests first for E1–E11 | each test fails for its reason; E11 green | done |
+| 2 | `core`: engine, element, run, change, stop, remove, lanes (modes, order, weight, release) with per-property takeover, value, `at`, `onCall`, manual clock, collecting writer | E1–E6, E9 and E10 green | done |
+| 3 | `moves`: `springTo`, `easeTo`, `throwOut`, `kick`, `arc`, the easing curves, with the copied math | each move's unit tests green | done |
+| 4 | `dom`: frame clock, writer, sleep | E8 green in Chromium | done |
+| 5 | `tools`: replay, render frames, jump check from a click script | E7 green; the jar page from slice 6 checks clean | done |
+| 6 | Docs (`engine.md`, the `moves` reference, the `AGENTS.md` a user's project gets) and the jar and reel written by hand | both run and check clean | done |
+| 7 | The measure | counts recorded; every gate green | done |

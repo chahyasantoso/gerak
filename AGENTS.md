@@ -8,7 +8,7 @@ is one line, and a rule this file does not carry is not a rule.
 1. [docs/SESSION-STATUS.md](docs/SESSION-STATUS.md) is the only document allowed to claim what has
    landed, and it states current state only. Rewrite the entry your slice makes stale rather than
    appending one beside it, and verify a claim against the pull request or the tree before writing it.
-2. [plan/engine-plan.md](plan/engine-plan.md) is the plan being built.
+2. [plan/gaps-plan.md](plan/gaps-plan.md) is the plan being built ([plan/engine-plan.md](plan/engine-plan.md) is complete).
 
 ## Reference
 
