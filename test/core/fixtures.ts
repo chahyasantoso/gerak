@@ -78,6 +78,27 @@ export const tick: Move<{ readonly rate: number }> = (t, start, params) => ({
 export const follow: Move<{ readonly until: number }> = (t, _start, params) =>
   t > params.until ? null : { x: t };
 
+/** Sits on `target`'s pose plus `offset`, in x and y, at every time; it never ends. */
+export const shadow: Move<{ readonly target: { readonly id: number }; readonly offset: Pose }> = (
+  t,
+  start,
+  params,
+  world,
+) => {
+  const lead = world.poseOf(params.target, start.at + t);
+  return {
+    x: read(lead, "x", 0) + read(params.offset, "x", 0),
+    y: read(lead, "y", 0) + read(params.offset, "y", 0),
+  };
+};
+
+/** As `shadow`, then lets go: null after `ms`. */
+export const carry: Move<{
+  readonly target: { readonly id: number };
+  readonly offset: Pose;
+  readonly ms: number;
+}> = (t, start, params, world) => (t > params.ms ? null : shadow(t, start, params, world));
+
 /** Opacity from the start pose down to 0 over `ms`; null after `ms`. */
 export const fade: Move<{ readonly ms: number }> = (t, start, params) => {
   if (t > params.ms) return null;

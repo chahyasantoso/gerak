@@ -8,7 +8,7 @@ const target = `${root}docs/engine.md`;
 const START = "<!-- moves: written from the source by npm run reference -->";
 const END = "<!-- end of moves -->";
 
-const MOVES = ["springTo", "easeTo", "arc", "kick", "throwOut"];
+const MOVES = ["springTo", "easeTo", "arc", "kick", "throwOut", "follow"];
 const FUNCTIONS = ["backEase", "springEase", "seeded", "mix", "clamp", "spring", "springMemory"];
 
 /** The moves section of `engine.md`, written from `gerak/moves`' types and doc comments. */

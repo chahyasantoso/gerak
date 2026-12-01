@@ -9,7 +9,13 @@ export interface Start {
 }
 
 /** A pure function of the run's own time `t` in ms; it returns `null` once the run is finished. */
-export type Move<P> = (t: number, start: Start, params: P) => Pose | null;
+export type Move<P> = (t: number, start: Start, params: P, world: World) => Pose | null;
+
+/** What a move may read beyond its own run: other elements, by the engine that runs it. */
+export interface World {
+  /** The pose `element` shows at clock time `time`. Throws for a time older than the engine keeps. */
+  poseOf(element: { readonly id: number }, time: number): Pose;
+}
 
 export interface Clock {
   now(): number;
@@ -50,6 +56,7 @@ export interface Value {
 }
 
 export interface Element<N> {
+  readonly id: number;
   readonly node: N;
   lane(name: string, options: LaneOptions): void;
   release(name: string, options: ReleaseOptions): void;

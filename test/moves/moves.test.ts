@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import type { Move, Pose, Start } from "../../src/core/index.ts";
+import type { Move, Pose, Start, World } from "../../src/core/index.ts";
 import { arc, ease, easeTo, kick, springTo, throwOut } from "../../src/moves/index.ts";
 import {
   bench,
@@ -13,12 +13,18 @@ import {
   type Node,
 } from "../core/bench.ts";
 
+const NO_WORLD: World = {
+  poseOf: () => {
+    throw new Error("these moves read no other element");
+  },
+};
+
 function start(pose: Pose, speed: Pose = {}): Start {
   return { at: 0, pose, speed };
 }
 
 function at<P>(move: Move<P>, t: number, from: Start, params: P): Pose {
-  const pose = move(t, from, params);
+  const pose = move(t, from, params, NO_WORLD);
   if (pose === null) throw new Error(`the move returned null at ${t}`);
   return pose;
 }
@@ -33,8 +39,9 @@ function speedAt<P>(move: Move<P>, t: number, from: Start, params: P, name: stri
 /** The first whole ms at which the move returns null, and that it stays null after it. */
 function endOf<P>(move: Move<P>, from: Start, params: P): number {
   let t = 0;
-  while (move(t, from, params) !== null) t += 1;
-  for (const later of [t + 1, t + 10, t + 1000]) expect(move(later, from, params)).toBeNull();
+  while (move(t, from, params, NO_WORLD) !== null) t += 1;
+  for (const later of [t + 1, t + 10, t + 1000])
+    expect(move(later, from, params, NO_WORLD)).toBeNull();
   return t;
 }
 
@@ -67,7 +74,7 @@ describe("springTo", () => {
   it("finishes at once when already there and still", () => {
     const still = start({ x: 5 });
     expect(at(springTo, 0, still, { to: { x: 5 } })).toEqual({ x: 5 });
-    expect(springTo(1, still, { to: { x: 5 } })).toBeNull();
+    expect(springTo(1, still, { to: { x: 5 } }, NO_WORLD)).toBeNull();
   });
 });
 
@@ -104,7 +111,7 @@ describe("easeTo", () => {
   });
 
   it("refuses a duration that is not above 0", () => {
-    expect(() => easeTo(0, from, { to: { x: 1 }, ms: 0 })).toThrow(RangeError);
+    expect(() => easeTo(0, from, { to: { x: 1 }, ms: 0 }, NO_WORLD)).toThrow(RangeError);
   });
 });
 
@@ -140,17 +147,25 @@ describe("bad params", () => {
   const from = start({ x: 0, y: 0 });
 
   it("refuse a spring that never settles", () => {
-    expect(() => springTo(0, from, { to: { x: 1 }, damping: 0 })).toThrow(RangeError);
-    expect(() => kick(0, from, { speed: { x: 1 }, damping: 0 })).toThrow(RangeError);
-    expect(() => springTo(0, start({ x: 1 }), { to: { x: 1 }, stiffness: -1 })).toThrow(RangeError);
+    expect(() => springTo(0, from, { to: { x: 1 }, damping: 0 }, NO_WORLD)).toThrow(RangeError);
+    expect(() => kick(0, from, { speed: { x: 1 }, damping: 0 }, NO_WORLD)).toThrow(RangeError);
+    expect(() => springTo(0, start({ x: 1 }), { to: { x: 1 }, stiffness: -1 }, NO_WORLD)).toThrow(
+      RangeError,
+    );
   });
 
   it("refuse numbers that are not finite, instead of drawing NaN", () => {
-    expect(() => springTo(0, from, { to: { x: Number.NaN } })).toThrow(RangeError);
-    expect(() => kick(0, from, { speed: { x: Number.POSITIVE_INFINITY } })).toThrow(RangeError);
-    expect(() => easeTo(0, from, { to: { x: Number.NaN }, ms: 100 })).toThrow(RangeError);
-    expect(() => arc(0, from, { to: { x: 1 }, ms: 100, height: Number.NaN })).toThrow(RangeError);
-    expect(() => throwOut(0, from, { vx: Number.NaN, vy: 0, ms: 100 })).toThrow(RangeError);
+    expect(() => springTo(0, from, { to: { x: Number.NaN } }, NO_WORLD)).toThrow(RangeError);
+    expect(() => kick(0, from, { speed: { x: Number.POSITIVE_INFINITY } }, NO_WORLD)).toThrow(
+      RangeError,
+    );
+    expect(() => easeTo(0, from, { to: { x: Number.NaN }, ms: 100 }, NO_WORLD)).toThrow(RangeError);
+    expect(() => arc(0, from, { to: { x: 1 }, ms: 100, height: Number.NaN }, NO_WORLD)).toThrow(
+      RangeError,
+    );
+    expect(() => throwOut(0, from, { vx: Number.NaN, vy: 0, ms: 100 }, NO_WORLD)).toThrow(
+      RangeError,
+    );
   });
 });
 

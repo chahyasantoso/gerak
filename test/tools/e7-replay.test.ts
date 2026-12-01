@@ -7,7 +7,7 @@ import {
 } from "../../src/core/index.ts";
 import { record, replay } from "../../src/tools/index.ts";
 import { bench, drive, driveLoose, frames, looseBench, type Node } from "../core/bench.ts";
-import { fade, follow, glide, shake, slide } from "../core/fixtures.ts";
+import { fade, follow, glide, shadow, shake, slide } from "../core/fixtures.ts";
 
 const REST: Pose = { x: 0, y: 0, opacity: 1 };
 
@@ -46,6 +46,33 @@ describe("E7: replaying recorded calls on a fresh engine with a manual clock giv
 
     expect(writer.writes).toEqual(b.writer.writes);
     expect(writer.detached).toEqual(b.writer.detached);
+  });
+
+  it("replays a follower on its leader, through the leader's re-aim", () => {
+    const b = looseBench();
+    const recording = record(b.engine);
+    const paddle: Node = { name: "paddle" };
+    const ball: Node = { name: "ball" };
+    const leader = b.engine.element(paddle, REST);
+    const follower = b.engine.element(ball, { x: 0, y: -20, opacity: 1 });
+    const travel = leader.run(glide, { to: { x: 90 } });
+    const times = frames(60, 800);
+    driveLoose(
+      b.clock,
+      times,
+      new Map([
+        [30.5, () => follower.run(shadow, { target: leader, offset: { x: 0, y: -20 } })],
+        [250.2, () => travel.change({ to: { x: -30 } })],
+      ]),
+    );
+    recording.stop();
+
+    expect(b.writer.writes.filter((w) => w.node === ball).length).toBeGreaterThan(20);
+    const clock = createManualClock(0);
+    const writer = createCollectingWriter<Node>(clock);
+    replay(recording.calls, { clock, writer, times });
+
+    expect(writer.writes).toEqual(b.writer.writes);
   });
 
   it("replays calls made between frames, and skips a call whose move threw", () => {

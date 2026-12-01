@@ -7,7 +7,7 @@ calls. This page is all there is to read.
 ```js
 import { createEngine } from "gerak";
 import { createDomWriter, createFrameClock } from "gerak/dom";
-import { springTo, easeTo, arc, kick, throwOut, ease, seeded } from "gerak/moves";
+import { springTo, easeTo, arc, kick, throwOut, follow, ease, seeded } from "gerak/moves";
 
 const clock = createFrameClock(); // clock.now() is performance.now(), in ms
 const engine = createEngine({ clock, writer: createDomWriter() }); // one per page
@@ -75,18 +75,20 @@ card.run(sway, { amp: 4 }, { lane: "wobble" });                 // an undeclared
 
 ## Moves
 
-A move is `(t, start, params) => pose | null`: `t` is ms since the run started, `start` is `{ at, pose, speed }`
-(speed in units per second), and it returns `null` once finished and for every later `t`. The keys it returns at
-`t = 0` are the properties it moves, the same keys at every `t`, and `start` holds those. It is pure; draw random
-numbers in the app with `seeded(seed)` and pass them in. A move that never returns `null` keeps the engine drawing
-until the run is stopped, taken over or released.
+A move is `(t, start, params, world) => pose | null`: `t` is ms since the run started, `start` is `{ at, pose, speed }`
+(speed in units per second), and it returns `null` once finished and for every later `t`. `world.poseOf(element, time)`
+returns `element`'s composed offset pose at clock time `time`; a clock run reads another element at `start.at + t` (a
+value run has no clock time and does not follow), and it throws for times older than the last frame minus 1 ms or for
+follow loops. The keys it returns at `t = 0` are the properties it moves, the same keys at every `t`, and `start` holds
+those. It is pure; draw random numbers in the app with `seeded(seed)` and pass them in. A move that never returns
+`null` keeps the engine drawing until the run is stopped, taken over or released.
 
 ```js
 const sway = (t, start, { amp }) => ({ rotate: amp * Math.sin(t / 200) });
 const nudge = (t, start, { by, ms }) => (t > ms ? null : { x: start.pose.x + by * Math.min(1, t / ms) });
 ```
 
-`springTo`, `kick`, `arc` and `throwOut` carry the speed the element already had; `easeTo` sets its own.
+`springTo`, `kick`, `arc`, `throwOut` and `follow` carry the speed the element already had; `easeTo` sets its own.
 
 <!-- moves: written from the source by npm run reference -->
 
@@ -95,6 +97,7 @@ const nudge = (t, start, { by, ms }) => (t > ms ? null : { x: start.pose.x + by 
 - **`arc`** `{ to, ms, height }`. Travels to `to` over `ms` along a path lifted by `height`, leaving at the speed it had and arriving at rest. It always moves `y`, so it takes `y` over even when `to` has none. `to`: Where each named property goes; a `y` left out stays where it is, but the path still lifts. `height`: How far the path lifts above the straight line at its middle, in px; up is negative `y`.
 - **`kick`** `{ speed, stiffness?, damping? }`. Adds `speed` to each named property's speed and springs it back to where it began: a knock that rings and settles, for an `add` lane or on top of a pose at rest. `speed`: Units per second added to each property's speed; the spring brings it back to where it began.
 - **`throwOut`** `{ vx, vy, ms, gravity?, spin?, fade? }`. Flies off from where it is with its own speed plus `vx`, `vy`, falling under gravity, turning by `spin` and fading out, over `ms`: an exit for `remove`. `vx`: Speed added to the element's own in x, in px per second. `vy`: Speed added to the element's own in y, in px per second; up is negative. `ms`: How long the throw lasts, in ms; above 0. `gravity`: Pull down in px per second squared; default 1200. `spin`: Turn in degrees per second, added to the element's own; default none. `fade`: Whether opacity falls to 0 over the throw; default true.
+- **`follow`** `{ target, offset?, ms?, props? }`. Joins `target`'s pose plus `offset` over `ms`, from where the element is and as fast as it moves, then stays on it through every re-aim of the target. It never ends; for a clock run, not a value. `target`: The element to follow. `offset`: Added to the target's pose, including any difference between the two elements' layout places. `ms`: How long the catch takes, in ms; 0 or more. Default 200. `props`: The properties followed; default `x` and `y`.
 
 Spring moves: A unit-mass spring. It rings when damping is below `2 * sqrt(stiffness)`; the defaults, 170 and 26, sit just under that: no visible ring, settled to the eye in about half a second.
 

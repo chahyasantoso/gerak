@@ -10,9 +10,9 @@ describe("a long-lived element keeps a bounded cost per frame", () => {
     const el = b.engine.element(node, { x: 0, y: 0 });
     el.lane("hover", { mode: "replace", order: 1 });
     let calls = 0;
-    const counted: Move<{ readonly to: Pose }> = (t, start, params) => {
+    const counted: Move<{ readonly to: Pose }> = (t, start, params, world) => {
       calls += 1;
-      return glide(t, start, params);
+      return glide(t, start, params, world);
     };
     const perFrame: number[] = [];
     for (let round = 0; round < 400; round += 1) {

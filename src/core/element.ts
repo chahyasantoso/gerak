@@ -10,6 +10,8 @@ interface Learned {
   readonly start: Start;
   readonly props: ReadonlySet<string>;
   rest: Pose | undefined;
+  /** The latest run time at which the move was seen returning a pose. */
+  seen: number;
   /** What earlier segments of the run wrote that this one does not, held where it was at the change. */
   readonly held: Pose;
   /** For a run on a value, the time of the set that made the move return null. */
@@ -217,7 +219,12 @@ function movePose(
   t: number,
   time: number,
 ): Pose {
-  if (value === undefined) return step(t, learned.start) ?? restOf(step, learned, t);
+  if (value === undefined) {
+    const pose = step(t, learned.start);
+    if (pose === null) return restOf(step, learned, t);
+    if (t > learned.seen) learned.seen = t;
+    return pose;
+  }
   if (!ended(learned, time)) {
     const pose = step(valueAt(value, time), learned.start);
     if (pose !== null) return pose;
@@ -275,15 +282,16 @@ export function endValueRuns<N>(
     }
 }
 
-/** The pose at the last whole ms of the move's time at which it returned one; `t` is a time it returned null. */
+/** The pose at the last whole ms of the move's time at which it returned one; `t` is a time it returned
+ * null. The search starts from the last whole ms at or before a time it was seen returning one. */
 function restOf(step: Step, learned: Learned, t: number): Pose {
   if (learned.rest !== undefined) return learned.rest;
-  const first = step(0, learned.start);
+  let low = Math.floor(learned.seen);
+  const first = step(low, learned.start);
   if (first === null) {
     learned.rest = {};
     return learned.rest;
   }
-  let low = 0;
   let lowPose = first;
   let high = Math.max(1, Math.ceil(t));
   while (high - low > 1) {
@@ -361,6 +369,7 @@ function learnMove<N>(
     held,
     rest: undefined,
     endedAt: done ? at : undefined,
+    seen: 0,
   };
   segment.learned = learned;
   return learned;

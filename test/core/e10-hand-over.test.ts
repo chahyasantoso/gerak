@@ -18,9 +18,9 @@ describe("E10: a replace lane takes over from where the element is and hands bac
     reference.run(glide, { to: { x: 40 } });
 
     const starts: Start[] = [];
-    const watched: Move<{ readonly to: Pose }> = (t, start, params) => {
+    const watched: Move<{ readonly to: Pose }> = (t, start, params, world) => {
       if (t === 0) starts.push(start);
-      return glide(t, start, params);
+      return glide(t, start, params, world);
     };
     drive(
       b.clock,

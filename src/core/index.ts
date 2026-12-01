@@ -20,5 +20,6 @@ export type {
   Start,
   Value,
   Weight,
+  World,
   Writer,
 } from "./types.ts";
