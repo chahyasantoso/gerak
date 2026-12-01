@@ -32,6 +32,7 @@ import type {
   Weight,
   World,
 } from "./types.ts";
+import { createStarts } from "./starts.ts";
 import { createValueState, setValue, speedAt, valueAt, type ValueState } from "./value.ts";
 
 const MAIN = "main";
@@ -45,7 +46,14 @@ function samePose(a: Pose, b: Pose): boolean {
 
 export function createEngine<N>(options: EngineOptions<N>): Engine<N> {
   const { clock, writer } = options;
-  const elements: ElementState<N>[] = [];
+  const elements = new Set<ElementState<N>>();
+  /** Elements one of whose moves has read another element through `world.poseOf`. */
+  const readers = new Set<ElementState<N>>();
+  /** Elements with a segment that may not have learned yet, by the time it starts. */
+  const starts = createStarts<ElementState<N>>();
+  /** For each value, the elements that run on it or weight a lane by it, and the other way round. */
+  const users = new WeakMap<ValueState, Set<ElementState<N>>>();
+  const uses = new Map<ElementState<N>, Set<ValueState>>();
   const byId = new Map<number, ElementState<N>>();
   const reading = new Set<number>();
   let horizon = Number.NEGATIVE_INFINITY;
@@ -134,25 +142,44 @@ export function createEngine<N>(options: EngineOptions<N>): Engine<N> {
   };
 
   const detach = (element: ElementState<N>): void => {
-    const at = elements.indexOf(element);
-    if (at >= 0) elements.splice(at, 1);
+    elements.delete(element);
+    readers.delete(element);
+    for (const used of uses.get(element) ?? []) users.get(used)?.delete(element);
+    uses.delete(element);
     byId.delete(element.id);
     writer.detach(element.node);
     dirty = true;
   };
 
-  /** Fixes what every element's started segments learned, before a call at now changes them. */
+  const use = (element: ElementState<N>, value: ValueState): void => {
+    const using = users.get(value) ?? new Set<ElementState<N>>();
+    using.add(element);
+    users.set(value, using);
+    const used = uses.get(element) ?? new Set<ValueState>();
+    used.add(value);
+    uses.set(element, used);
+  };
+
+  /** Fixes what every started segment learned, before a call at now changes them. */
   const settleBefore = (): number => {
     const now = clock.now();
-    for (const element of elements) learnStarted(element, now);
+    for (let next = starts.first(); next !== undefined && next.at <= now; next = starts.first()) {
+      if (elements.has(next.item)) learnStarted(next.item, now);
+      starts.shift();
+    }
     return now;
   };
 
-  /** After a call at now: every element forgets and relearns what started at or after it. */
-  const relearn = (now: number): void => {
-    for (const element of elements) forget(element, now);
-    for (const element of elements) learnStarted(element, now);
+  /** After a call at now: the elements it can have changed forget and relearn what started at or
+   * after it. Every other element neither changed nor reads one that did. */
+  const relearn = (now: number, changed: ReadonlySet<ElementState<N>> = elements): void => {
+    for (const element of changed) forget(element, now);
+    for (const element of changed) learnStarted(element, now);
   };
+
+  /** The element a call changed, and every element that may read it. */
+  const around = (element: ElementState<N>): ReadonlySet<ElementState<N>> =>
+    new Set([element, ...readers]);
 
   /** The run the last throw was blamed on, clearing the mark. */
   const takeFailed = (): RunState<N> | undefined => {
@@ -276,9 +303,15 @@ export function createEngine<N>(options: EngineOptions<N>): Engine<N> {
       removing: false,
       written: undefined,
     };
-    elements.push(state);
+    elements.add(state);
     byId.set(id, state);
-    const live = (): boolean => elements.includes(state) && !state.removing;
+    const live = (): boolean => elements.has(state) && !state.removing;
+    const own: World = {
+      poseOf: (other, time) => {
+        readers.add(state);
+        return world.poseOf(other, time);
+      },
+    };
 
     const begin = (
       lane: LaneState<N>,
@@ -305,6 +338,7 @@ export function createEngine<N>(options: EngineOptions<N>): Engine<N> {
       });
       insertRun(lane, run);
       insertEvent(lane.events, { kind: "start", at: startAt, seq: run.seq });
+      starts.push(startAt, state);
       return run;
     };
 
@@ -332,7 +366,8 @@ export function createEngine<N>(options: EngineOptions<N>): Engine<N> {
         if (!live()) return;
         const now = settleBefore();
         declare(state, name, lane.mode, lane.order, weight);
-        relearn(now);
+        if (weight?.kind === "value") use(state, weight.value);
+        relearn(now, around(state));
         schedule();
       },
       release: (name: string, release: ReleaseOptions): void => {
@@ -350,7 +385,7 @@ export function createEngine<N>(options: EngineOptions<N>): Engine<N> {
         const now = settleBefore();
         const at = Math.max(release.at ?? now, now);
         insertEvent(lane.events, { kind: "release", at, ms: release.ms, seq: seq++ });
-        relearn(now);
+        relearn(now, around(state));
         schedule();
       },
       run: <P>(move: Move<P>, params: P, runOptions: RunOptions = {}): Run<P> => {
@@ -376,18 +411,13 @@ export function createEngine<N>(options: EngineOptions<N>): Engine<N> {
             state.lanes.find((candidate) => candidate.name === laneName) ??
             declare(state, laneName, "add", undefined, undefined);
           const startAt = Math.max(runOptions.at ?? now, now);
-          const made = begin(
-            lane,
-            runId,
-            (t, start) => move(t, start, params, world),
-            startAt,
-            time,
-          );
+          const made = begin(lane, runId, (t, start) => move(t, start, params, own), startAt, time);
+          if (time !== undefined) use(state, time);
           try {
-            relearn(now);
+            relearn(now, around(state));
           } catch (error) {
             drop(made);
-            relearn(now);
+            relearn(now, around(state));
             throw error;
           }
           schedule();
@@ -400,18 +430,22 @@ export function createEngine<N>(options: EngineOptions<N>): Engine<N> {
             if (runState === undefined || runState.dropped || !live()) return;
             const now = settleBefore();
             const saved = [...runState.segments];
-            const step: Step = guard(runState, (t, start) => move(t, start, next, world));
-            if (now < runState.startAt)
+            const step: Step = guard(runState, (t, start) => move(t, start, next, own));
+            if (now < runState.startAt) {
               runState.segments = [
                 { kind: "move", from: runState.startAt, step, learned: undefined },
               ];
-            else if (takenOver(state, runState, now)) return;
-            else runState.segments.push({ kind: "move", from: now, step, learned: undefined });
+              starts.push(runState.startAt, state);
+            } else if (takenOver(state, runState, now)) return;
+            else {
+              runState.segments.push({ kind: "move", from: now, step, learned: undefined });
+              starts.push(now, state);
+            }
             try {
-              relearn(now);
+              relearn(now, around(state));
             } catch (error) {
               runState.segments = saved;
-              relearn(now);
+              relearn(now, around(state));
               throw error;
             }
             schedule();
@@ -423,8 +457,11 @@ export function createEngine<N>(options: EngineOptions<N>): Engine<N> {
             const now = settleBefore();
             if (now < runState.startAt) drop(runState);
             else if (takenOver(state, runState, now)) return;
-            else runState.segments.push({ kind: "stop", from: now, frozen: undefined });
-            relearn(now);
+            else {
+              runState.segments.push({ kind: "stop", from: now, frozen: undefined });
+              starts.push(now, state);
+            }
+            relearn(now, around(state));
             schedule();
           },
         };
@@ -436,7 +473,7 @@ export function createEngine<N>(options: EngineOptions<N>): Engine<N> {
         if (args.length === 2) {
           const [exit, params] = args;
           bound = (use) => use(exit, params);
-          step = (t, start) => exit(t, start, params, world);
+          step = (t, start) => exit(t, start, params, own);
         }
         emit({ kind: "remove", time: clock.now(), element: id, exit: bound });
         if (!live()) return;
@@ -445,11 +482,11 @@ export function createEngine<N>(options: EngineOptions<N>): Engine<N> {
           step === undefined ? undefined : begin(state.exit, ids++, step, now, undefined);
         state.removing = true;
         try {
-          relearn(now);
+          relearn(now, around(state));
         } catch (error) {
           if (exitRun !== undefined) drop(exitRun);
           state.removing = false;
-          relearn(now);
+          relearn(now, around(state));
           throw error;
         }
         schedule();
@@ -484,21 +521,22 @@ export function createEngine<N>(options: EngineOptions<N>): Engine<N> {
         );
         const previous = valueAt(state, now);
         setValue(state, now, n, now - 200);
+        const using = users.get(state) ?? new Set<ElementState<N>>();
         recover(
           now,
           () => {
-            relearn(now);
+            for (const element of using) endValueRuns(element, state, now, previous);
           },
           onError,
-          false,
+          true,
         );
         recover(
           now,
           () => {
-            for (const element of elements) endValueRuns(element, state, now, previous);
+            relearn(now, new Set([...using, ...readers]));
           },
           onError,
-          true,
+          false,
         );
         schedule();
         if (caught !== undefined) throw caught.error;

@@ -58,52 +58,69 @@ a trail spawns and removes a thousand particles a second and draws them on a can
     and weights a lane as a value does. `SmoothOptions = { stiffness?: number; damping?: number }`, a unit-mass
     spring as `SpringParams` is, with the same defaults 170 and 26; `moves/math/spring.ts` owns those defaults and
     `springs.ts` reads them from there. Each must be finite and above 0, else `RangeError`; a source this engine did
-    not make, or a smoothed value as the source, is a `TypeError`.
+    not make, or a smoothed value as the source, is a `TypeError`. Both are checked before the engine takes an id or
+    emits a call.
   - **The number.** `value.ts` owns it. The smoothed value starts at the source's number when it is made, at rest. At
     each source set at `at` to `n`, it begins a segment from where it is at `at` and as fast as it moves there,
     heading for `n`: its number at `t` in the segment is `n + spring(offset, speed, (t - at) / 1000).offset`, and its
-    `speed` the spring's own speed, in units per second. A second set at the same `at` replaces that segment. The
+    `speed` the spring's own speed, in units per second. A second set at the same `at` first drops that segment and
+    then begins its own from the segment before. `spring` at 0 seconds returns its offset and speed unchanged. The
     segment lands exactly on `n`, with speed 0, at `at + landing`, where `landing` is the ms after which `springTo`
-    lands for that offset and speed; `moves/math/spring.ts` owns that landing time and both `settle` and the
-    smoothed value read it there. The number is a pure function of the source's sets and the time, so it is the same
-    at every frame rate, in a timeline seek and in a replay. It keeps its segments as a value keeps its sets (from
-    `now - 200` and the one before).
-  - **Runs and lanes on it.** Every value read in `element.ts` (run times, lane weights, the `ended` check, the start
-    sample at `at - 1`) dispatches on the kind of value, so a clock run that takes over from a run on a smoothed value
-    starts at its speed through the move. A run on a smoothed value, or a lane weighted by one, keeps the loop ticking
-    while the value has not landed at `now`, and lets it sleep once it has. A run on a smoothed value ends at the
-    source set whose number the move returns `null` for, resting at the pose the move gives for the smoothed number at
-    that set; a move driven by a smoothed value is meant never to return `null` in between (`scrub`, a tilt), and
-    where it does, the run shows its start pose there, as a value run does.
+    lands for that offset and speed (0 when both are 0); `moves/math/spring.ts` owns that landing time and both
+    `settle` and the smoothed value read it there. The number is a pure function of the source's sets and the time,
+    so it is the same at every frame rate, in a timeline seek and in a replay. It keeps its segments as a value keeps
+    its sets (from `now - 200` and the one before).
+  - **Runs and lanes on it.** Every value read in `element.ts` (run times, lane weights, the start sample at `at - 1`,
+    which stays `number(at) - speed(at) / 1000`) dispatches on the kind of value, so a clock run that takes over from
+    a run on a smoothed value starts at its speed through the move. A smoothed value never ends a run: a move it drives
+    must return a pose for every number (`scrub`, a tilt), and one that returns `null` throws a `RangeError` that names
+    `scrub`, so the engine drops the run as it drops any move that throws. A run on a smoothed value, or a lane
+    weighted by one, keeps the loop ticking while the value has not landed at `now`, and lets it sleep once it has.
   - **Calls.** `smooth` emits `{ kind: "smooth", time, value, source, stiffness, damping }` with the defaults filled
-    in; `replay` makes it again. A source set needs no call of its own for its smoothed values.
-- **Gap 11 (`core`), a call costs what it can change.** `settleBefore` and `relearn` visit only the elements that are
-  open: an element is open from the call that gives it a segment (a run, a change, a stop, an exit) until a call at a
-  later time finds every segment of it learned and starting before that time; an element that is not open is
-  untouched by both, exactly as now. The engine keeps its elements in insertion order in a structure that removes one
-  in constant time. With 4000 elements whose moves have settled, making 200 elements with a run each, or removing
-  200, takes under 4 times as long as with 200 settled elements (it takes about 30 times as long now).
+    in; `replay` keeps its values (for `set` and a source) apart from its signals (for a run's time and a lane's
+    weight) and makes it again. A source set needs no call of its own for its smoothed values.
+- **Gap 11 (`core`), a call costs what it can change.** A move reads another element only through `world.poseOf`, so
+  what an element's segments learn depends on its own runs, its values and the elements it reads, and nothing else.
+  - The engine marks an element a **reader** the first time one of its moves calls `world.poseOf` (each element's
+    moves get a `world` that marks it, then asks the engine's); the mark stays until it leaves the page. It keeps the
+    elements that may hold a segment not learned yet as **pending**, and for each value and smoothed value the
+    elements that run on it or weight a lane by it as its **users**.
+  - A call on element `E` (a run, a change, a stop, a lane, a release, a removal) first learns the started segments of
+    the pending elements, then makes its change, then forgets and relearns from `now` only `E` and the readers. An
+    element that is neither was not changed by the call and reads nothing it changed, so it learns what it would have.
+  - A set on a value first learns the pending elements' started segments, then sets the number, then ends the runs
+    its users end there (`endValueRuns`, now before the relearn, so a segment starting at that `now` learns from the
+    ended run's rest), then forgets and relearns from `now` its users, its smoothed values' users and the readers.
+  - The recovery from a move that throws keeps relearning every element.
+  - The engine keeps its elements in insertion order in a set, so removing one takes constant time.
+- **`core`, a set and a segment at the same time.** A run started at `now` on a lane above a value run, then a set at
+  `now` that ends the value run, starts from the value run's rest and its speed from it, not from its start pose.
 - **Gap 11 (`dom`), `createCanvasWriter`.** In `src/dom/canvas.ts`, exported from `gerak/dom`:
   `createCanvasWriter<N extends object>(options: { canvas: HTMLCanvasElement; draw: (context: CanvasRenderingContext2D, node: N, pose: Pose) => void }): CanvasWriter<N>`,
-  `CanvasWriter<N> = Writer<N> & { redraw(): void }`. A node is any object the app keeps for a particle.
-  - `write` keeps the node's pose and `detach` forgets it; neither draws. `flush` draws when anything was written or
-    detached since the last draw, so a page that routes DOM nodes elsewhere does not redraw the canvas for them.
-  - A draw sets the context's transform to the scale `ratio = canvas.width / canvas.clientWidth` (1 when
-    `clientWidth` is 0), read at the first draw and at each `redraw()`, clears the canvas, and draws each node in
-    ascending `z`, ties in first-write order: save, translate by (`x`, `y`) in CSS px from the canvas's top left,
-    rotate by `rotate` degrees clockwise, scale by (`scale`·`scaleX`, `scale`·`scaleY`), `globalAlpha` =
-    `clamp(opacity, 0, 1)` (default 1; a node at 0 is not drawn), call `draw(context, node, pose)` with the node's
-    origin at its centre, restore. A missing or non-finite key counts as its identity. Poses are the same units and
-    directions as a DOM pose, but a canvas node has no layout: its rest pose is where it is.
-  - `redraw()` reads the ratio again and draws at once; the page calls it after resizing the canvas, which clears it.
+  `CanvasWriter<N> = Writer<N> & { redraw(): void }`. A node is any object the app keeps for a particle. A canvas with
+  no 2D context is a `TypeError` at creation.
+  - `write` keeps a copy of the node's pose and `detach` forgets it; neither draws. `flush` draws when a write, or a
+    detach of a node it held, came since the last draw, so a page that routes DOM nodes elsewhere does not redraw the
+    canvas for them.
+  - A draw resets the transform, clears the whole bitmap (`0, 0, canvas.width, canvas.height`), sets the transform to
+    the scale `ratio = canvas.width / canvas.clientWidth` (1 when `clientWidth` is 0), read at every draw, and draws
+    each node in ascending `z` (non-finite counts as 0), ties in first-write order: save, `beginPath`, translate by
+    (`x`, `y`) in CSS px from the canvas's top left, rotate by `rotate` degrees clockwise, scale by
+    (`scale`·`scaleX`, `scale`·`scaleY`), `globalAlpha` = `clamp(opacity, 0, 1)`, call `draw(context, node, pose)`
+    with the node's origin at its centre, and restore in a `finally`. A missing or non-finite key counts as its
+    identity (opacity 1); a node whose clamped opacity is 0 is not drawn. Poses are the same units and directions as
+    a DOM pose, but a canvas node has no layout: its rest pose is where it is.
+  - `redraw()` draws at once; the page calls it after resizing the canvas, which clears it.
   - A page with DOM elements and particles runs one engine on `routeWriters(isDomNode, createDomWriter(), canvas)`.
-- **Gap 11 (`tools`).** A canvas particle page renders to the same bytes twice under `gerak render --verify`.
+- **Gap 11 (`tools`).** A canvas particle page (seeded, device pixel ratio 2) renders to the same bytes twice under
+  `gerak render --verify`.
 
 | # | Invariant | Owner | Test |
 | --- | --- | --- | --- |
-| E39 | A smoothed value's `current` and `speed` equal the closed-form spring from its source's sets at every time, are continuous across a set mid-travel, land exactly on the last number with speed 0, and read the same on a 16 ms clock, a 33 ms clock and a straight jump; a run on it and a lane weighted by it keep ticks coming until it lands and then the clock goes idle; a `springTo` taking over from a run on it starts at its speed; a run on it ends at the source set whose number the move returns `null` for; its kept segments stay bounded over 10 000 sets; a timeline seek and a replay show the same poses as playing; bad options and a foreign source throw. | `core` (`value.ts`, `engine.smooth`) | `smooth.test.ts` on the manual clock; `e7-replay.test.ts` gains a smoothed run |
-| E40 | Making 200 elements with a run, or removing 200, beside 4000 settled elements takes under 4 times as long as beside 200; every existing core test passes unchanged. | `core` (`engine.ts`) | `call-cost.test.ts` |
-| E41 | The canvas writer draws each node with its transform and opacity in `z` then first-write order, skips a node at opacity 0, draws only after a write or detach, forgets a detached node, scales by the canvas's ratio, and `redraw` draws again after a resize; a canvas particle page renders twice to the same bytes with no page error. | `dom` (`canvas.ts`), `tools` | `canvas-browser.test.ts` in Chromium; `page-tools.test.ts` with a canvas fixture |
+| E39 | A smoothed value's `current` and `speed` equal the closed-form spring from its source's sets at every time, are continuous across a set mid-travel, land exactly on the last number with speed 0, and read the same on a 16 ms clock, a 33 ms clock and a straight jump; two sets at one time leave it at rest when the second returns it to where it was; a run on it and a lane weighted by it keep ticks coming until it lands and then the clock goes idle, and so does a stopped run on it; a `springTo` taking over 1 ms and 0.2 ms after a source set starts at its speed; a move on it that returns `null` throws once and its run is dropped; its kept segments stay bounded over 10 000 sets; a timeline that sets the source in `build` shows the same poses playing at 60 and 30 fps and seeking forward and back; a replay writes what the session wrote; bad options, a foreign source and a smoothed source throw before any call is emitted. | `core` (`value.ts`, `engine.smooth`) | `smooth.test.ts` on the manual clock; `e7-replay.test.ts` gains a smoothed run |
+| E40 | Making 200 elements with a run, or removing 200, beside 4000 settled elements takes under 4 times as long as beside 200; making 4000 elements with a run at one time, or 4000 with runs scheduled at later times, takes under 16 times as long as making 500; a follower made in a burst still learns from its leader's change at that time; every existing core test passes unchanged. | `core` (`engine.ts`) | `call-cost.test.ts` |
+| E41 | A run started at `now` above a value run that a set at `now` ends starts from the ended run's rest. | `core` (`engine.ts`) | `e5-value.test.ts` |
+| E42 | The canvas writer draws each node with its transform and opacity in `z` then first-write order (non-finite `z` as 0), skips a node whose opacity clamps to 0, draws a non-finite opacity at 1, starts each node on a fresh path, draws only after a write or a detach of a node it held (not for DOM writes through `routeWriters`), forgets a detached node, scales by the canvas's ratio, and `redraw` draws again after a resize; a canvas particle page renders twice to the same bytes with no page error. | `dom` (`canvas.ts`), `tools` | `canvas-browser.test.ts` in Chromium; `page-tools.test.ts` with a canvas fixture |
 
 ## Batch D: reels play, loop and seek from one scene (done)
 

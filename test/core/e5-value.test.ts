@@ -141,3 +141,30 @@ describe("E5: a run on a value follows the value's set calls", () => {
     expect(b.clock.pending()).toBe(false);
   });
 });
+
+describe("E41: a set that ends a value run, at the time a run above it starts", () => {
+  it("starts the run above from the ended run's rest in either order", () => {
+    const frames = (setFirst: boolean): number[] => {
+      const b = bench();
+      const node: Node = { name: "lifted" };
+      const scroll = b.engine.value(0);
+      const element = b.engine.element(node, REST);
+      element.run(follow, { until: 50 }, { time: scroll });
+      b.clock.step(5);
+      scroll.set(20);
+      b.clock.step(5);
+      const lift = (): void => {
+        element.lane("top", { mode: "replace", order: 1 });
+        element.run(slide, { to: { x: 200 }, ms: 100 }, { lane: "top" });
+      };
+      if (setFirst) scroll.set(60);
+      lift();
+      if (!setFirst) scroll.set(60);
+      b.clock.step(16);
+      b.clock.step(16);
+      return [10, 26, 42].map((time) => read(b, node, "x", time, REST));
+    };
+    expect(frames(true)[0]).toBe(20);
+    expect(frames(false)).toEqual(frames(true));
+  });
+});
