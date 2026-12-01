@@ -1,4 +1,5 @@
 import type { Value } from "../core/index.ts";
+import { clamp } from "../moves/math/numbers.ts";
 
 /** Options for `scrollValue`: an optional scroll container, a tracked section and its span mode. */
 export interface ScrollOptions {
@@ -27,20 +28,13 @@ interface Crossing {
   readonly listener: (direction: "forward" | "back") => void;
 }
 
-function clamp01(n: number): number {
-  if (!Number.isFinite(n)) return 0;
-  if (n < 0) return 0;
-  if (n > 1) return 1;
-  return n;
-}
-
 function readScroll(options?: ScrollOptions): number {
   const container = options?.container;
   const section = options?.section;
   if (section === undefined) {
     const target = container ?? document.scrollingElement ?? document.documentElement;
     const range = target.scrollHeight - target.clientHeight;
-    return range <= 0 ? 0 : clamp01(target.scrollTop / range);
+    return range <= 0 ? 0 : clamp(target.scrollTop / range, 0, 1);
   }
   const view =
     container !== undefined
@@ -51,11 +45,15 @@ function readScroll(options?: ScrollOptions): number {
   switch (span) {
     case "pass": {
       const denom = rect.height + view.height;
-      return denom <= 0 ? 0 : clamp01((view.bottom - rect.top) / denom);
+      return denom <= 0 ? 0 : clamp((view.bottom - rect.top) / denom, 0, 1);
     }
     case "pin": {
       const denom = rect.height - view.height;
-      return denom <= 0 ? (rect.top <= view.top ? 1 : 0) : clamp01((view.top - rect.top) / denom);
+      return denom <= 0
+        ? rect.top <= view.top
+          ? 1
+          : 0
+        : clamp((view.top - rect.top) / denom, 0, 1);
     }
     default: {
       const never: never = span;
