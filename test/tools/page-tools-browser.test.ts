@@ -202,7 +202,7 @@ describe("gerak render: a page drawn on virtual time", () => {
     try {
       await writeFile(
         join(dir, "index.html"),
-        `<!doctype html><html><body style="margin:0"><div id="d" style="width:40px;height:40px;background:#f00"></div><script>requestAnimationFrame(() => { document.getElementById("d").style.transform = "translateX(" + Math.round(Math.random() * 200) + "px)"; });</script></body></html>`,
+        `<!doctype html><html><body style="margin:0;font:16px monospace"><div id="d"></div><script>requestAnimationFrame(() => { document.getElementById("d").textContent = String(Math.random()); });</script></body></html>`,
       );
       const report = await renderPage(dir, "index.html", {
         ms: 60,
@@ -1418,7 +1418,7 @@ describe("E47: probe and frame steps in check", () => {
           "--sheet",
           sheetPath,
         ],
-        { cwd: ROOT, encoding: "utf8" },
+        { cwd: ROOT, encoding: "utf8", timeout: 120_000 },
       );
 
       expect(run.status, run.stderr).toBe(0);
