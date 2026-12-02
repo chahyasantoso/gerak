@@ -18,6 +18,8 @@ is one line, and a rule this file does not carry is not a rule.
   with its tests; never import from it.
 - `C:\Data\dev\motion5\agent-cost-jar-measure` holds the jar brief, the defect script and the plain baseline
   for the measure.
+- `C:\Data\dev\gerak-measure` is the measure harness (briefs, scorers and their tests, `count.py`, results); its
+  scorers import `../gerak/dist/tools/`, so build gerak before running them.
 
 ## Rules
 
@@ -33,8 +35,8 @@ is one line, and a rule this file does not carry is not a rule.
 - Prettier formats code, not markdown: run `npm run format` before committing.
 - `npm run check` runs the format check, the typechecks, the build and the unit tests; run it before committing.
 - `npm run check:browser` runs the tests that launch Chromium (`*-browser.test.ts`); run it too when a change touches
-  `src/` or a browser test or its pages. `npm run check:measure` runs the measure scorers' tests; run it when a
-  change touches `measure/`, `test/measure/` or `src/tools/`.
+  `src/` or a browser test or its pages.
+- No measure harness, brief, scorer or scorer test lives in this repository; they live in `C:\Data\dev\gerak-measure`.
 - A test that launches Chromium is named `*-browser.test.ts`; a test that spawns a process gives it a `timeout`.
 - `npm run reference` rewrites the moves section of `docs/engine.md` from the source; run it after changing a
   move's types or comments.

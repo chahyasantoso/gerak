@@ -7,7 +7,6 @@ const root = fileURLToPath(new URL("..", import.meta.url));
 export const SETS = {
   default: ["format:check", "typecheck", "build", "test"],
   browser: ["build", "test:browser"],
-  measure: ["build", "test:measure"],
 };
 
 /** The default set: what every commit passes. */

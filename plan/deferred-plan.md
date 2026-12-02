@@ -204,7 +204,7 @@ Collisions and springs between parts. Gap 8's row says it gets its own plan when
 Status:
 
 - [ ] `engine.md` says physics between elements is not covered and how a move covers bursts and bounces.
-- [x] Decided by the cookie brief: a move is enough. All four scored cookie runs (`measure/results.md`) built crumbs
+- [x] Decided by the cookie brief: a move is enough. All four scored cookie runs (`results.md` in the measure harness) built crumbs
   that burst, bounce and rest without a physics engine, deterministic in two runs.
 
 ### D3: horizontal scroll in `scrollValue`
