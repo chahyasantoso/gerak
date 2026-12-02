@@ -35,7 +35,7 @@ invariant, single owner and test.
 | D14 | `createTimeline` and `replay` sit in `core` and `tools`, not a player layer | nowhere | Out |
 | D15 | `gerak check` cannot follow Three.js objects | `engine.md` (3D, Checking a page) | Built |
 | D16 | Agents hand-write 3D and input plumbing that gerak exports | `engine.md` (3D, Elements and runs, `arc`, every export's entry; `gerak docs`) | Built |
-| D17 | `gerak check` may report a jump when a sticky element unpins | plan only | Measure first |
+| D17 | `gerak check` may report a jump when a sticky element unpins | plan only | Not reproduced |
 | D18 | No tool reads poses or takes frames after script steps (motion5's `probe`, `frames`) | `engine.md` (Checking a page) | Built |
 | D19 | No tool lists an element's running moves (motion5's `read`) | plan only | Measure first |
 | D20 | No tool measures dropped frames on the real clock (motion5's `fps`) | plan only | Measure first |
@@ -384,7 +384,9 @@ the scroll itself makes.
 
 Status:
 
-- [ ] Reproduced, or shown to be the page's own step.
+- [x] Not reproduced. `check` is clean while a sticky element unpins mid-scroll. This holds with scroll steps of 400 ms
+  and 1500 ms on `test/tools/pages/scroll.html` with its sticky wrapper cut to 900 px. It also holds on the original
+  cookie page with `jump` at its default. E26's clean scroll test now crosses that unpin.
 
 ### D19: a tool that lists an element's running moves (motion5's `read`)
 
