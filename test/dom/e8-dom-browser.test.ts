@@ -24,6 +24,7 @@ const PAGE = `<!doctype html>
   <body>
     <div id="box" style="width: 40px; height: 40px"></div>
     <div id="probe"></div>
+    <div id="card3d" style="width: 40px; height: 40px"></div>
     <div id="counter"></div>
     <svg width="60" height="60">
       <path id="svg-path" d="M0 0 L40 40" />
@@ -70,6 +71,28 @@ const PAGE = `<!doctype html>
         return {
           zIndex: probe.style.zIndex,
           cssZ: probe.style.getPropertyValue("--z"),
+        };
+      };
+      const card3d = document.getElementById("card3d");
+      const matrixEntries = (m) => [
+        m.m11, m.m12, m.m13, m.m14,
+        m.m21, m.m22, m.m23, m.m24,
+        m.m31, m.m32, m.m33, m.m34,
+        m.m41, m.m42, m.m43, m.m44,
+      ];
+      window.write3d = (pose, expectedTransform) => {
+        direct.write(card3d, pose);
+        const computed = getComputedStyle(card3d).transform;
+        const actual = matrixEntries(new DOMMatrix(computed === "none" ? undefined : computed));
+        const expected = matrixEntries(new DOMMatrix(expectedTransform || undefined));
+        const withinTolerance = actual.every((v, i) => Math.abs(v - expected[i]) < 1e-6);
+        return {
+          withinTolerance,
+          cssRotateX: card3d.style.getPropertyValue("--rotateX"),
+          cssRotateY: card3d.style.getPropertyValue("--rotateY"),
+          cssDepth: card3d.style.getPropertyValue("--depth"),
+          cssPerspective: card3d.style.getPropertyValue("--perspective"),
+          cssGlow: card3d.style.getPropertyValue("--glow"),
         };
       };
       const customCalls = [];
@@ -326,5 +349,62 @@ describe("E8: the DOM writer writes the pose, and the loop asks no frame while i
       calls: [],
       transform: "translate(1px, 0px)",
     });
+  });
+
+  it("E43: writes 3D transform matching DOMMatrix sequence, clears dropped 3D keys, and sets no CSS vars for them", async () => {
+    const write3d = (pose: Record<string, number>, expectedTransform: string) =>
+      page.evaluate(
+        ({ given, expected }) => {
+          const fn = Reflect.get(window, "write3d");
+          return typeof fn === "function" ? String(JSON.stringify(fn(given, expected))) : "";
+        },
+        { given: pose, expected: expectedTransform },
+      );
+
+    expect(
+      JSON.parse(
+        await write3d(
+          {
+            perspective: 800,
+            x: 12,
+            y: -8,
+            depth: 40,
+            rotate: 15,
+            rotateX: 20,
+            rotateY: -30,
+            scale: 1.2,
+            scaleX: 0.8,
+            scaleY: 0.7,
+            glow: 0.7,
+          },
+          "perspective(800px) translate3d(12px, -8px, 40px) rotate(15deg) rotateX(20deg) rotateY(-30deg) scale(1.2) scaleX(0.8) scaleY(0.7)",
+        ),
+      ),
+    ).toEqual({
+      withinTolerance: true,
+      cssRotateX: "",
+      cssRotateY: "",
+      cssDepth: "",
+      cssPerspective: "",
+      cssGlow: "0.7",
+    });
+
+    expect(
+      JSON.parse(
+        await write3d(
+          { perspective: 800, x: 12, y: -8, depth: 40, rotate: 15, rotateX: 20 },
+          "perspective(800px) translate3d(12px, -8px, 40px) rotate(15deg) rotateX(20deg)",
+        ),
+      ),
+    ).toMatchObject({ withinTolerance: true });
+
+    expect(
+      JSON.parse(
+        await write3d(
+          { perspective: 800, x: 12, y: -8, rotate: 15, rotateX: 20 },
+          "perspective(800px) translate(12px, -8px) rotate(15deg) rotateX(20deg)",
+        ),
+      ),
+    ).toMatchObject({ withinTolerance: true });
   });
 });
