@@ -1,6 +1,7 @@
 # usage: python count.py <subagents-or-brain folder> <agent id> [<agent id> ...]
 # Prints, per agent: model, context at the first and last turn (end = context + output),
-# total output tokens, turns and tool calls. Supports Claude subagent JSONL and Antigravity transcripts.
+# total output tokens, turns and tool calls, then the input tokens summed over every turn: uncached input,
+# cache writes and cache reads. Supports Claude subagent JSONL and Antigravity transcripts.
 import json, os, sys
 
 
@@ -24,7 +25,12 @@ def count_claude(path):
     last = msgs[order[-1]]["u"]
     output = sum(msgs[i]["u"]["output_tokens"] for i in order)
     tools = sum(msgs[i]["tools"] for i in order)
-    return models, first, ctx(last) + last["output_tokens"], output, len(order), tools
+    inputs = {
+        "input": sum(msgs[i]["u"]["input_tokens"] for i in order),
+        "cache_write": sum(msgs[i]["u"]["cache_creation_input_tokens"] for i in order),
+        "cache_read": sum(msgs[i]["u"]["cache_read_input_tokens"] for i in order),
+    }
+    return models, first, ctx(last) + last["output_tokens"], output, len(order), tools, inputs
 
 
 def count_antigravity(path):
@@ -37,7 +43,12 @@ def count_antigravity(path):
     end = ctx(last) + last["output_tokens"]
     output = sum(t["output_tokens"] for t in turns)
     tools = sum(len(t.get("tool_calls") or []) for t in turns)
-    return models, first, end, output, len(turns), tools
+    inputs = {
+        "input": sum(t["input_tokens"] for t in turns),
+        "cache_write": 0,
+        "cache_read": sum(t.get("cache_read_tokens", 0) for t in turns),
+    }
+    return models, first, end, output, len(turns), tools, inputs
 
 
 root = sys.argv[1].rstrip("/\\")
@@ -45,9 +56,14 @@ for aid in sys.argv[2:]:
     claude_path = os.path.join(root, f"agent-{aid}.jsonl")
     agy_path = os.path.join(root, aid, ".system_generated", "logs", "transcript.jsonl")
     if os.path.exists(claude_path):
-        models, start, end, output, turns, tools = count_claude(claude_path)
+        models, start, end, output, turns, tools, inputs = count_claude(claude_path)
     elif os.path.exists(agy_path):
-        models, start, end, output, turns, tools = count_antigravity(agy_path)
+        models, start, end, output, turns, tools, inputs = count_antigravity(agy_path)
     else:
         raise FileNotFoundError(f"no transcript for {aid} under {root}")
     print(aid, models, "start", start, "end", end, "output", output, "turns", turns, "tools", tools)
+    summed = inputs["input"] + inputs["cache_write"] + inputs["cache_read"]
+    print(
+        "  summed over turns: input", inputs["input"], "cache_write", inputs["cache_write"],
+        "cache_read", inputs["cache_read"], "all input", summed, "output", output,
+    )
