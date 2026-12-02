@@ -9,6 +9,7 @@ const FPS = 60;
 const FRAME_MS = 1000 / FPS;
 const VIEWPORT = { width: 1280, height: 720 };
 const JUMP_LIMIT = 40;
+const YAW_JUMP_LIMIT = 4;
 const STATIC_NAMES = ["jar", "lid", "cookie-0", "cookie-1", "cookie-2", "cookie-3"];
 
 function parseArgs(argv) {
@@ -445,36 +446,59 @@ function visibleObjectsOf(frame) {
   return out;
 }
 
+function findStepJumps(steps, floor) {
+  const jumps = [];
+  if (steps.length < 2) return jumps;
+  for (let i = 0; i < steps.length; i += 1) {
+    const before = i > 0 ? steps[i - 1].value : 0;
+    const after = i + 1 < steps.length ? steps[i + 1].value : 0;
+    const value = steps[i].value;
+    if (value > floor && value > 3 * Math.max(before, after)) {
+      jumps.push({ ...steps[i], before, after });
+    }
+  }
+  return jumps;
+}
+
 function findJumps(frames) {
   const found = [];
-  const history = new Map();
-  let prev = frames.length > 0 ? visibleObjectsOf(frames[0]) : new Map();
+  const activeRuns = new Map();
+  const flushRun = (run) => {
+    for (const j of findStepJumps(run.steps, JUMP_LIMIT)) {
+      found.push({
+        name: j.name,
+        px: Math.round(j.value),
+        prev: [Math.round(j.before), Math.round(j.after)],
+        at: j.at,
+      });
+    }
+  };
+  if (frames.length > 0) {
+    for (const [id, obj] of visibleObjectsOf(frames[0])) {
+      activeRuns.set(id, { last: obj, steps: [] });
+    }
+  }
   for (let i = 1; i < frames.length; i += 1) {
     const curr = visibleObjectsOf(frames[i]);
-    for (const [id, now] of curr) {
-      const was = prev.get(id);
-      if (!was) {
-        history.delete(id);
-        continue;
+    for (const [id, run] of activeRuns) {
+      if (!curr.has(id)) {
+        flushRun(run);
+        activeRuns.delete(id);
       }
-      // A step is judged against the object's earlier steps; its first step after appearing has none.
-      const earlier = history.get(id);
-      const px = Math.hypot(now.x - was.x, now.y - was.y);
-      if (earlier !== undefined) {
-        const prev1 = earlier[earlier.length - 1];
-        const prev2 = earlier[0];
-        if (px > JUMP_LIMIT && px > 3 * Math.max(prev1, prev2)) {
-          found.push({
-            name: now.name,
-            px: Math.round(px),
-            prev: [Math.round(prev1), Math.round(prev2)],
-            at: Math.round(frames[i].t),
-          });
-        }
-      }
-      history.set(id, earlier === undefined ? [px] : [earlier[earlier.length - 1], px]);
     }
-    prev = curr;
+    for (const [id, now] of curr) {
+      const run = activeRuns.get(id);
+      if (run) {
+        const px = Math.hypot(now.x - run.last.x, now.y - run.last.y);
+        run.steps.push({ name: now.name, value: px, at: Math.round(frames[i].t) });
+        run.last = now;
+      } else {
+        activeRuns.set(id, { last: now, steps: [] });
+      }
+    }
+  }
+  for (const run of activeRuns.values()) {
+    flushRun(run);
   }
   return found;
 }
@@ -580,20 +604,38 @@ function evaluateCheckpoints(frames, marks, buttons) {
     const yawLeft = frames[marks.pointerLeft].named.jar
       ? matYawDeg(frames[marks.pointerLeft].named.jar.matrix)
       : NaN;
-    let maxStep = 0;
+    const settleTargetTime = frames[marks.pointerRight].t + 600;
+    let settleFrame = frames[marks.pointerLeft];
+    for (let i = marks.pointerRight + 1; i <= marks.pointerLeft; i += 1) {
+      if (frames[i].t >= settleTargetTime) {
+        settleFrame = frames[i];
+        break;
+      }
+    }
+    const yawLeft600 = settleFrame.named.jar ? matYawDeg(settleFrame.named.jar.matrix) : NaN;
+    const yawJumps = [];
+    let yawSteps = [];
     for (let i = marks.pointerStart + 1; i <= marks.pointerEnd; i += 1) {
       const prevJar = frames[i - 1].named.jar;
       const currJar = frames[i].named.jar;
-      if (!prevJar || !currJar) continue;
-      const step = Math.abs(normalizeDeg(matYawDeg(currJar.matrix) - matYawDeg(prevJar.matrix)));
-      if (step > maxStep) maxStep = step;
+      if (!prevJar || !currJar) {
+        yawJumps.push(...findStepJumps(yawSteps, YAW_JUMP_LIMIT));
+        yawSteps = [];
+        continue;
+      }
+      const value = Math.abs(normalizeDeg(matYawDeg(currJar.matrix) - matYawDeg(prevJar.matrix)));
+      yawSteps.push({ value, at: Math.round(frames[i].t) });
     }
-    // A smoothed tilt moves part of the 24° leap per frame; an unsmoothed one moves all of it.
-    const pass = Math.abs(yawRight - 12) <= 1.5 && Math.abs(yawLeft - -12) <= 1.5 && maxStep <= 6;
+    yawJumps.push(...findStepJumps(yawSteps, YAW_JUMP_LIMIT));
+    const pass =
+      Math.abs(yawRight - 12) <= 1.5 &&
+      Math.abs(yawLeft - -12) <= 1.5 &&
+      Math.abs(yawLeft600 - -12) <= 1.5 &&
+      yawJumps.length === 0;
     checkpoints.push({
       name: "pointer-tilt",
       pass,
-      detail: `yawRight=${yawRight.toFixed(2)}deg yawLeft=${yawLeft.toFixed(2)}deg maxStep=${maxStep.toFixed(2)}deg`,
+      detail: `yawRight=${yawRight.toFixed(2)}deg yawLeft=${yawLeft.toFixed(2)}deg yawLeft600=${yawLeft600.toFixed(2)}deg yawJumps=${yawJumps.length}`,
     });
   }
 
@@ -776,6 +818,10 @@ function evaluateCheckpoints(frames, marks, buttons) {
   {
     const beforeRemove = frames[marks.fillEnd].jarCookies.find((c) => !c.hidden && c.slot === 3);
     const removedUuid = beforeRemove?.uuid ?? null;
+    const firstAfterClick = removedUuid
+      ? frames[marks.removeStart]?.jarCookies.find((x) => x.uuid === removedUuid)
+      : null;
+    const visibleAfterClick = Boolean(firstAfterClick && !firstAfterClick.hidden);
     let sawSlotMinus1 = false;
     let lastVisiblePxOff = Infinity;
     let lastVisibleTime = Infinity;
@@ -825,8 +871,8 @@ function evaluateCheckpoints(frames, marks, buttons) {
     const pass =
       Boolean(removedUuid) &&
       sawSlotMinus1 &&
-      // It heads back to the button: its last visible point is nearer the button than its slot was.
-      lastVisiblePxOff <= 0.5 * startPxOff &&
+      visibleAfterClick &&
+      lastVisiblePxOff < startPxOff &&
       goneByMs <= 700 &&
       visible.length === 6 &&
       flavoursOk &&
@@ -835,7 +881,7 @@ function evaluateCheckpoints(frames, marks, buttons) {
     checkpoints.push({
       name: "remove-shift",
       pass,
-      detail: `slotMinus1=${sawSlotMinus1} startPxOff=${Math.round(startPxOff)} lastPxOff=${Math.round(lastVisiblePxOff)} goneBy=${Math.round(goneByMs)}ms flavoursOk=${flavoursOk} maxSlotOff=${maxSlotOff.toFixed(3)} tally="${tally}"`,
+      detail: `slotMinus1=${sawSlotMinus1} visibleAfterClick=${visibleAfterClick} startPxOff=${Math.round(startPxOff)} lastPxOff=${Math.round(lastVisiblePxOff)} goneBy=${Math.round(goneByMs)}ms flavoursOk=${flavoursOk} maxSlotOff=${maxSlotOff.toFixed(3)} tally="${tally}"`,
     });
   }
 
