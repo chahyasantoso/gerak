@@ -57,7 +57,9 @@ card.remove(throwOut, { vx: 200, vy: -500, ms: 600 });        // exit, then node
   their end pose, so a finished `springTo` sits exactly on `to`.
 - `run(move, params, { at })` starts at clock time `at` (an `at` in the past starts now). Before it starts, `change`
   replaces its params and `stop` cancels it. Time motions against each other with times the app computes:
-  `card.run(arc, params, { at: clock.now() + i * 80 })`. There are no end callbacks.
+  `card.run(arc, params, { at: clock.now() + i * 80 })`. There are no end callbacks. An element made now for a run
+  `at` later shows its rest pose until then (`opacity: 0` in the rest pose waits unseen), and `remove()` before `at`
+  takes it out without the run.
 - `remove()` with no exit takes the node out at the next frame. The node keeps its attributes; after `remove`, calls
   on the element do nothing. Hand each node to the engine once.
 - A move that throws loses its run. From `run`, `change` or `remove` the call is undone and throws. In a frame, that
@@ -109,7 +111,7 @@ const nudge = (t, start, { by, ms }) => (t > ms ? null : { x: start.pose.x + by 
 
 - **`springTo`** `{ to, stiffness?, damping? }`. Springs each property of `to` there, from where it is and as fast as it is moving. `to`: Where each named property goes. `stiffness`: Pull towards the target per second squared, per unit away; above 0. Default 170. `damping`: Drag on the speed per second; above 0. Default 26.
 - **`easeTo`** `{ to, ms, ease? }`. Eases each property of `to` there over `ms`, from where it is; it sets its own speed. `ms`: How long it takes, in ms; above 0. `ease`: A curve from `ease`, `backEase` or `springEase`, or any (u) => number; default `ease.cubicInOut`.
-- **`arc`** `{ to, ms, height }`. Travels to `to` over `ms` along a path lifted by `height`, leaving at the speed it had and arriving at rest. It always moves `y`, so it takes `y` over even when `to` has none. `to`: Where each named property goes; a `y` left out stays where it is, but the path still lifts. `height`: How far the path lifts above the straight line at its middle, in px; up is negative `y`.
+- **`arc`** `{ to, ms, height }`. Travels to `to` over `ms` along a path lifted by `height`, leaving at the speed it had and arriving at rest. It always moves `y`, so it takes `y` over even when `to` has none. `to`: Where each named property goes; a `y` left out stays where it is, but the path still lifts. `height`: How far the path's middle sits off the straight line toward negative `y`, in `y`'s units: up on the DOM; a Three.js lift, `y` up, is a negative height.
 - **`kick`** `{ speed, stiffness?, damping? }`. Adds `speed` to each named property's speed and springs it back to where it began: a knock that rings and settles, for an `add` lane or on top of a pose at rest. `speed`: Units per second added to each property's speed; the spring brings it back to where it began.
 - **`shift`** `{ by, stiffness?, damping? }`. Adds `by` to `x` and `y` at the start and springs each back to 0, keeping the speed it had. `by`: Offset in px added to `x` and/or `y` at the start, then sprung back to 0.
 - **`throwOut`** `{ vx, vy, ms, gravity?, spin?, fade? }`. Flies off from where it is with its own speed plus `vx`, `vy`, falling under gravity, turning by `spin` and fading out, over `ms`: an exit for `remove`. `vx`: Speed added to the element's own in x, in px per second. `vy`: Speed added to the element's own in y, in px per second; up is negative. `ms`: How long the throw lasts, in ms; above 0. `gravity`: Pull down in px per second squared; default 1200. `spin`: Turn in degrees per second, added to the element's own; default none. `fade`: Whether opacity falls to 0 over the throw; default true.
@@ -243,11 +245,12 @@ scroll.cross(0.5, (direction) => (direction === "forward" ? openPanel() : closeP
   `gerak/dom` routes each node to its writer and flushes DOM then Three.js. DOM poses are px with `y` down and
   `rotate` clockwise; Three.js poses are world units with `y` up and `rotate` counter-clockwise, so convert when
   reading one for the other (`x * unitsPerPx`, `-y * unitsPerPx`, `-rotate`).
-- **Putting a 3D object on a DOM slot:** use `stage = { width: canvas.clientWidth, height: canvas.clientHeight }` (CSS
-  px, not the drawing buffer) and `depth` from `project3d(restPos, lens, stage)`.
-  `unproject3d(place(slot, canvas), lensOf(camera), stage, depth)` is the world point at the slot's centre; subtract
-  the object's rest position (when parented to the scene) for its pose. `viewSize3d(lens, stage, depth).unitsPerPx`
-  times a slot's px size is its size in world units.
+- **A DOM node's centre in the scene** (a slot to land on, a button to fly from or to): with
+  `stage = { width: canvas.clientWidth, height: canvas.clientHeight }` (CSS px, not the drawing buffer),
+  `unproject3d(place(node, canvas), lensOf(camera), stage, depth)` is the world point drawn at the node's centre,
+  `depth` along the view. Every depth draws there; `depth` from `project3d(restPos, lens, stage)` puts the point as far
+  from the camera as the object's rest. Subtract the object's rest position (when parented to the scene) for its pose.
+  `viewSize3d(lens, stage, depth).unitsPerPx` times a node's px size is its size in world units.
 
 ## Particles
 
