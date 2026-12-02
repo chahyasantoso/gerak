@@ -168,7 +168,7 @@ from the same run `check` makes.
   and Three.js object, shown or hidden: centre `x`, `y` and `width`, `height` in CSS px, `opacity`, `hidden`. A DOM
   element's opacity multiplies its ancestors'; a Three.js object's size is its world bounding box projected onto the
   canvas, and its opacity the last one the writer wrote (1 when none), so D15's reader returns these too. `check`
-  prints `probes` by label in its JSON, numbers rounded to 0.1.
+  prints `probes` by label in its JSON, px rounded to 0.1 and opacity to 0.01.
 - **Frame.** A step `{ "frame": "<label>", "after": ms }` takes a viewport screenshot at that moment;
   `check --sheet <file>` writes all of them as one sheet, each tile labelled with its label (and its size under
   `--sizes`). `contactSheet` stays the one sheet owner and takes a label and size per tile; `render --sheet` passes

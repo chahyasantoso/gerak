@@ -251,34 +251,29 @@ function hasProbeOrFrame(script: Script): boolean {
   );
 }
 
-function round1(value: number): number {
-  const rounded = Math.round(value * 10) / 10;
-  return Object.is(rounded, -0) ? 0 : rounded;
+function rounded(value: number, step: number): number {
+  const result = Math.round(value / step) * step;
+  const fixed = Number(result.toFixed(2));
+  return Object.is(fixed, -0) ? 0 : fixed;
 }
 
-/** One check at one viewport: the slow and the overlapping real sessions, side by side. */
+/** One check at one viewport: the slow and the overlapping real sessions, side by side, and a
+ * virtual session for the probes and frames when the script has any. */
 async function runCheck(
   browser: Browser,
   url: string,
   script: Script,
   viewport?: Viewport,
 ): Promise<CheckReport> {
-  if (!hasProbeOrFrame(script)) {
-    const [reference, fast] = await Promise.all([
-      realSession(browser, url, script, true, viewport),
-      realSession(browser, url, script, false, viewport),
-    ]);
-    const slow = summary(reference, script);
-    const overlapping = summary(fast, script, reference);
-    return { clean: cleanOf(slow) && cleanOf(overlapping), slow, overlapping };
-  }
   const [reference, fast, virtual] = await Promise.all([
     realSession(browser, url, script, true, viewport),
     realSession(browser, url, script, false, viewport),
-    virtualSession(browser, url, script, 60, viewport),
+    hasProbeOrFrame(script) ? virtualSession(browser, url, script, 60, viewport) : undefined,
   ]);
   const slow = summary(reference, script);
   const overlapping = summary(fast, script, reference);
+  if (virtual === undefined)
+    return { clean: cleanOf(slow) && cleanOf(overlapping), slow, overlapping };
   const probeErrors = virtual.errors;
   const report: { -readonly [K in keyof CheckReport]: CheckReport[K] } = {
     clean: cleanOf(slow) && cleanOf(overlapping) && probeErrors.length === 0,
@@ -291,11 +286,11 @@ async function runCheck(
       const entries: Record<string, ProbeEntry> = {};
       for (const [name, entry] of Object.entries(probe.seen)) {
         entries[name] = {
-          x: round1(entry.x),
-          y: round1(entry.y),
-          width: round1(entry.width),
-          height: round1(entry.height),
-          opacity: round1(entry.opacity),
+          x: rounded(entry.x, 0.1),
+          y: rounded(entry.y, 0.1),
+          width: rounded(entry.width, 0.1),
+          height: rounded(entry.height, 0.1),
+          opacity: rounded(entry.opacity, 0.01),
           hidden: entry.hidden,
         };
       }
