@@ -319,25 +319,59 @@ export interface Jump {
   readonly leaving: boolean;
 }
 
-/** Every move of a followed element above `limit` px between two neighbouring frames; a frame later
- * than 1/60 s allows that many times the limit, so a slow frame is not a jump. */
+interface FrameStep {
+  readonly px: number;
+  /** px per 1/60 s. */
+  readonly speed: number;
+  readonly allowed: number;
+  readonly at: number;
+  readonly leaving: boolean;
+}
+
+/** A followed element's step above `limit` px per 1/60 s plus the scroll between its frames, and over 3 times
+ * its neighbouring steps in px (motion paced by frames) and in px per 1/60 s (motion paced by time). */
 export function jumps(frames: readonly Frame[], limit: number): Jump[] {
-  const found: Jump[] = [];
+  const runs: { readonly name: string; readonly steps: FrameStep[] }[] = [];
+  const open = new Map<string, FrameStep[]>();
   for (let i = 1; i < frames.length; i += 1) {
     const before = frames[i - 1];
     const after = frames[i];
     if (before === undefined || after === undefined) continue;
-    const scrollDelta = Math.abs((after.scrollY ?? 0) - (before.scrollY ?? 0));
-    const allowed = limit * Math.max(1, (after.t - before.t) / (1000 / 60)) + scrollDelta;
+    const frameLength = Math.max(1, (after.t - before.t) / (1000 / 60));
+    const scrolled = Math.abs((after.scrollY ?? 0) - (before.scrollY ?? 0));
+    const allowed = limit * frameLength + scrolled;
+    const stepped = new Set<string>();
     for (const [name, now] of Object.entries(after.seen)) {
       const was = before.seen[name];
       if (was === undefined) continue;
       const px = Math.hypot(now.x - was.x, now.y - was.y);
-      if (px > allowed)
-        found.push({ name, px: Math.round(px), at: Math.round(after.t), leaving: now.leaving });
+      let steps = open.get(name);
+      if (steps === undefined) {
+        steps = [];
+        open.set(name, steps);
+        runs.push({ name, steps });
+      }
+      steps.push({ px, speed: px / frameLength, allowed, at: after.t, leaving: now.leaving });
+      stepped.add(name);
     }
+    for (const name of [...open.keys()]) if (!stepped.has(name)) open.delete(name);
   }
-  return found;
+  const found: Jump[] = [];
+  for (const { name, steps } of runs)
+    steps.forEach((step, k) => {
+      const before = steps[k - 1];
+      const after = steps[k + 1];
+      const nearPx = Math.max(before?.px ?? 0, after?.px ?? 0);
+      const nearSpeed = Math.max(before?.speed ?? 0, after?.speed ?? 0);
+      if (step.px > step.allowed && step.px > 3 * nearPx && step.speed > 3 * nearSpeed)
+        found.push({
+          name,
+          px: Math.round(step.px),
+          at: Math.round(step.at),
+          leaving: step.leaving,
+        });
+    });
+  return found.sort((a, b) => a.at - b.at);
 }
 
 /** What differs between two readings: missing, extra, or further apart than `near` px. */
@@ -451,9 +485,12 @@ async function scrollReal(page: Page, to: number, ms: number): Promise<void> {
           if (typeof ownRaf === "function") Reflect.apply(ownRaf, window, [cb]);
           else requestAnimationFrame(cb);
         };
-        const startTime = performance.now();
-        const tick = (now: number) => {
-          const u = Math.min(1, Math.max(0, (now - startTime) / ms));
+        // Each frame moves the same distance, so a slow frame delays the scroll instead of making it leap.
+        const frames = Math.max(1, Math.round(ms / (1000 / 60)));
+        let drawn = 0;
+        const tick = () => {
+          drawn += 1;
+          const u = Math.min(1, drawn / frames);
           el.scrollTo({ top: startY + (endY - startY) * u, behavior: "instant" });
           if (u >= 1) resolve();
           else ask(tick);

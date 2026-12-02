@@ -1,0 +1,46 @@
+<!doctype html>
+<html>
+  <head>
+    <meta charset="utf-8" />
+    <style>
+      body {
+        margin: 0;
+        height: 2400px;
+        background: #0f172a;
+      }
+      #lead {
+        position: fixed;
+        top: 200px;
+        left: 0;
+        width: 60px;
+        height: 60px;
+        background: #38bdf8;
+      }
+    </style>
+  </head>
+  <body>
+    <div id="lead" data-item="lead"></div>
+    <script>
+      // Moves 1.5 px per px scrolled, read in scroll events. ?stall=1 makes every 10th frame take 500 ms;
+      // otherwise frames take about 60 ms, or run at full speed with ?busy=0.
+      const lead = document.getElementById("lead");
+      const query = new URLSearchParams(location.search);
+      const jump = query.get("jump") === "1";
+      const stall = query.get("stall") === "1";
+      let frame = 0;
+      const update = () => {
+        const extra = jump && window.scrollY >= 800 ? 600 : 0;
+        lead.style.transform = `translate(${window.scrollY * 1.5 - 1200 + extra}px, 0px)`;
+      };
+      window.addEventListener("scroll", update, { passive: true });
+      update();
+      const busy = () => {
+        frame += 1;
+        const end = performance.now() + (stall ? (frame % 10 === 0 ? 500 : 0) : 60);
+        while (performance.now() < end);
+        requestAnimationFrame(busy);
+      };
+      if (query.get("busy") !== "0") requestAnimationFrame(busy);
+    </script>
+  </body>
+</html>

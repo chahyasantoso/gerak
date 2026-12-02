@@ -264,3 +264,48 @@ describe("E45: virtualSession waits one real browser frame after each scroll ste
     }
   });
 });
+
+describe("E49: check is clean on scroll-driven motion the scroll explains", () => {
+  const leadScript = (ms: number) =>
+    parseScript(
+      JSON.stringify({
+        track: "[data-item]",
+        name: "data-item",
+        bursts: [[{ scroll: 1, ms }], [{ scroll: 0, ms }]],
+        settle: 300,
+      }),
+    );
+
+  it("is clean when a 500 ms frame interrupts the scroll", async () => {
+    const report = await checkPage(
+      ROOT,
+      "test/tools/pages/scroll-slow.html?stall=1",
+      leadScript(1000),
+    );
+
+    expect(report.slow.jumps).toBe(0);
+    expect(report.overlapping.jumps).toBe(0);
+    expect(report.clean).toBe(true);
+  });
+
+  it("is clean at full speed when the page answers the scroll a frame late", async () => {
+    const report = await checkPage(
+      ROOT,
+      "test/tools/pages/scroll-slow.html?busy=0",
+      leadScript(400),
+    );
+
+    expect(report.slow.jumps).toBe(0);
+    expect(report.overlapping.jumps).toBe(0);
+    expect(report.clean).toBe(true);
+  });
+
+  it("reports the element stepping 600 px at mid-scroll, stalled or at full speed", async () => {
+    const reports = await Promise.all([
+      checkPage(ROOT, "test/tools/pages/scroll-slow.html?stall=1&jump=1", leadScript(1000)),
+      checkPage(ROOT, "test/tools/pages/scroll-slow.html?busy=0&jump=1", leadScript(400)),
+    ]);
+
+    for (const report of reports) expect(report.slow.jumpsStaying).toBeGreaterThan(0);
+  });
+});
