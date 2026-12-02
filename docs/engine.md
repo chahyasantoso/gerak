@@ -369,16 +369,18 @@ with no leading slash. Each command exits 0 when clean, and its check is enough:
   same rules; `track` and `name` are optional as a pair when `three` is given. A burst is a list of steps, then
   `settle` ms (default 2500). A step is `[selector, ms]` (a click `ms` after the step before),
   `{ "click": selector, "after": ms }`, `{ "hover": selector, "after": ms }`,
-  `{ "scroll": share, "after": ms, "ms": ms }`, which scrolls the page evenly to `share` (0 to 1) of its scroll range
-  over `ms` (default 1000) before the next step, `{ "probe": label, "after": ms }`, or
+  `{ "scroll": share, "after": ms, "ms": ms }`, which scrolls the page to `share` (0 to 1) of its scroll range by
+  the same distance every frame, over `ms` (default 1000) at 60 fps and longer when frames are slow, before the next
+  step, `{ "probe": label, "after": ms }`, or
   `{ "frame": label, "after": ms }`; `after` defaults to 0. Probes and frames are taken on virtual time at 60 fps at
   that moment of the script. `check` prints `probes` by label, each followed element and Three.js object, shown or
   hidden, with `x`, `y`, `width`, `height` (CSS px), `opacity` (multiplied by its ancestors' on the DOM) and `hidden`.
   A frame is a viewport screenshot; `--sheet sheet.png` writes every frame of the script into one PNG labelled by
   frame (with `--sizes`, every size's, labelled by size too). A scrolled page is checked by scrolling it down and back:
-  `[[{ "scroll": 1, "ms": 1500 }], [{ "scroll": 0, "ms": 1500 }]]`. A jump is a move above `jump` px
-  (default 40) between frames, plus however far the page scrolled between them; settling elsewhere is beyond `near`
-  px (default 8). The page is 1280 by 800, and each clicked or hovered element must be inside it when its step runs.
+  `[[{ "scroll": 1, "ms": 1500 }], [{ "scroll": 0, "ms": 1500 }]]`. A jump is a move between frames
+  above `jump` px (default 40) per 1/60 s plus however far the page scrolled between them, and over 3 times the
+  element's moves just before and after it, both in px and in px per 1/60 s; settling elsewhere is beyond `near` px
+  (default 8). The page is 1280 by 800, and each clicked or hovered element must be inside it when its step runs.
   `--sizes 1280x800,390x844` checks at each size and reports `{ "clean": ..., "sizes": { "1280x800": ... } }`, clean
   when every size is. Each session also reports `longestGap`, the longest ms between two drawn frames, and
   `idleFrames`, the animation frames the page asked for in the last second of its final settle (0 when nothing

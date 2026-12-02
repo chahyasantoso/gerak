@@ -39,8 +39,42 @@ invariant, single owner and test.
 | D18 | No tool reads poses or takes frames after script steps (motion5's `probe`, `frames`) | `engine.md` (Checking a page) | Built |
 | D19 | No tool lists an element's running moves (motion5's `read`) | plan only | Measure first |
 | D20 | No tool measures dropped frames on the real clock (motion5's `fps`) | plan only | Measure first |
+| D21 | `gerak check` reports jumps the scroll explains when frames are slow or the scroll is fast | `engine.md` (Checking a page) | Build next |
 
 ## Build next
+
+### D21: `check` reports jumps the scroll explains
+
+In the cookie re-run (measure harness, `results.md`), `check` reported 2–18 jumps of 300–900 px on both `gerak`
+pages. The frozen scorer found none on the same pages, and `check` reports them on an idle machine too. Both arms
+spent their second half chasing these reports, and the arms cost 185 and 235 against plain's 87.
+
+Three facts of `check`'s real sessions make them:
+
+- A scroll step sets the scroll by wall time, so after a slow frame (software WebGL draws a frame in 50–800 ms) it
+  leaps hundreds of px in one frame, and a pose tied to the scroll leaps with it, faster than the scroll when the page
+  says so.
+- A page that reads the scroll in its scroll events answers one frame late, since the event fires in the frame after
+  the scroll. A reading's `scrollY` is then a frame ahead of its poses, and the allowance adds only the scroll between
+  the same two readings, so a scroll that stops or starts leaves a pose step with no scroll to explain it.
+- A fixed 40 px per 1/60 s calls fast smooth motion a jump: a cookie flying across the screen in 560 ms.
+
+The measure's scorer has no such reports. Its rule calls a step a jump only when it is also over 3 times its
+neighbouring steps, and `check` takes that rule, so one definition of a jump serves both.
+
+- **Case for.** A false report costs an agent more than any doc saves, and an agent that loosens `jump` stops `check`
+  from catching real jumps.
+- **Case against.** None: the scorer's virtual time shows the pages are smooth.
+- **Trigger.** Now.
+
+| # | Invariant | Owner | Test |
+| --- | --- | --- | --- |
+| E49 | A step is a jump when it is above `jump` px per 1/60 s plus the scroll between its frames, and over 3 times the element's neighbouring steps both in px (motion paced by frames) and in px per 1/60 s (motion paced by time). An element's first and last steps are compared with their one neighbour. In `check`'s real sessions, a scroll step moves the page the same distance every animation frame, taking `ms` at 60 fps and longer when frames are slow. A page moving an element 1.5 px per px scrolled in its scroll events reports no jump with a 500 ms frame every tenth frame and at full speed, and stepping the element 600 px at mid-scroll it reports a jump in both. | `tools` (`page.ts`: `jumps`, `scrollReal`) | `jumps.test.ts`: fast smooth motion, a pose a frame behind the scroll, a slow frame, a frame-paced pose across a slow frame, snaps (fail with the old rule). `scroll-steps-browser.test.ts` with `scroll-slow.html`: the stalled case fails with the wall-time scroll |
+
+Status:
+
+- [ ] Built and merged. With it, `check` reports no jump on either `gerak` cookie page, matching the scorer.
+- [ ] The cookie re-run repeated, one arm at a time.
 
 ### D1: 3D transforms on DOM elements
 
