@@ -43,6 +43,9 @@ export interface Frame {
   readonly scrollY?: number;
 }
 
+/** The page size every session opens at unless given one. */
+export const DEFAULT_VIEWPORT: Viewport = { width: 1280, height: 800 };
+
 export interface Viewport {
   readonly width: number;
   readonly height: number;
@@ -356,7 +359,7 @@ async function open(
   browser: Browser,
   url: string,
   virtual: boolean,
-  viewport: Viewport = { width: 1280, height: 800 },
+  viewport: Viewport = DEFAULT_VIEWPORT,
   readyTimeoutMs?: number,
 ): Promise<[Page, string[]]> {
   const page = await browser.newPage({ viewport });

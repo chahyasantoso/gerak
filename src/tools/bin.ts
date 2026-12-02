@@ -13,7 +13,7 @@ const COMMANDS = ["render", "replay", "check"] as const;
 type Command = (typeof COMMANDS)[number];
 
 const USAGE = `usage: gerak <render | replay | check>
-  gerak check <folder> <page> <script.json> [--sizes WxH,WxH] [--sheet sheet.png]
+  gerak check <folder> <page> <script.json> [--sizes WxH,WxH] [--sheet sheet.png]   play slow and overlapping; report jumps
   gerak replay <folder> <page> <script.json> [--sizes WxH,WxH]   play on virtual time at 60 and 30 fps; compare
   gerak render <folder> <page> --ms <n> [--fps 30] [--out frames] [--size 1280x720] [--verify] [--loop] [--sheet sheet.png]`;
 

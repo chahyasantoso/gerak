@@ -3,6 +3,7 @@ import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import {
   contactSheet,
+  DEFAULT_VIEWPORT,
   differences,
   frameCount,
   jumps,
@@ -234,8 +235,6 @@ async function withBrowser<T>(
     await served.close();
   }
 }
-
-const DEFAULT_VIEWPORT: Viewport = { width: 1280, height: 800 };
 
 function hasFrame(script: Script): boolean {
   return script.bursts.some((burst) => burst.some((step) => step.kind === "frame"));
