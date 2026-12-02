@@ -35,12 +35,13 @@ vanishes on click. Each test fails without the rule it guards. A later change to
 
 ### Results
 
-The three arms already run (1 plain, 2 gerak, Sonnet 5.5 medium) are scored once with the frozen scorer and recorded
-in `measure/results.md` with the token breakdown (`count.py`), marked: scored after the scorer was revised, and run
-before E44 and E45. No fresh arms are run in this plan.
+After the scorer is frozen and E44 and E45 are built, fresh arms run on a new `gerak` pack: 2 plain and 2 gerak,
+Sonnet 5.5 medium, the brief unchanged. Each is scored once with the frozen scorer and recorded in
+`measure/results.md` with the token breakdown (`count.py`). The three earlier runs are recorded as discarded: the
+scorer changed after their scores were seen.
 
 ## Status
 
 - [ ] Scorer rules built and its tests pass; frozen.
 - [ ] E44 and E45 built with their tests.
-- [ ] The three arms scored and recorded; one PR merged.
+- [ ] Fresh arms (2 plain, 2 gerak) run, scored and recorded; one PR merged.
