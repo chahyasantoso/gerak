@@ -9,9 +9,9 @@ invariant, single owner and test.
 
 ## How to read it
 
-- **Decision.** *Build next*: the next batch. *On a brief*: built when a brief needs it, with the trigger named.
-  *Limit*: stays as it is and is documented as a fact. *Out*: not built unless a brief proves it, and the case
-  against is recorded. *Measure first*: built only when a measure shows the cost.
+- **Decision.** *Build next*: the next batch. *Built*: done on `main`. *On a brief*: built when a brief needs it,
+  with the trigger named. *Limit*: stays as it is and is documented as a fact. *Out*: not built unless a brief
+  proves it, and the case against is recorded. *Measure first*: built only when a measure shows the cost.
 - **Status** is a checklist: `[x]` is done on `main`, `[ ]` is not.
 - **Documented** says where a user of `gerak` reads about the item today; "plan only" means a user is not told.
 
@@ -19,7 +19,7 @@ invariant, single owner and test.
 
 | # | Item | Documented | Decision |
 | --- | --- | --- | --- |
-| D1 | 3D transforms on DOM elements (`rotateX`, `rotateY`, `z`, perspective) | `engine.md` (other keys become `--n`) | Build next |
+| D1 | 3D transforms on DOM elements (`rotateX`, `rotateY`, `depth`, `perspective`) | `engine.md` (Pose) | Built |
 | D2 | Physics between elements (Gap 8) | plan only | On a brief |
 | D3 | Horizontal scroll in `scrollValue` | `engine.md` ("vertical only") | On a brief |
 | D4 | `remove` at a scene time in a timeline | `engine.md` (Timeline) | On a brief |
@@ -38,8 +38,8 @@ invariant, single owner and test.
 
 ### D1: 3D transforms on DOM elements
 
-The DOM writer writes `x`, `y`, `rotate`, `scale`, `scaleX` and `scaleY` as a 2D transform; `rotateX`, `rotateY` and
-`z` on a DOM element become CSS variables. Gap 9 built 3D for Three.js only and left "a CSS 3D writer" for a brief.
+Gap 9 built 3D for Three.js only and left "a CSS 3D writer" for a brief; without it, `rotateX` and `rotateY` on a DOM
+element would be CSS variables and the DOM writer's transform 2D.
 
 - **Case for.** Batch G's smoothed pointer exists for tilt and parallax, and the commonest tilt is a DOM card turning
   toward the cursor; a card flip is the same need. Today both need a `custom` writer per page. The change is bounded:
@@ -73,9 +73,10 @@ in the pose as it does for a Three.js object, and the DOM writer draws it.
 
 Status:
 
-- [x] `engine.md`'s smoothed-value example no longer shows `rotateY` on a DOM element, and states the 2D transform.
+- [x] `engine.md`'s Pose section names the keys, the order and both ways to give perspective; its smoothed-value
+  example tilts a DOM card.
 - [x] A batch spec: keys, transform order, perspective, invariant, owner, test.
-- [ ] Built and merged.
+- [x] Built and merged.
 
 ## On a brief
 
