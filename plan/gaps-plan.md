@@ -18,7 +18,7 @@ An agent or developer building interactive pages, motion reels, ambient looping 
 | 8 | separate plan | Physics between elements: collisions, springs between parts | Not covered | Its own plan, when a brief needs more than a move can give (the cookie's crumb burst is a move an agent writes) | open |
 | 9 | `core`, `moves`, `dom`, `three`, `tools` | 3D: Three.js objects beside DOM elements, 3D-to-DOM slot projection, WebGL in `gerak render`; CSS 3D, rigs & IK, compositor hand-off | `engine-plan` excluded 3D; the cookie brief (a 3D jar and cookies travelling to DOM slots on scroll) cannot be built | Batch F: `scaleZ` in `core`, `project3d`/`unproject3d`/`viewSize3d` copied into `moves`, `createThreeWriter` and `lensOf` in `gerak/three`, `routeWriters` and `place(node, origin)` in `dom`, SwiftShader WebGL in the tools. A CSS 3D writer, rigs & IK and compositor hand-off wait for a brief | **done** |
 | 10 | `moves` | Periodic and seamless-loop ambient moves | Hand-write trig and modulo wrapping per element (`Math.sin`, `% ms`) so `t = 0` matches `t = ms` | `moves` gains the `oscillate` move and the `loop(move, { ms })` combinator (spec below) | **done** |
-| 11 | `dom` | High-frequency trails and particles (ripples, sparks, rain) | Spawning and `el.remove()` destroys DOM nodes one by one; stalls at high particle counts | A canvas `Writer` so `gerak` drives particles without DOM churn (Batch G) | open |
+| 11 | `core`, `dom` | High-frequency trails and particles (ripples, sparks, rain) | Spawning and `el.remove()` destroys DOM nodes one by one; stalls at high particle counts | A call visits only the elements it can change, and `dom`'s `createCanvasWriter` draws particles on one canvas (Batch G) | **done** |
 | 12 | `tools` | Verifying a seamless loop in `gerak render` | Render `t = 0` and `t = ms` and compare hashes by hand | `gerak render --loop` / `renderPage(..., { loop: true })` asserts `frame-0` matches the final frame | **done** |
 | 13 | `core`, `tools` | Scheduled lane release (`el.release(lane, { ms, at? })`) | `el.run()` accepts `{ at }`, but `el.release()` always starts at `clock.now()`, forcing `rAF` polling | Add optional `at` to `ReleaseOptions`, emit `at` in `Call`, and replay it | **done** |
 | 14 | `moves` | Bidirectional / scrubbed value-driven runs | `{ time: value }` ends permanently at the first `set` returning `null`, breaking backward scroll for `easeTo` and `arc` | Keep `core`'s single `null`-ends-run rule intact; add a clamped `scrub(move, { ms })` combinator in `moves` that never returns `null` (spec below) | **done** |
@@ -30,7 +30,7 @@ An agent or developer building interactive pages, motion reels, ambient looping 
 | 20 | `core` | Idle-loop sleep for persistent `Value`-driven runs | `moving()` returns `!ended(...)` for value runs, so non-ending scroll/scrub runs keep `rAF` spinning forever while idle | `moving()` returns `false` for value-driven runs so the loop sleeps after writing until `value.set()` wakes it | **done** |
 | 21 | `core` | Frame-end `flush?()` hook on `Writer<N>` | `Writer` exposes only `write` and `detach`, forcing `ThreeWriter` / `Canvas2DWriter` to render per node or spawn a separate `rAF` loop | Add optional `flush?()` to `Writer<N>`, invoked once at tick end whenever anything was written or detached since the last flush | **done** |
 | 22 | `dom`, `tools` | Async asset readiness gate (`ready()` / `window.__motionReady`) | `check`/`replay`/`render` wait only for `networkidle` and `document.fonts.ready`, racing GLB loading, shader compile, and WASM init | `dom` exports typed `ready(promise)` and `tools` awaits it before frame 0 | **done** |
-| 23 | `core`, `moves` | Shared spring-smoothed input values (`scroll`, `pointer`) | `engine.value(n)` is instantaneous; sharing one spring-smoothed signal across elements needs a dummy element + `poseOf` (which value runs cannot call) | The cookie brief needs it (pointer parallax and tilt, spring-damped scroll); Batch G | open |
+| 23 | `core`, `moves` | Shared spring-smoothed input values (`scroll`, `pointer`) | `engine.value(n)` is instantaneous; sharing one spring-smoothed signal across elements needs a dummy element + `poseOf` (which value runs cannot call) | `engine.smooth(value, spring)`: a read-only value that springs after its source, a pure function of the source's sets and the time (Batch G) | **done** |
 | 24 | `dom`, `moves` | DOM text splitting (`words`/`letters`) and `stagger` helper (`from: "center"`) | Kinetic headlines/wordmarks hand-split spans and compute center-out stagger offsets | `dom`'s `splitText` and `moves`' `stagger` (Batch D) | **done** |
 | 25 | `core` | A move that throws | A throw inside a tick stops the loop for every element, and a throw inside `value.set` keeps the new number so every later tick throws again; `loop` and `scrub` throw on purpose when their move ends early | The engine survives a throwing move: the throw reaches the caller once, the loop keeps running for the other elements, and the value or run that threw is left in a state the next tick can compose | **done** |
 
@@ -44,7 +44,83 @@ Build only one gap (or small batch) at a time: move it to **decided** with its i
 - **Batch D — Reels: timeline, text, browser bundle:** Gaps 18, 24, 19 (done, below).
 - **Batch E — Interaction: layout places, layout shifts, release speed:** Gaps 3, 2, 7 (done, below).
 - **Batch F — 3D beside the DOM, for the cookie brief:** Gap 9 (done, below).
-- **Batch G — Smoothed inputs and canvas particles:** Gaps 23 and 11, then Gap 8 as its own plan when a brief needs it.
+- **Batch G — Smoothed inputs and canvas particles:** Gaps 23 and 11 (done, below), then Gap 8 as its own plan when a brief needs it.
+
+## Batch G: smoothed inputs and many particles (done)
+
+An agent building the cookie brief tilts and parallaxes objects by a spring-smoothed pointer and scrubs 3D beats by
+a spring-damped scroll, one smoothed number shared by every element that reads it; an agent building sparks, rain or
+a trail spawns and removes a thousand particles a second and draws them on a canvas without the frame stalling.
+
+- **Gap 23 (`core`), `engine.smooth`.** `Engine` gains `smooth(source: Value, options?: SmoothOptions): Signal`.
+  - **Types.** `Signal = { readonly current: number; readonly speed: number }`; `Value` extends it with `set`.
+    `RunOptions.time` takes a `Signal` and `LaneOptions.weight` a `number | Signal`, so a smoothed value drives a run
+    and weights a lane as a value does. `SmoothOptions = { stiffness?: number; damping?: number }`, a unit-mass
+    spring as `SpringParams` is, with the same defaults 170 and 26; `moves/math/spring.ts` owns those defaults and
+    `springs.ts` reads them from there. Each must be finite and above 0, else `RangeError`; a source this engine did
+    not make, or a smoothed value as the source, is a `TypeError`. Both are checked before the engine takes an id or
+    emits a call.
+  - **The number.** `value.ts` owns it. The smoothed value starts at the source's number when it is made, at rest. At
+    each source set at `at` to `n`, it begins a segment from where it is at `at` and as fast as it moves there,
+    heading for `n`: its number at `t` in the segment is `n + spring(offset, speed, (t - at) / 1000).offset`, and its
+    `speed` the spring's own speed, in units per second. A second set at the same `at` first drops that segment and
+    then begins its own from the segment before. `spring` at 0 seconds returns its offset and speed unchanged. The
+    segment lands exactly on `n`, with speed 0, at `at + landing`, where `landing` is the ms after which `springTo`
+    lands for that offset and speed (0 when both are 0); `moves/math/spring.ts` owns that landing time and both
+    `settle` and the smoothed value read it there. The number is a pure function of the source's sets and the time,
+    so it is the same at every frame rate, in a timeline seek and in a replay. It keeps its segments as a value keeps
+    its sets (from `now - 200` and the one before).
+  - **Runs and lanes on it.** Every value read in `element.ts` (run times, lane weights, the start sample at `at - 1`,
+    which stays `number(at) - speed(at) / 1000`) dispatches on the kind of value, so a clock run that takes over from
+    a run on a smoothed value starts at its speed through the move. A smoothed value never ends a run: a move it drives
+    must return a pose for every number (`scrub`, a tilt), and one that returns `null` throws a `RangeError` that names
+    `scrub`, so the engine drops the run as it drops any move that throws. A run on a smoothed value, or a lane
+    weighted by one, keeps the loop ticking while the value has not landed at `now`, and lets it sleep once it has.
+  - **Calls.** `smooth` emits `{ kind: "smooth", time, value, source, stiffness, damping }` with the defaults filled
+    in; `replay` keeps its values (for `set` and a source) apart from its signals (for a run's time and a lane's
+    weight) and makes it again. A source set needs no call of its own for its smoothed values.
+- **Gap 11 (`core`), a call costs what it can change.** A move reads another element only through `world.poseOf`, so
+  what an element's segments learn depends on its own runs, its values and the elements it reads, and nothing else.
+  - The engine marks an element a **reader** the first time one of its moves calls `world.poseOf` (each element's
+    moves get a `world` that marks it, then asks the engine's); the mark stays until it leaves the page. It keeps the
+    elements that may hold a segment not learned yet as **pending**, and for each value and smoothed value the
+    elements that run on it or weight a lane by it as its **users**.
+  - A call on element `E` (a run, a change, a stop, a lane, a release, a removal) first learns the started segments of
+    the pending elements, then makes its change, then forgets and relearns from `now` only `E` and the readers. An
+    element that is neither was not changed by the call and reads nothing it changed, so it learns what it would have.
+  - A set on a value first learns the pending elements' started segments, then sets the number, then ends the runs
+    its users end there (`endValueRuns`, now before the relearn, so a segment starting at that `now` learns from the
+    ended run's rest), then forgets and relearns from `now` its users, its smoothed values' users and the readers.
+  - The recovery from a move that throws keeps relearning every element.
+  - The engine keeps its elements in insertion order in a set, so removing one takes constant time.
+- **`core`, a set and a segment at the same time.** A run started at `now` on a lane above a value run, then a set at
+  `now` that ends the value run, starts from the value run's rest and its speed from it, not from its start pose.
+- **Gap 11 (`dom`), `createCanvasWriter`.** In `src/dom/canvas.ts`, exported from `gerak/dom`:
+  `createCanvasWriter<N extends object>(options: { canvas: HTMLCanvasElement; draw: (context: CanvasRenderingContext2D, node: N, pose: Pose) => void }): CanvasWriter<N>`,
+  `CanvasWriter<N> = Writer<N> & { redraw(): void }`. A node is any object the app keeps for a particle. A canvas with
+  no 2D context is a `TypeError` at creation.
+  - `write` keeps a copy of the node's pose and `detach` forgets it; neither draws. `flush` draws when a write, or a
+    detach of a node it held, came since the last draw, so a page that routes DOM nodes elsewhere does not redraw the
+    canvas for them.
+  - A draw resets the transform, clears the whole bitmap (`0, 0, canvas.width, canvas.height`), sets the transform to
+    the scale `ratio = canvas.width / canvas.clientWidth` (1 when `clientWidth` is 0), read at every draw, and draws
+    each node in ascending `z` (non-finite counts as 0), ties in first-write order: save, `beginPath`, translate by
+    (`x`, `y`) in CSS px from the canvas's top left, rotate by `rotate` degrees clockwise, scale by
+    (`scale`·`scaleX`, `scale`·`scaleY`), `globalAlpha` = `clamp(opacity, 0, 1)`, call `draw(context, node, pose)`
+    with the node's origin at its centre, and restore in a `finally`. A missing or non-finite key counts as its
+    identity (opacity 1); a node whose clamped opacity is 0 is not drawn. Poses are the same units and directions as
+    a DOM pose, but a canvas node has no layout: its rest pose is where it is.
+  - `redraw()` draws at once; the page calls it after resizing the canvas, which clears it.
+  - A page with DOM elements and particles runs one engine on `routeWriters(isDomNode, createDomWriter(), canvas)`.
+- **Gap 11 (`tools`).** A canvas particle page (seeded, device pixel ratio 2) renders to the same bytes twice under
+  `gerak render --verify`.
+
+| # | Invariant | Owner | Test |
+| --- | --- | --- | --- |
+| E39 | A smoothed value's `current` and `speed` equal the closed-form spring from its source's sets at every time, are continuous across a set mid-travel, land exactly on the last number with speed 0, and read the same on a 16 ms clock, a 33 ms clock and a straight jump; two sets at one time leave it at rest when the second returns it to where it was; a run on it and a lane weighted by it keep ticks coming until it lands and then the clock goes idle, and so does a stopped run on it; a `springTo` taking over 1 ms and 0.2 ms after a source set starts at its speed; a move on it that returns `null` throws once and its run is dropped; its kept segments stay bounded over 10 000 sets; a timeline that sets the source in `build` shows the same poses playing at 60 and 30 fps and seeking forward and back; a replay writes what the session wrote; bad options, a foreign source and a smoothed source throw before any call is emitted. | `core` (`value.ts`, `engine.smooth`) | `smooth.test.ts` on the manual clock; `e7-replay.test.ts` gains a smoothed run |
+| E40 | Making 200 elements with a run, or removing 200, beside 4000 settled elements takes under 4 times as long as beside 200; making 4000 elements with a run at one time, or 4000 with runs scheduled at later times, takes under 16 times as long as making 500; a follower made in a burst still learns from its leader's change at that time; every existing core test passes unchanged. | `core` (`engine.ts`) | `call-cost.test.ts` |
+| E41 | A run started at `now` above a value run that a set at `now` ends starts from the ended run's rest. | `core` (`engine.ts`) | `e5-value.test.ts` |
+| E42 | The canvas writer draws each node with its transform and opacity in `z` then first-write order (non-finite `z` as 0), skips a node whose opacity clamps to 0, draws a non-finite opacity at 1, starts each node on a fresh path, draws only after a write or a detach of a node it held (not for DOM writes through `routeWriters`), forgets a detached node, scales by the canvas's ratio, and `redraw` draws again after a resize; a canvas particle page renders twice to the same bytes with no page error. | `dom` (`canvas.ts`), `tools` | `canvas-browser.test.ts` in Chromium; `page-tools.test.ts` with a canvas fixture |
 
 ## Batch D: reels play, loop and seek from one scene (done)
 

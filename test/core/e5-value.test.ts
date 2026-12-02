@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { Pose } from "../../src/core/index.ts";
+import { springTo } from "../../src/moves/index.ts";
 import { bench, drive, driveLoose, everyMs, looseBench, read, type Node } from "./bench.ts";
 import { follow, slide } from "./fixtures.ts";
 
@@ -139,5 +140,39 @@ describe("E5: a run on a value follows the value's set calls", () => {
     b.clock.to(116);
     expect(read(b, node, "x", 116, REST)).toBe(0);
     expect(b.clock.pending()).toBe(false);
+  });
+});
+
+describe("E41: a set that ends a value run, at the time a run above it starts", () => {
+  it("starts the run above from the ended run's rest in either order", () => {
+    // The value climbs 3200 units a second, so a start sampled from the unended run would carry a spike.
+    const frames = (setFirst: boolean | undefined): number[] => {
+      const b = bench();
+      const node: Node = { name: "lifted" };
+      const scroll = b.engine.value(0);
+      const element = b.engine.element(node, setFirst === undefined ? { x: 45 } : REST);
+      if (setFirst !== undefined) {
+        element.run(follow, { until: 50 }, { time: scroll });
+        scroll.set(20);
+      }
+      b.clock.step(8);
+      if (setFirst !== undefined) scroll.set(45);
+      b.clock.set(10);
+      const lift = (): void => {
+        element.lane("top", { mode: "replace", order: 1 });
+        element.run(springTo, { to: { x: 200 } }, { lane: "top" });
+      };
+      if (setFirst === true) scroll.set(52);
+      lift();
+      if (setFirst === false) scroll.set(52);
+      b.clock.to(10);
+      b.clock.step(16);
+      b.clock.step(16);
+      return [10, 26, 42].map((time) => read(b, node, "x", time, REST));
+    };
+    const atRest = frames(undefined);
+    expect(atRest[0]).toBe(45);
+    expect(frames(true)).toEqual(atRest);
+    expect(frames(false)).toEqual(atRest);
   });
 });

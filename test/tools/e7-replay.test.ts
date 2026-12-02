@@ -133,4 +133,37 @@ describe("E7: replaying recorded calls on a fresh engine with a manual clock giv
     expect(writer.writes).toEqual(b.writer.writes);
     expect(writer.flushes).toEqual(b.writer.flushes);
   });
+
+  it("replays a smoothed value driving a run and a lane weight identically", () => {
+    const b = bench();
+    const recording = record(b.engine);
+    const card: Node = { name: "smoothed-card" };
+    const source = b.engine.value(0);
+    const smoothed = b.engine.smooth(source, { stiffness: 180, damping: 24 });
+    const weightSource = b.engine.value(0);
+    const weight = b.engine.smooth(weightSource);
+    const el = b.engine.element(card, REST);
+    el.run((t) => ({ x: t }), null, { time: smoothed });
+    el.lane("lift", { mode: "add", weight });
+    el.run(() => ({ y: 50 }), null, { lane: "lift", time: b.engine.value(0) });
+    const times = frames(60, 800);
+    drive(
+      b.clock,
+      times,
+      new Map([
+        [times[3] ?? 50, () => source.set(100)],
+        [times[10] ?? 167, () => weightSource.set(1)],
+        [times[18] ?? 300, () => source.set(40)],
+      ]),
+    );
+    recording.stop();
+
+    const clock = createManualClock(0);
+    const writer = createCollectingWriter<Node>(clock);
+    replay(recording.calls, { clock, writer, times });
+
+    expect(writer.writes.length).toBeGreaterThan(20);
+    expect(writer.writes).toEqual(b.writer.writes);
+    expect(writer.flushes).toEqual(b.writer.flushes);
+  });
 });

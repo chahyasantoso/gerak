@@ -19,6 +19,8 @@ export type {
   ReleaseOptions,
   Run,
   RunOptions,
+  Signal,
+  SmoothOptions,
   Start,
   Value,
   Weight,

@@ -1,6 +1,12 @@
 import type { Move, Pose } from "../core/index.ts";
 import { checkFinite } from "./check.ts";
-import { spring, springMemory, type SpringOptions } from "./math/spring.ts";
+import {
+  SPRING_DAMPING,
+  SPRING_STIFFNESS,
+  spring,
+  springLanding,
+  type SpringOptions,
+} from "./math/spring.ts";
 
 /** A unit-mass spring. It rings when damping is below `2 * sqrt(stiffness)`; the defaults, 170 and
  * 26, sit just under that: no visible ring, settled to the eye in about half a second. */
@@ -26,12 +32,11 @@ export interface ShiftParams extends SpringParams {
   readonly by: { readonly x?: number; readonly y?: number };
 }
 
-const STIFFNESS = 170;
-const DAMPING = 26;
-const REST = 1e-4;
-
 function optionsOf(name: string, params: SpringParams, targets: Pose): SpringOptions {
-  const options = { stiffness: params.stiffness ?? STIFFNESS, damping: params.damping ?? DAMPING };
+  const options = {
+    stiffness: params.stiffness ?? SPRING_STIFFNESS,
+    damping: params.damping ?? SPRING_DAMPING,
+  };
   checkFinite(name, { ...targets, ...options });
   if (!(options.stiffness > 0) || !(options.damping > 0))
     throw new RangeError(`${name}: stiffness and damping must be above 0.`);
@@ -41,15 +46,11 @@ function optionsOf(name: string, params: SpringParams, targets: Pose): SpringOpt
 /** Each property springs from `from` at `speed` to `to`; it lands on `to` exactly once its motion
  * is below a ten-thousandth of its size, holds there 1 ms, and then returns null. */
 function settle(t: number, from: Pose, speed: Pose, to: Pose, options: SpringOptions): Pose | null {
-  const natural = Math.sqrt(options.stiffness);
-  let size = 0;
-  for (const [name, target] of Object.entries(to))
-    size = Math.max(
-      size,
-      Math.abs((from[name] ?? target) - target),
-      Math.abs(speed[name] ?? 0) / natural,
-    );
-  const end = size === 0 ? 0 : springMemory(options, REST) * 1000;
+  let end = 0;
+  for (const [name, target] of Object.entries(to)) {
+    const offset = (from[name] ?? target) - target;
+    end = Math.max(end, springLanding(offset, speed[name] ?? 0, options));
+  }
   if (t >= end + 1) return null;
   if (t >= end) return { ...to };
   const pose: Pose = {};

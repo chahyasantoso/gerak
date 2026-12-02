@@ -1,3 +1,9 @@
+/** Default pull towards the goal per second squared, per unit away. */
+export const SPRING_STIFFNESS = 170;
+/** Default drag on the speed per second. */
+export const SPRING_DAMPING = 26;
+const REST = 1e-4;
+
 /** A unit-mass spring: pull towards its goal per second squared, and drag on its speed per second. */
 export interface SpringOptions {
   readonly stiffness: number;
@@ -23,6 +29,7 @@ export function spring(
   options: SpringOptions,
 ): SpringState {
   check(options);
+  if (seconds === 0) return { offset, speed };
   const natural = Math.sqrt(options.stiffness);
   const ratio = options.damping / (2 * natural);
   if (ratio < 1) {
@@ -65,4 +72,10 @@ export function springMemory(options: SpringOptions, rest: number): number {
   const ratio = options.damping / (2 * natural);
   const rate = ratio < 1 ? ratio * natural : natural / (ratio + Math.sqrt(ratio * ratio - 1));
   return rate > 0 ? Math.log(1 / rest) / (rate / 2) : Infinity;
+}
+
+/** Milliseconds until a spring from `offset` at `speed` lands on its goal. */
+export function springLanding(offset: number, speed: number, options: SpringOptions): number {
+  check(options);
+  return offset === 0 && speed === 0 ? 0 : springMemory(options, REST) * 1000;
 }

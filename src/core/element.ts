@@ -1,7 +1,7 @@
 import { applyLane, identity } from "./compose.ts";
 import { envelopeAt, type FadeEvent } from "./envelope.ts";
 import type { LaneMode, Pose, Start } from "./types.ts";
-import { readValue, sampleTime, valueAt, withSample, type ValueState } from "./value.ts";
+import { readValue, sampleTime, settling, valueAt, withSample, type ValueState } from "./value.ts";
 
 export type Step = (t: number, start: Start) => Pose | null;
 
@@ -232,7 +232,8 @@ function movePose(
   return learned.rest ?? pick(learned.start.pose, learned.props);
 }
 
-/** Whether the run's segment at `time` is still moving: started, on the clock and not yet null. */
+/** Whether the run's segment at `time` is still moving: started, on the clock and not yet null,
+ * or on a smoothed value that has not yet landed. */
 export function moving<N>(element: ElementState<N>, run: RunState<N>, time: number): boolean {
   const i = segmentAt(run, time, run.segments.length);
   const segment = run.segments[i];
@@ -241,7 +242,7 @@ export function moving<N>(element: ElementState<N>, run: RunState<N>, time: numb
     case "stop":
       return false;
     case "move": {
-      if (run.time !== undefined) return false;
+      if (run.time !== undefined) return settling(run.time, time);
       const learned = learn(element, run, i);
       return segment.step(time - segment.from, learned.start) !== null;
     }
