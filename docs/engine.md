@@ -153,9 +153,12 @@ elements can share one: a tilt and a parallax on one smoothed pointer, 3D beats 
 ```js
 const pointerX = engine.value(0);
 addEventListener("pointermove", (event) => pointerX.set(event.clientX / innerWidth - 0.5));
-const tilt = engine.smooth(pointerX, { stiffness: 90, damping: 18 });
-card.run((t) => ({ rotateY: t * 20 }), {}, { lane: "tilt", time: tilt });
+const pointer = engine.smooth(pointerX, { stiffness: 90, damping: 18 });
+card.run((t) => ({ x: t * 24 }), {}, { lane: "parallax", time: pointer }); // a DOM element, in px
+jar.run((t) => ({ rotateY: t * 20 }), {}, { lane: "tilt", time: pointer }); // a Three.js object
 ```
+
+The DOM writer's transform is 2D: on a DOM element `rotateX` and `rotateY` are CSS variables, not turns.
 
 A smoothed value drives a run and weights a lane as a value does, and the loop runs until it lands. It never ends a
 run: a move it drives returns a pose for every number (wrap a timed move in `scrub`), and one that returns `null`
