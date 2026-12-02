@@ -337,9 +337,12 @@ with no leading slash. Each command exits 0 when clean, and its check is enough:
   list of Three.js object names to follow (written by `createThreeWriter` with `view`), which jump and settle by the
   same rules; `track` and `name` are optional as a pair when `three` is given. A burst is a list of steps, then
   `settle` ms (default 2500). A step is `[selector, ms]` (a click `ms` after the step before),
-  `{ "click": selector, "after": ms }`, `{ "hover": selector, "after": ms }` or
+  `{ "click": selector, "after": ms }`, `{ "hover": selector, "after": ms }`,
   `{ "scroll": share, "after": ms, "ms": ms }`, which scrolls the page evenly to `share` (0 to 1) of its scroll range
-  over `ms` (default 1000) before the next step; `after` defaults to 0. A scrolled page is checked by scrolling it
+  over `ms` (default 1000) before the next step, or `{ "probe": label, "after": ms }`; `after` defaults to 0. Probes
+  are taken on virtual time at 60 fps at that moment of the script; `check` prints `probes` by label, each followed
+  element and Three.js object, shown or hidden, with `x`, `y`, `width`, `height`, `opacity`, `hidden`. A scrolled page
+  is checked by scrolling it
   down and back: `[[{ "scroll": 1, "ms": 1500 }], [{ "scroll": 0, "ms": 1500 }]]`. A jump is a move above `jump` px
   (default 40) between frames, plus however far the page scrolled between them; settling elsewhere is beyond `near`
   px (default 8). The page is 1280 by 800, and each clicked or hovered element must be inside it when its step runs.

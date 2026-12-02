@@ -4,7 +4,9 @@ import { THREE_READERS } from "../core/three-reader.ts";
 export type Step =
   | { readonly kind: "click"; readonly selector: string; readonly after: number }
   | { readonly kind: "hover"; readonly selector: string; readonly after: number }
-  | { readonly kind: "scroll"; readonly to: number; readonly after: number; readonly ms: number };
+  | { readonly kind: "scroll"; readonly to: number; readonly after: number; readonly ms: number }
+  | { readonly kind: "probe"; readonly label: string; readonly after: number }
+  | { readonly kind: "frame"; readonly label: string; readonly after: number };
 
 /** A script: which elements to follow, and bursts of steps, each followed by a settle. */
 export interface Script {
@@ -46,11 +48,27 @@ export interface Viewport {
   readonly height: number;
 }
 
+export interface ProbeEntry {
+  readonly x: number;
+  readonly y: number;
+  readonly width: number;
+  readonly height: number;
+  readonly opacity: number;
+  readonly hidden: boolean;
+}
+
+export interface Probe {
+  readonly label: string;
+  readonly at: number;
+  readonly seen: Readonly<Record<string, ProbeEntry>>;
+}
+
 export interface Session {
   readonly frames: readonly Frame[];
   readonly settled: readonly Seen[];
   readonly errors: readonly string[];
   readonly idleFrames?: number;
+  readonly probes?: readonly Probe[];
 }
 
 const WEBGL_ARGS = [
@@ -105,17 +123,23 @@ export const VIRTUAL_TIME = `(() => {
 /** Gives the page `__gerakRead(track, name, leaving, three)`, the followed elements' centres, and
  * `__gerakFollow(...)`, which reads once per frame, after its animation callbacks, stamped when read. */
 export const READ = `(() => {
+  const domState = (element, box) => {
+    let shown = box.width > 0 && box.height > 0;
+    let opacity = 1;
+    for (let node = element; node; node = node.parentElement) {
+      const style = getComputedStyle(node);
+      const own = Number(style.opacity);
+      if (Number.isFinite(own)) opacity *= own;
+      if (style.display === "none" || style.visibility === "hidden" || own < 0.05) shown = false;
+    }
+    return { shown, opacity };
+  };
   const read = (track, name, leaving, three) => {
     const seen = {};
     if (typeof track === "string" && typeof name === "string") {
       for (const element of document.querySelectorAll(track)) {
         const box = element.getBoundingClientRect();
-        let shown = box.width > 0 && box.height > 0;
-        for (let node = element; shown && node; node = node.parentElement) {
-          const style = getComputedStyle(node);
-          if (style.display === "none" || style.visibility === "hidden" || Number(style.opacity) < 0.05)
-            shown = false;
-        }
+        const { shown } = domState(element, box);
         const key = element.getAttribute(name);
         if (shown && key !== null)
           seen[key] = { x: box.x + box.width / 2, y: box.y + box.height / 2,
@@ -138,7 +162,49 @@ export const READ = `(() => {
     }
     return seen;
   };
+  const probe = (track, name, three) => {
+    const seen = {};
+    if (typeof track === "string" && typeof name === "string") {
+      for (const element of document.querySelectorAll(track)) {
+        const key = element.getAttribute(name);
+        if (key === null) continue;
+        const box = element.getBoundingClientRect();
+        const { shown, opacity } = domState(element, box);
+        seen[key] = {
+          x: box.x + box.width / 2,
+          y: box.y + box.height / 2,
+          width: box.width,
+          height: box.height,
+          opacity,
+          hidden: !shown,
+        };
+      }
+    }
+    if (Array.isArray(three) && three.length > 0) {
+      const readers = globalThis[${JSON.stringify(THREE_READERS)}];
+      if (Array.isArray(readers)) {
+        for (const reader of readers) {
+          if (typeof reader !== "function") continue;
+          const entries = reader(three);
+          if (typeof entries !== "object" || entries === null) continue;
+          for (const [key, entry] of Object.entries(entries)) {
+            if (entry)
+              seen[key] = {
+                x: entry.x,
+                y: entry.y,
+                width: entry.width,
+                height: entry.height,
+                opacity: entry.opacity,
+                hidden: Boolean(entry.hidden),
+              };
+          }
+        }
+      }
+    }
+    return seen;
+  };
   window.__gerakRead = read;
+  window.__gerakProbe = probe;
   window.__gerakFrames = [];
   const nativeRaf = window.requestAnimationFrame.bind(window);
   let ownRaf = false;
@@ -185,6 +251,25 @@ function toSeen(value: unknown): Seen {
     const { x, y, leaving } = place;
     if (typeof x === "number" && typeof y === "number")
       seen[name] = { x, y, leaving: leaving === true };
+  }
+  return seen;
+}
+
+function toProbeSeen(value: unknown): Record<string, ProbeEntry> {
+  const seen: Record<string, ProbeEntry> = {};
+  if (!isRecord(value)) return seen;
+  for (const [name, entry] of Object.entries(value)) {
+    if (!isRecord(entry)) continue;
+    const { x, y, width, height, opacity, hidden } = entry;
+    if (
+      typeof x === "number" &&
+      typeof y === "number" &&
+      typeof width === "number" &&
+      typeof height === "number" &&
+      typeof opacity === "number" &&
+      typeof hidden === "boolean"
+    )
+      seen[name] = { x, y, width, height, opacity, hidden };
   }
   return seen;
 }
@@ -418,7 +503,11 @@ export async function realSession(
     let settleStart = 0;
     for (const burst of script.bursts) {
       for (const step of burst) {
-        await page.waitForTimeout(slow && step.after > 0 ? settle : step.after);
+        const wait =
+          slow && step.after > 0 && step.kind !== "probe" && step.kind !== "frame"
+            ? settle
+            : step.after;
+        await page.waitForTimeout(wait);
         switch (step.kind) {
           case "click": {
             const [x, y] = await targetCentre(page, step.selector);
@@ -434,6 +523,9 @@ export async function realSession(
             await scrollReal(page, step.to, step.ms);
             break;
           }
+          case "probe":
+          case "frame":
+            break;
         }
       }
       settleStart = await page.evaluate(() => performance.now());
@@ -467,6 +559,7 @@ export async function virtualSession(
   try {
     const frames: Frame[] = [];
     const settled: Seen[] = [];
+    const probes: Probe[] = [];
     const frameStep = 1000 / fps;
     let drawn = 0;
     const drawUntil = async (time: number): Promise<void> => {
@@ -569,6 +662,15 @@ export async function virtualSession(
             await callPage(page, "__gerakTime", [at, false]);
             break;
           }
+          case "probe": {
+            const seen = toProbeSeen(
+              await callPage(page, "__gerakProbe", [script.track, script.name, script.three]),
+            );
+            probes.push({ label: step.label, at, seen });
+            break;
+          }
+          case "frame":
+            break;
         }
       }
       at += settle;
@@ -576,7 +678,7 @@ export async function virtualSession(
       settled.push(await readSeen(page, script));
     }
     await page.evaluate(() => new Promise((resolve) => setTimeout(resolve, 0)));
-    return { frames, settled, errors };
+    return probes.length > 0 ? { frames, settled, errors, probes } : { frames, settled, errors };
   } finally {
     await page.close();
   }

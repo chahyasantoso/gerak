@@ -83,4 +83,42 @@ describe("E26: parseScript reads click tuples and step objects into Step", () =>
       TypeError,
     );
   });
+
+  it("parses probe and frame steps, refuses empty or repeated labels per kind, allows same label across kinds", () => {
+    const script = parseScript(
+      JSON.stringify({
+        track: "[data-item]",
+        name: "data-item",
+        bursts: [
+          [{ probe: "a" }, { frame: "a", after: 50 }],
+          [{ probe: "b", after: 100 }, { frame: "b" }],
+        ],
+      }),
+    );
+    expect(script.bursts).toEqual([
+      [
+        { kind: "probe", label: "a", after: 0 },
+        { kind: "frame", label: "a", after: 50 },
+      ],
+      [
+        { kind: "probe", label: "b", after: 100 },
+        { kind: "frame", label: "b", after: 0 },
+      ],
+    ]);
+
+    const bad: unknown[] = [
+      [[{ probe: "" }]],
+      [[{ frame: "" }]],
+      [[{ probe: 42 }]],
+      [[{ probe: "a", frame: "a" }]],
+      [[{ probe: "a" }, { probe: "a" }]],
+      [[{ probe: "a" }], [{ probe: "a" }]],
+      [[{ frame: "a" }], [{ frame: "a" }]],
+    ];
+    for (const bursts of bad) {
+      expect(() =>
+        parseScript(JSON.stringify({ track: "[data-item]", name: "data-item", bursts })),
+      ).toThrow(TypeError);
+    }
+  });
 });

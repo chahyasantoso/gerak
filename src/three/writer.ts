@@ -1,4 +1,5 @@
 import {
+  Box3,
   Euler,
   Material,
   Mesh,
@@ -41,6 +42,7 @@ interface ObjectState {
   readonly scale: Vector3;
   readonly visible: boolean;
   readonly meshes: Map<Mesh, MeshRecord>;
+  opacity: number;
 }
 
 function finiteOr(value: number | undefined, fallback: number): number {
@@ -119,6 +121,7 @@ export function createThreeWriter(options: ThreeWriterOptions): Writer<Object3D>
   if (options.view !== undefined && written !== undefined) {
     const { view } = options;
     const world = new Vector3();
+    const box = new Box3();
     registerThreeReader((names) => {
       const wanted = new Set(names);
       const out: Record<string, ThreeSeen> = {};
@@ -128,8 +131,9 @@ export function createThreeWriter(options: ThreeWriterOptions): Writer<Object3D>
       for (const object of written) {
         if (object.name === "" || !wanted.has(object.name)) continue;
         const key = `${object.name}#${object.id}`;
+        const opacity = states.get(object)?.opacity ?? 1;
         if (!hasSize || lens === undefined) {
-          out[key] = { x: 0, y: 0, hidden: true };
+          out[key] = { x: 0, y: 0, width: 0, height: 0, opacity, hidden: true };
           continue;
         }
         let hidden = false;
@@ -141,11 +145,44 @@ export function createThreeWriter(options: ThreeWriterOptions): Writer<Object3D>
         }
         object.updateWorldMatrix(true, false);
         object.getWorldPosition(world);
-        const p = project3d({ x: world.x, y: world.y, z: world.z }, lens, {
-          width: rect.width,
-          height: rect.height,
-        });
-        out[key] = { x: rect.left + p.x, y: rect.top + p.y, hidden: hidden || !p.visible };
+        const stage = { width: rect.width, height: rect.height };
+        const p = project3d({ x: world.x, y: world.y, z: world.z }, lens, stage);
+        box.setFromObject(object);
+        let width = 0;
+        let height = 0;
+        if (!box.isEmpty()) {
+          const xs = [box.min.x, box.max.x];
+          const ys = [box.min.y, box.max.y];
+          const zs = [box.min.z, box.max.z];
+          let minX = Infinity;
+          let maxX = -Infinity;
+          let minY = Infinity;
+          let maxY = -Infinity;
+          for (const cx of xs) {
+            for (const cy of ys) {
+              for (const cz of zs) {
+                const c = project3d({ x: cx, y: cy, z: cz }, lens, stage);
+                if (!c.visible) continue;
+                if (c.x < minX) minX = c.x;
+                if (c.x > maxX) maxX = c.x;
+                if (c.y < minY) minY = c.y;
+                if (c.y > maxY) maxY = c.y;
+              }
+            }
+          }
+          if (minX <= maxX && minY <= maxY) {
+            width = maxX - minX;
+            height = maxY - minY;
+          }
+        }
+        out[key] = {
+          x: rect.left + p.x,
+          y: rect.top + p.y,
+          width,
+          height,
+          opacity,
+          hidden: hidden || !p.visible,
+        };
       }
       return out;
     });
@@ -181,6 +218,7 @@ export function createThreeWriter(options: ThreeWriterOptions): Writer<Object3D>
           scale: object.scale.clone(),
           visible: object.visible,
           meshes: new Map(),
+          opacity: 1,
         };
         states.set(object, state);
         const own: Mesh[] = [];
@@ -213,6 +251,7 @@ export function createThreeWriter(options: ThreeWriterOptions): Writer<Object3D>
       const opacity = pose.opacity;
       if (opacity !== undefined && Number.isFinite(opacity)) {
         const u = clamp(opacity, 0, 1);
+        state.opacity = u;
         const meshes: Mesh[] = [];
         collectMeshes(object, meshes);
         for (const mesh of meshes) {
@@ -232,6 +271,7 @@ export function createThreeWriter(options: ThreeWriterOptions): Writer<Object3D>
         }
         object.visible = state.visible && u !== 0;
       } else {
+        state.opacity = 1;
         for (const [mesh, record] of state.meshes) {
           if (isReplaced(mesh, record)) {
             release(mesh);

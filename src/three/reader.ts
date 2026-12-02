@@ -5,6 +5,9 @@ export { THREE_READERS };
 export interface ThreeSeen {
   readonly x: number;
   readonly y: number;
+  readonly width: number;
+  readonly height: number;
+  readonly opacity: number;
   readonly hidden: boolean;
 }
 

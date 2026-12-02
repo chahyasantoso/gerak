@@ -1086,3 +1086,160 @@ describe("E46: check and replay follow Three.js objects", () => {
     expect(report.slow.followed).toBe(1);
   });
 });
+
+describe("E47: probe steps in check", () => {
+  const PROBE_PAGE = "test/tools/pages/probe.html";
+
+  it("reports probes by label with all six fields, motion, ancestor opacity, and hidden state", async () => {
+    const script = parseScript(
+      JSON.stringify({
+        track: "[data-item]",
+        name: "data-item",
+        bursts: [
+          [
+            { scroll: 0.5, ms: 300 },
+            { probe: "scrolled" },
+            { click: "#move", after: 50 },
+            { probe: "mid", after: 150 },
+            { probe: "end", after: 600 },
+          ],
+        ],
+        settle: 300,
+      }),
+    );
+
+    const report = await checkPage(ROOT, PROBE_PAGE, script);
+    expect(report.clean).toBe(true);
+    expect(report.probes).toBeDefined();
+    if (report.probes === undefined) return;
+
+    expect(Object.keys(report.probes)).toEqual(["scrolled", "mid", "end"]);
+    for (const label of ["scrolled", "mid", "end"]) {
+      const seen = report.probes[label];
+      expect(seen).toBeDefined();
+      if (seen === undefined) continue;
+      for (const key of ["mover", "faded", "hidden", "scrolled"]) {
+        const entry = seen[key];
+        expect(entry).toBeDefined();
+        if (entry === undefined) continue;
+        expect(typeof entry.x).toBe("number");
+        expect(typeof entry.y).toBe("number");
+        expect(typeof entry.width).toBe("number");
+        expect(typeof entry.height).toBe("number");
+        expect(typeof entry.opacity).toBe("number");
+        expect(typeof entry.hidden).toBe("boolean");
+      }
+    }
+
+    const midMover = report.probes.mid?.mover;
+    const endMover = report.probes.end?.mover;
+    expect(midMover).toBeDefined();
+    expect(endMover).toBeDefined();
+    if (midMover !== undefined && endMover !== undefined) {
+      expect(midMover.x).not.toBe(endMover.x);
+      expect(endMover.x).toBeGreaterThan(midMover.x);
+    }
+    expect(report.probes.end?.faded?.opacity).toBe(0.5);
+    expect(report.probes.end?.faded?.hidden).toBe(false);
+    expect(report.probes.end?.hidden?.hidden).toBe(true);
+    expect(report.probes.end?.hidden?.opacity).toBe(0);
+  });
+
+  it("matches the frame read at the probe's moment in virtualSession", async () => {
+    const script = parseScript(
+      JSON.stringify({
+        track: "[data-item]",
+        name: "data-item",
+        bursts: [
+          [
+            { scroll: 0.5, ms: 300 },
+            { probe: "scrolled" },
+            { click: "#move", after: 50 },
+            { probe: "mid", after: 150 },
+            { probe: "end", after: 600 },
+          ],
+        ],
+        settle: 300,
+      }),
+    );
+
+    const served = await serve(ROOT);
+    const browser = await launch();
+    try {
+      const session = await virtualSession(
+        browser,
+        new URL(PROBE_PAGE, served.url).href,
+        script,
+        60,
+      );
+      expect(session.errors).toEqual([]);
+      const endProbe = session.probes?.find((probe) => probe.label === "end");
+      expect(endProbe).toBeDefined();
+      if (endProbe === undefined) return;
+      const frame = [...session.frames].reverse().find((f) => f.t <= endProbe.at);
+      expect(frame).toBeDefined();
+      if (frame === undefined) return;
+      for (const [name, entry] of Object.entries(endProbe.seen)) {
+        if (entry.hidden) continue;
+        const place = frame.seen[name];
+        expect(place).toBeDefined();
+        if (place === undefined) continue;
+        expect(Math.abs(entry.x - place.x)).toBeLessThanOrEqual(0.05);
+        expect(Math.abs(entry.y - place.y)).toBeLessThanOrEqual(0.05);
+      }
+    } finally {
+      await browser.close();
+      await served.close();
+    }
+  });
+
+  it("omits probes when the script has no probe or frame steps", async () => {
+    const script = parseScript(
+      JSON.stringify({
+        track: "[data-item]",
+        name: "data-item",
+        bursts: [
+          [
+            { scroll: 0.5, ms: 300 },
+            { click: "#move", after: 50 },
+          ],
+        ],
+        settle: 300,
+      }),
+    );
+
+    const report = await checkPage(ROOT, PROBE_PAGE, script);
+    expect(report.clean).toBe(true);
+    expect("probes" in report).toBe(false);
+    expect("probeErrors" in report).toBe(false);
+  });
+
+  it("probes Three.js objects with projected width/height and opacity, including hidden ones", async () => {
+    const script = parseScript(
+      JSON.stringify({
+        three: ["cube", "ghost"],
+        bursts: [[{ probe: "start" }]],
+        settle: 300,
+      }),
+    );
+
+    const report = await checkPage(ROOT, "test/tools/pages/three-follow.html", script);
+    expect(report.clean).toBe(true);
+    const start = report.probes?.start;
+    expect(start).toBeDefined();
+    if (start === undefined) return;
+    const cubeKey = Object.keys(start).find((k) => k.startsWith("cube#"));
+    const ghostKey = Object.keys(start).find((k) => k.startsWith("ghost#"));
+    expect(cubeKey).toBeDefined();
+    expect(ghostKey).toBeDefined();
+    if (cubeKey === undefined || ghostKey === undefined) return;
+    const cube = start[cubeKey];
+    const ghost = start[ghostKey];
+    expect(cube?.width).toBeGreaterThan(0);
+    expect(cube?.height).toBeGreaterThan(0);
+    expect(cube?.opacity).toBe(1);
+    expect(cube?.hidden).toBe(false);
+    expect(ghost?.hidden).toBe(true);
+    expect(ghost?.opacity).toBe(0);
+  });
+});

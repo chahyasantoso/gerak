@@ -17,6 +17,17 @@ export type {
   SizedReport,
 } from "./commands.ts";
 export { differences, jumps, VIRTUAL_TIME } from "./page.ts";
-export type { Frame, Jump, Place, Script, Seen, Session, Step, Viewport } from "./page.ts";
+export type {
+  Frame,
+  Jump,
+  Place,
+  Probe,
+  ProbeEntry,
+  Script,
+  Seen,
+  Session,
+  Step,
+  Viewport,
+} from "./page.ts";
 export { serve } from "./serve.ts";
 export type { Served } from "./serve.ts";

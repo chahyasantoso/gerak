@@ -11,6 +11,7 @@ import {
   render,
   virtualSession,
   type Jump,
+  type ProbeEntry,
   type Script,
   type Session,
   type Step,
@@ -50,10 +51,14 @@ function parseStep(step: unknown): Step {
     return { kind: "click", selector, after: wait };
   }
   if (!isRecord(step)) throw new TypeError("gerak: a step is [selector, ms] or a step object");
-  const kinds = (["click", "hover", "scroll"] as const).filter((k) => step[k] !== undefined);
+  const kinds = (["click", "hover", "scroll", "probe", "frame"] as const).filter(
+    (k) => step[k] !== undefined,
+  );
   const [kind] = kinds;
   if (kind === undefined || kinds.length !== 1)
-    throw new TypeError("gerak: a step object must name exactly one of click, hover, or scroll");
+    throw new TypeError(
+      "gerak: a step object must name exactly one of click, hover, scroll, probe, or frame",
+    );
   const after = nonNegative(step.after, "after", 0);
   switch (kind) {
     case "click":
@@ -69,6 +74,13 @@ function parseStep(step: unknown): Step {
         throw new TypeError("gerak: a scroll step's share must be a number between 0 and 1");
       const ms = nonNegative(step.ms, "ms", 1000);
       return { kind, to, after, ms };
+    }
+    case "probe":
+    case "frame": {
+      const label = step[kind];
+      if (typeof label !== "string" || label.length === 0)
+        throw new TypeError(`gerak: a ${kind} step's label must be a non-empty string`);
+      return { kind, label, after };
     }
   }
 }
@@ -100,6 +112,21 @@ export function parseScript(text: string): Script {
     if (!Array.isArray(burst)) throw new TypeError("gerak: each burst is a list of steps");
     return burst.map(parseStep);
   });
+  const probeLabels = new Set<string>();
+  const frameLabels = new Set<string>();
+  for (const burst of parsed) {
+    for (const step of burst) {
+      if (step.kind === "probe") {
+        if (probeLabels.has(step.label))
+          throw new TypeError(`gerak: repeated probe label ${JSON.stringify(step.label)}`);
+        probeLabels.add(step.label);
+      } else if (step.kind === "frame") {
+        if (frameLabels.has(step.label))
+          throw new TypeError(`gerak: repeated frame label ${JSON.stringify(step.label)}`);
+        frameLabels.add(step.label);
+      }
+    }
+  }
   const script: { -readonly [K in keyof Script]: Script[K] } = { bursts: parsed };
   if (typeof track === "string" && typeof name === "string") {
     script.track = track;
@@ -133,6 +160,8 @@ export interface CheckReport {
   readonly clean: boolean;
   readonly slow: SessionReport;
   readonly overlapping: SessionReport;
+  readonly probes?: Readonly<Record<string, Readonly<Record<string, ProbeEntry>>>>;
+  readonly probeErrors?: readonly string[];
 }
 
 export interface SizedReport<R> {
@@ -216,6 +245,17 @@ export function checkPage(
   );
 }
 
+function hasProbeOrFrame(script: Script): boolean {
+  return script.bursts.some((burst) =>
+    burst.some((step) => step.kind === "probe" || step.kind === "frame"),
+  );
+}
+
+function round1(value: number): number {
+  const rounded = Math.round(value * 10) / 10;
+  return Object.is(rounded, -0) ? 0 : rounded;
+}
+
 /** One check at one viewport: the slow and the overlapping real sessions, side by side. */
 async function runCheck(
   browser: Browser,
@@ -223,13 +263,48 @@ async function runCheck(
   script: Script,
   viewport?: Viewport,
 ): Promise<CheckReport> {
-  const [reference, fast] = await Promise.all([
+  if (!hasProbeOrFrame(script)) {
+    const [reference, fast] = await Promise.all([
+      realSession(browser, url, script, true, viewport),
+      realSession(browser, url, script, false, viewport),
+    ]);
+    const slow = summary(reference, script);
+    const overlapping = summary(fast, script, reference);
+    return { clean: cleanOf(slow) && cleanOf(overlapping), slow, overlapping };
+  }
+  const [reference, fast, virtual] = await Promise.all([
     realSession(browser, url, script, true, viewport),
     realSession(browser, url, script, false, viewport),
+    virtualSession(browser, url, script, 60, viewport),
   ]);
   const slow = summary(reference, script);
   const overlapping = summary(fast, script, reference);
-  return { clean: cleanOf(slow) && cleanOf(overlapping), slow, overlapping };
+  const probeErrors = virtual.errors;
+  const report: { -readonly [K in keyof CheckReport]: CheckReport[K] } = {
+    clean: cleanOf(slow) && cleanOf(overlapping) && probeErrors.length === 0,
+    slow,
+    overlapping,
+  };
+  if (virtual.probes !== undefined && virtual.probes.length > 0) {
+    const probes: Record<string, Record<string, ProbeEntry>> = {};
+    for (const probe of virtual.probes) {
+      const entries: Record<string, ProbeEntry> = {};
+      for (const [name, entry] of Object.entries(probe.seen)) {
+        entries[name] = {
+          x: round1(entry.x),
+          y: round1(entry.y),
+          width: round1(entry.width),
+          height: round1(entry.height),
+          opacity: round1(entry.opacity),
+          hidden: entry.hidden,
+        };
+      }
+      probes[probe.label] = entries;
+    }
+    report.probes = probes;
+  }
+  if (probeErrors.length > 0) report.probeErrors = probeErrors;
+  return report;
 }
 
 /** Plays `checkPage` at each viewport size, clean when every size is clean. */
