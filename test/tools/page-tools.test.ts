@@ -12,7 +12,7 @@ import {
   type RenderReport,
   serve,
 } from "../../src/tools/index.ts";
-import { launch, launchArgs } from "../../src/tools/page.ts";
+import { launch, launchArgs, virtualSession } from "../../src/tools/page.ts";
 
 const ROOT = fileURLToPath(new URL("../../", import.meta.url));
 const SCRIPT = parseScript(
@@ -907,5 +907,93 @@ describe("E27: scrub(keyframes) on scrollValue passes checkPage and catches a ke
 
     expect(report.clean).toBe(false);
     expect(report.slow.jumpsStaying).toBeGreaterThan(0);
+  });
+});
+
+describe("E45: virtualSession waits one real browser frame after each scroll step", () => {
+  it("delivers every scroll event to a page with slow frames", async () => {
+    const dir = await mkdtemp(join(tmpdir(), "gerak-scroll-slow-"));
+    try {
+      await writeFile(
+        join(dir, "index.html"),
+        `<!doctype html>
+<html>
+<body style="margin:0;height:2000px">
+  <canvas id="gl" width="1280" height="800" style="position:fixed;top:0;left:0"></canvas>
+  <div data-box="a" style="position:fixed;top:10px;left:0;width:20px;height:20px;background:#000"></div>
+  <script>
+    const box = document.querySelector('[data-box="a"]');
+    const gl = document.getElementById("gl").getContext("webgl");
+    const compile = (type, src) => {
+      const s = gl.createShader(type);
+      gl.shaderSource(s, src);
+      gl.compileShader(s);
+      return s;
+    };
+    const prog = gl.createProgram();
+    gl.attachShader(prog, compile(gl.VERTEX_SHADER, "attribute vec2 p;void main(){gl_Position=vec4(p,0.,1.);}"));
+    gl.attachShader(prog, compile(gl.FRAGMENT_SHADER, "precision mediump float;uniform float u;void main(){float v=u;for(int i=0;i<600;i++)v=sin(v+float(i)*0.01);gl_FragColor=vec4(v,0.2,0.4,1.);}"));
+    gl.linkProgram(prog);
+    gl.useProgram(prog);
+    const buf = gl.createBuffer();
+    gl.bindBuffer(gl.ARRAY_BUFFER, buf);
+    gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1,-1,1,-1,-1,1,1,1]), gl.STATIC_DRAW);
+    const loc = gl.getAttribLocation(prog, "p");
+    gl.enableVertexAttribArray(loc);
+    gl.vertexAttribPointer(loc, 2, gl.FLOAT, false, 0, 0);
+    const uLoc = gl.getUniformLocation(prog, "u");
+    let seenScroll = 0;
+    let lastScrollY = -1;
+    window.addEventListener("scroll", () => {
+      const el = document.scrollingElement;
+      const range = Math.max(1, el.scrollHeight - el.clientHeight);
+      seenScroll = el.scrollTop / range;
+    });
+    const tick = () => {
+      if (window.scrollY !== lastScrollY) {
+        lastScrollY = window.scrollY;
+        gl.uniform1f(uLoc, seenScroll);
+        gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
+        gl.flush();
+      }
+      box.style.transform = "translateX(" + (seenScroll * 400) + "px)";
+      requestAnimationFrame(tick);
+    };
+    requestAnimationFrame(tick);
+  </script>
+</body>
+</html>`,
+      );
+      const script = parseScript(
+        JSON.stringify({
+          track: "[data-box]",
+          name: "data-box",
+          bursts: [[{ scroll: 1, ms: 300 }]],
+          settle: 50,
+        }),
+      );
+      const served = await serve(dir);
+      const browser = await launch();
+      try {
+        const session = await virtualSession(
+          browser,
+          new URL("index.html", served.url).href,
+          script,
+          60,
+        );
+        expect(session.errors).toEqual([]);
+        const scrolled = session.frames.filter((f) => (f.scrollY ?? 0) > 0);
+        expect(scrolled.length).toBeGreaterThan(0);
+        for (const frame of scrolled) {
+          const expectedX = 10 + ((frame.scrollY ?? 0) / 1200) * 400;
+          expect(frame.seen.a?.x).toBeCloseTo(expectedX, 0);
+        }
+      } finally {
+        await browser.close();
+        await served.close();
+      }
+    } finally {
+      await rm(dir, { recursive: true, force: true });
+    }
   });
 });

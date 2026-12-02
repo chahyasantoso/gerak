@@ -1,3 +1,4 @@
+export { identity } from "./compose.ts";
 export { createEngine } from "./engine.ts";
 export { createTimeline } from "./timeline.ts";
 export type { Timeline, TimelineOptions } from "./timeline.ts";

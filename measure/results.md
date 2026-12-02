@@ -30,3 +30,18 @@ Model: `gemini-4-hydrogen-medium` (Antigravity, medium effort), identical storyb
 - **Run 1 (`gerak, run 1` vs `plain`):** Before inspecting rendered PNGs, context was at parity (`67.3k` on `gerak` vs `66.8k` on `plain`, even after reading `engine.md`), while `gerak` wrote `48.7%` fewer characters (`11.9k` vs `23.3k`) and used `11.7%` fewer output tokens (`25.3k` vs `28.6k`). The `+5.5k` end-token difference came from image reads during verification: `gerak` read 8 PNG frames (`+10.6k`) while `plain` read 4 PNG frames (`+5.3k`).
 - **Run 2 (`gerak, run 2`):** After adding `pageerror` reporting, `--verify`, and `--sheet` to `gerak render` (documented in `docs/engine.md` and `docs/AGENTS.user.md`), the arm verified determinism and inspected 9 sampled moments from a single `sheet.png` read (`+1.3k`), ending at `68.2k` tokens (`-6.4k` / `-8.6%` vs `plain`, `-11.9k` / `-14.9%` vs run 1), `22.3k` output tokens (`-22.0%` vs `plain`), `7` turns (half of `plain`'s `14`), `8` tool calls (`-42.9%` vs `plain`), `47.5%` fewer code characters (`12.2k` vs `23.3k`), and `clean: true` (`0` jumps).
 - **Deterministic render note:** Independent cross-process scoring initially caught a 2-frame Chromium compositor anti-aliasing race (`frame-00567.png`, `0` DOM diffs, reproduced on `plain` and `gerak, run 1`), which was fixed in `gerak render` via `HeadlessExperimental.beginFrame` (`--deterministic-mode`), after which untouched `gerak, run 2` passed `score-showcase.mjs` `clean: true` (`661/661` byte-identical in ~10 s/pass).
+
+## Cookie (motion core of Warm Batch, 3D, scroll, pointer and clicks)
+
+Model: Sonnet 5.5 at medium effort. Brief `measure/briefs/cookie.md`, unchanged across runs; `gerak` packed after E44 and E45; every arm scored once by the frozen `measure/score-cookie.mjs` (`plan/cookie-measure-plan.md`). Input is summed over every turn by `measure/count.py`; the weighted cost uses the ratios input 1, cache write 1.25, cache read 0.1, output 5, indexed to the plain mean (100).
+
+| Arm | End tokens | Output | Cache writes | Cache reads | Uncached input | Turns | Tool calls | Weighted cost | Scorer |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| plain 1 | 106.8k | 46.1k | 105.9k | 1.09M | 28 | 14 | 23 | 98 | 7/12: no object named `lid` (a test hook the brief names), so the 5 lid checkpoints fail; 0 jumps, deterministic |
+| plain 2 | 109.8k | 50.0k | 83.6k | 1.38M | 32 | 16 | 22 | 102 | 11/12: `fill`, an added cookie first seen 42 px from its `+` button (limit 40); 0 jumps, deterministic |
+| gerak 1 | 131.1k | 62.5k | 105.0k | 1.57M | 32 | 16 | 19 | 125 | 11/12: `fill`, an added cookie first seen 72 px from its `+` button; 0 jumps, deterministic |
+| gerak 2 | 124.5k | 51.9k | 98.3k | 1.34M | 30 | 15 | 22 | 107 | clean, 12/12 |
+
+Both `gerak` runs cost more than both plain runs (end tokens `+16%` to `+23%`); the only clean page is a `gerak` run. Two runs per arm show the spread, not a verdict. All four built bouncing crumbs that come to rest without a physics engine.
+
+Discarded: three earlier runs (1 plain, 2 `gerak`, before E44 and E45), because the scorer changed after their scores were seen.
