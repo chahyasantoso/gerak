@@ -230,18 +230,8 @@ const INSTALL_READER = `(() => {
       const before = el.scrollTop;
       el.scrollTo({ top: y, behavior: "instant" });
       if (el.scrollTop === before) return;
-      await new Promise((resolve) => {
-        let done = false;
-        const finish = () => {
-          if (done) return;
-          done = true;
-          window.removeEventListener("scroll", finish, true);
-          clearTimeout(timer);
-          resolve();
-        };
-        const timer = setTimeout(finish, 50);
-        window.addEventListener("scroll", finish, { once: true, capture: true });
-      });
+      // A real frame runs the browser's scroll steps, so the scroll event lands before the next virtual frame.
+      await new Promise((resolve) => window.__nativeRaf(() => resolve()));
     };
     for (let i = 1; i <= steps; i += 1) {
       const y = i === steps ? toY : fromY + i * stepPx;
@@ -284,6 +274,9 @@ async function runScenario(browser, url) {
   const pageErrors = [];
   page.on("pageerror", (error) => pageErrors.push(String(error)));
   try {
+    await page.addInitScript(() => {
+      window.__nativeRaf = window.requestAnimationFrame.bind(window);
+    });
     await page.addInitScript(VIRTUAL_TIME);
     await page.addInitScript(INSTALL_READER);
     await page.goto(url, { waitUntil: "networkidle" });
@@ -464,17 +457,22 @@ function findJumps(frames) {
         history.delete(id);
         continue;
       }
-      const [prev2, prev1] = history.get(id) ?? [0, 0];
+      // A step is judged against the object's earlier steps; its first step after appearing has none.
+      const earlier = history.get(id);
       const px = Math.hypot(now.x - was.x, now.y - was.y);
-      if (px > JUMP_LIMIT && px > 3 * Math.max(prev1, prev2)) {
-        found.push({
-          name: now.name,
-          px: Math.round(px),
-          prev: [Math.round(prev1), Math.round(prev2)],
-          at: Math.round(frames[i].t),
-        });
+      if (earlier !== undefined) {
+        const prev1 = earlier[earlier.length - 1];
+        const prev2 = earlier[0];
+        if (px > JUMP_LIMIT && px > 3 * Math.max(prev1, prev2)) {
+          found.push({
+            name: now.name,
+            px: Math.round(px),
+            prev: [Math.round(prev1), Math.round(prev2)],
+            at: Math.round(frames[i].t),
+          });
+        }
       }
-      history.set(id, [prev1, px]);
+      history.set(id, earlier === undefined ? [px] : [earlier[earlier.length - 1], px]);
     }
     prev = curr;
   }
@@ -590,7 +588,8 @@ function evaluateCheckpoints(frames, marks, buttons) {
       const step = Math.abs(normalizeDeg(matYawDeg(currJar.matrix) - matYawDeg(prevJar.matrix)));
       if (step > maxStep) maxStep = step;
     }
-    const pass = Math.abs(yawRight - 12) <= 1.5 && Math.abs(yawLeft - -12) <= 1.5 && maxStep <= 2;
+    // A smoothed tilt moves part of the 24° leap per frame; an unsmoothed one moves all of it.
+    const pass = Math.abs(yawRight - 12) <= 1.5 && Math.abs(yawLeft - -12) <= 1.5 && maxStep <= 6;
     checkpoints.push({
       name: "pointer-tilt",
       pass,
@@ -780,6 +779,11 @@ function evaluateCheckpoints(frames, marks, buttons) {
     let sawSlotMinus1 = false;
     let lastVisiblePxOff = Infinity;
     let lastVisibleTime = Infinity;
+    let startPxOff = NaN;
+    if (beforeRemove && buttons["remove-0"]) {
+      const [sx, sy] = projectPoint(frameVp(frames[marks.fillEnd]), matPos(beforeRemove.matrix));
+      startPxOff = Math.hypot(sx - buttons["remove-0"].x, sy - buttons["remove-0"].y);
+    }
     if (removedUuid) {
       for (let i = marks.removeStart; i <= marks.removeEnd; i += 1) {
         const c = frames[i].jarCookies.find((x) => x.uuid === removedUuid);
@@ -821,7 +825,8 @@ function evaluateCheckpoints(frames, marks, buttons) {
     const pass =
       Boolean(removedUuid) &&
       sawSlotMinus1 &&
-      lastVisiblePxOff <= 60 &&
+      // It heads back to the button: its last visible point is nearer the button than its slot was.
+      lastVisiblePxOff <= 0.5 * startPxOff &&
       goneByMs <= 700 &&
       visible.length === 6 &&
       flavoursOk &&
@@ -830,7 +835,7 @@ function evaluateCheckpoints(frames, marks, buttons) {
     checkpoints.push({
       name: "remove-shift",
       pass,
-      detail: `slotMinus1=${sawSlotMinus1} lastPxOff=${Math.round(lastVisiblePxOff)} goneBy=${Math.round(goneByMs)}ms flavoursOk=${flavoursOk} maxSlotOff=${maxSlotOff.toFixed(3)} tally="${tally}"`,
+      detail: `slotMinus1=${sawSlotMinus1} startPxOff=${Math.round(startPxOff)} lastPxOff=${Math.round(lastVisiblePxOff)} goneBy=${Math.round(goneByMs)}ms flavoursOk=${flavoursOk} maxSlotOff=${maxSlotOff.toFixed(3)} tally="${tally}"`,
     });
   }
 

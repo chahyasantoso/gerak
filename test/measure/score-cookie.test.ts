@@ -43,6 +43,7 @@ interface FixtureOptions {
   readonly randomCrumbs?: boolean;
   readonly halfRoll?: boolean;
   readonly restartDot?: boolean;
+  readonly scrollFromEvents?: boolean;
 }
 
 function isRecord(value: unknown): value is Record<string, unknown> {
@@ -399,8 +400,19 @@ function fixtureHtml(options: FixtureOptions): string {
         sealAnim = { fromY: lid.position.y, fromRx: lid.rotation.x, toY: 1.32, toRx: 0, start: performance.now(), dur: 560, burst: true };
       });
 
+      let eventScrollY = 0;
+      let slowScrollY = 0;
+      window.addEventListener("scroll", () => {
+        eventScrollY = window.scrollY;
+      });
+
       let lastTime = 0;
       function tick(now) {
+        if (OPTIONS.scrollFromEvents && window.scrollY !== slowScrollY) {
+          slowScrollY = window.scrollY;
+          const until = Date.now() + 25;
+          while (Date.now() < until) renderer.getContext().finish();
+        }
         const dt = Math.min(0.05, Math.max(0, (now - lastTime) / 1000));
         lastTime = now;
 
@@ -412,7 +424,7 @@ function fixtureHtml(options: FixtureOptions): string {
           [py, vpy] = spring(py, vpy, rawPy, 10, dt);
         }
 
-        const s = window.scrollY;
+        const s = OPTIONS.scrollFromEvents ? eventScrollY : window.scrollY;
         const zone = s < 1980 ? 0 : s < 2520 ? 1 : s < 3060 ? 2 : 3;
         if (zone !== lastZone) {
           lastZone = zone;
@@ -636,6 +648,14 @@ describe("measure/score-cookie.mjs", () => {
     expect(code).toBe(1);
     expect(report.clean).toBe(false);
     expect(byName.get("pointer-tilt")?.pass).toBe(false);
+  });
+
+  it("scores a page that reads the scroll only in scroll events clean", { timeout: 300_000 }, () => {
+    const { code, report } = runScorer({ scrollFromEvents: true });
+    const failed = report.checkpoints.filter((c) => !c.pass).map((c) => `${c.name}: ${c.detail}`);
+    expect(failed).toEqual([]);
+    expect(report.clean).toBe(true);
+    expect(code).toBe(0);
   });
 
   it("catches (c) crumbs from Math.random", { timeout: 60_000 }, () => {
