@@ -33,6 +33,9 @@ invariant, single owner and test.
 | D12 | Ticks compose every live element, settled ones too | nowhere | Measure first |
 | D13 | A removed element's entry waits in the start-time queue | nowhere | Measure first |
 | D14 | `createTimeline` and `replay` sit in `core` and `tools`, not a player layer | nowhere | Out |
+| D15 | `gerak check` cannot follow Three.js objects | plan only | Build next |
+| D16 | Agents hand-write 3D and input plumbing that gerak exports | plan only | Build next |
+| D17 | `gerak check` may report a jump when a sticky element unpins | plan only | Measure first |
 
 ## Build next
 
@@ -78,6 +81,63 @@ Status:
 - [x] A batch spec: keys, transform order, perspective, invariant, owner, test.
 - [x] Built and merged.
 
+### D15: `gerak check` follows Three.js objects
+
+`gerak check` and `replay` follow DOM elements by a CSS selector and an attribute, so they cannot see a Three.js
+object. In the cookie measure, a `gerak` agent had no tool to check its 3D motion and fell back on screenshots and
+its own Playwright probes, the same as the plain agents, which cancels what `gerak` saves.
+
+- **Case for.** The cookie measure's two `gerak` runs cost 16–23% more than plain; checking 3D by hand was the
+  largest step neither arm could hand to a `gerak` tool.
+- **Case against.** It adds a page-side reader to `gerak/three`; the projection already exists (`lensOf`,
+  `project3d`), so the cost is the reader and the script field.
+- **Trigger.** Now.
+
+**Spec.** An agent checking a page that moves Three.js objects names them in its script, as it names DOM elements,
+and `gerak check` reports their jumps and settling the same way.
+
+- **Page side.** `createThreeWriter({ render, camera? })`: given a `PerspectiveCamera`, the writer gives the page a
+  reader of every object it writes whose `name` is not empty: the object's world centre projected to CSS px through
+  `lensOf(camera)` and `project3d` (the one projection owner), keyed `name#id` with Three's `object.id`, and hidden
+  when the writer last wrote it with opacity 0 or its `visible` is false.
+- **Script.** `Script` gains `three?: readonly string[]`, the object names to follow. The followed entries join the
+  DOM ones in every frame and go through the same jump allowance, settle and overlap comparison.
+- **Docs.** `engine.md`'s 3D section and the `check` section name the option and the field.
+
+| # | Invariant | Owner | Test |
+| --- | --- | --- | --- |
+| E46 | With `createThreeWriter({ render, camera })` and a script naming objects in `three`, `check` and `replay` follow each written object with one of those names at its projected centre in CSS px (equal to `lensOf` + `project3d` within 0.5 px), skip it while hidden, and apply the DOM rules to it: a page whose object snaps 200 px in one frame reports a jump, the same page easing it reports none, and a page without `camera` or without `three` behaves as before. | `three` (reader), `tools` (follow) | `page-tools.test.ts` with the Three.js fixture page |
+
+Status:
+
+- [x] Spec: reader, script field, invariant, owner, test.
+- [ ] Built and merged.
+
+### D16: agents hand-write 3D and input plumbing that `gerak` exports
+
+Every cookie run, `gerak` and plain, wrote by hand: scroll and pointer fed into values and smoothed, a DOM button's
+centre placed in the scene, and their own probes. `gerak` exports `scrollValue`, `engine.smooth`, `unproject3d` and
+`lensOf`, but its agents read the whole of `engine.md` (~30k characters, ~8k tokens carried through every turn) and
+still wrote these themselves, and one read `gerak`'s compiled source to learn how moves start and replace.
+
+- **Case for.** The docs are a fixed cost on every `gerak` run that plain never pays; they pay for themselves only
+  when they answer what an agent would otherwise work out or probe.
+- **Case against.** None, once the list comes from the arms' own code rather than a guess.
+- **Trigger.** Now, after D15 (its docs name what `check` follows in 3D).
+
+**Spec.** First, read the six `gerak` cookie pages (`C:\Data\dev\gerak-arms\cookie-gerak-*` and
+`C:\Data\dev\gerak-arms\run2\cookie-gerak-*`) and list each piece of plumbing written by hand that a `gerak` export
+already does, and each place an arm read `gerak`'s source or docs twice. Each listed piece gets one of: a fact in
+`engine.md` where an agent looks for it (no recipes), or, when no export fits the case, a library item of its own in
+this plan. Then the cookie measure runs again on the frozen scorer (2 plain, 2 `gerak`) to show whether D15 and D16
+moved the cost.
+
+Status:
+
+- [ ] The list, from the arms' code, with a decision per piece.
+- [ ] `engine.md` facts written; any library items added to this plan.
+- [ ] Cookie measure re-run and recorded.
+
 ## On a brief
 
 ### D2: physics between elements (Gap 8)
@@ -95,7 +155,8 @@ Collisions and springs between parts. Gap 8's row says it gets its own plan when
 Status:
 
 - [ ] `engine.md` says physics between elements is not covered and how a move covers bursts and bounces.
-- [ ] Decided by the cookie brief: a move is enough, or a plan of its own.
+- [x] Decided by the cookie brief: a move is enough. All four scored cookie runs (`measure/results.md`) built crumbs
+  that burst, bounce and rest without a physics engine, deterministic in two runs.
 
 ### D3: horizontal scroll in `scrollValue`
 
@@ -243,3 +304,18 @@ An element removed before its scheduled start keeps its entry until the clock pa
 Status:
 
 - [ ] Measured or fixed when such a page appears.
+
+### D17: `gerak check` may report a jump when a sticky element unpins
+
+In the first cookie runs, a `gerak` agent raised its script's `jump` to 120 px because `check` reported 59 px steps on
+pinned dots and a note card as the page scrolled past their unpin; the scroll-aware allowance is meant to cover a step
+the scroll itself makes.
+
+- **Case for.** An agent that loosens `jump` to silence a false report also stops `check` from catching real jumps.
+- **Case against.** Seen once, on a run later discarded; it may be a real step on that page.
+- **Trigger.** Reproduce first: a page with a `position: sticky` element, scrolled past its unpin by a `check` scroll
+  step. If `check` reports a jump the scroll explains, fix the allowance with a test that fails without the fix.
+
+Status:
+
+- [ ] Reproduced, or shown to be the page's own step.
