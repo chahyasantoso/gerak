@@ -20,15 +20,15 @@ invariant, single owner and test.
 | # | Item | Documented | Decision |
 | --- | --- | --- | --- |
 | D1 | 3D transforms on DOM elements (`rotateX`, `rotateY`, `depth`, `perspective`) | `engine.md` (Pose) | Built |
-| D2 | Physics between elements (Gap 8) | plan only | On a brief |
+| D2 | Physics between elements (Gap 8) | `engine.md` (Moves) | On a brief |
 | D3 | Horizontal scroll in `scrollValue` | `engine.md` ("vertical only") | On a brief |
 | D4 | `remove` at a scene time in a timeline | `engine.md` (Timeline) | On a brief |
 | D5 | `place` and `relayout` under a scaled or rotated ancestor | `engine.md` (Ancestor limit) | Limit |
 | D6 | `lensOf` with a view offset or film offset | `engine.md` (3D) | Limit |
-| D7 | A writer that throws; frame-rate parity for a run that throws | plan only | Limit |
-| D8 | A value run that starts at the set that ends it rests at its start pose | nowhere | Limit |
-| D9 | Rigs and IK | plan only | Out |
-| D10 | Compositor hand-off (`ScrollTimeline`) | plan only | Out |
+| D7 | A writer that throws; frame-rate parity for a run that throws | `engine.md` (Elements and runs) | Limit |
+| D8 | A value run that starts at the set that ends it rests at its start pose | `engine.md` (Values) | Limit |
+| D9 | Rigs and IK | `engine.md` (Moves) | Out |
+| D10 | Compositor hand-off (`ScrollTimeline`) | `engine.md` (Scroll) | Out |
 | D11 | Built-in MP4 and audio export | `engine.md` (`ffmpeg` command) | Out |
 | D12 | Ticks compose every live element, settled ones too | nowhere | Measure first |
 | D13 | A removed element's entry waits in the start-time queue | nowhere | Measure first |
@@ -220,7 +220,7 @@ Collisions and springs between parts. Gap 8's row says it gets its own plan when
 
 Status:
 
-- [ ] `engine.md` says physics between elements is not covered and how a move covers bursts and bounces.
+- [x] `engine.md` says physics between elements is not covered and how a move covers bursts and bounces.
 - [x] Decided by the cookie brief: a move is enough. All four scored cookie runs (`results.md` in the measure harness) built crumbs
   that burst, bounce and rest without a physics engine, deterministic in two runs.
 
@@ -285,7 +285,7 @@ depends on the frame rate.
 
 Status:
 
-- [ ] `engine.md` states both.
+- [x] `engine.md` (Elements and runs) states both.
 
 ### D8: a value run that starts at the set that ends it
 
@@ -297,7 +297,7 @@ start pose: a set at `T` replaces the number at `T`, so the run never saw anothe
 
 Status:
 
-- [ ] `engine.md` (Values) states it.
+- [x] `engine.md` (Values) states it.
 
 ## Out
 
@@ -308,7 +308,7 @@ Status:
 
 Status:
 
-- [ ] `engine.md` says rigs are not covered.
+- [x] `engine.md` says rigs are not covered.
 
 ### D10: compositor hand-off (`ScrollTimeline`)
 
@@ -322,7 +322,7 @@ Running scroll-linked transforms on the browser's compositor instead of the main
 
 Status:
 
-- [ ] `engine.md` says scroll motion runs on the main thread.
+- [x] `engine.md` (Scroll) says scroll motion runs on the main thread.
 
 ### D11: built-in MP4 and audio export
 
@@ -342,7 +342,7 @@ Both play an engine's calls back (on a fresh engine and a manual clock); the eng
 
 Status:
 
-- [ ] Decided: moved, or left where they are.
+- [x] Decided: left where they are.
 
 ## Measure first
 
