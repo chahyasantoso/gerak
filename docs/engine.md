@@ -73,7 +73,10 @@ card.remove(throwOut, { vx: 200, vy: -500, ms: 600 });        // exit, then node
 - A move that throws loses its run. From `run`, `change` or `remove` the call is undone and throws. In a frame, that
   run is dropped as if it never ran, every other element still draws, and the frame throws the error once after it
   finishes; under `value.set` the value keeps the new number and the `set` throws once. The dropped run's `change`
-  and `stop` do nothing; a follower of a throwing leader keeps following what is left of it.
+  and `stop` do nothing; a follower of a throwing leader keeps following what is left of it. The frame that drops it
+  is the first to reach the time it throws at, so frames before the drop differ between frame rates.
+- A writer that throws is not caught: the frame stops at that element, later elements are not written, and the
+  error leaves the frame. The loop draws again at the next call that changes a run or a value.
 
 ## Lanes
 
@@ -150,12 +153,18 @@ Spring moves: A unit-mass spring. It rings when damping is below `2 * sqrt(stiff
 
 <!-- end of moves -->
 
+Physics between elements (collisions, contact, stacking) is not covered: a step that carries state from frame to
+frame would break seek, replay and the same frames at any frame rate. A move computes a burst directly, each piece on
+its own ballistic arc that bounces off a flat floor from its last landing. A real collision can be simulated ahead of
+time into `keyframes` or a `path`, which seek. Rigs and inverse kinematics are not covered either.
+
 ## Values
 
 `engine.value(n)` is a number the app provides (scroll, slider, drag); `value.set(n)` changes it, `value.current`
 reads it, and `value.speed` reads its rate of change in units per second from sets in the last 100 ms. `run(move, params, { time: value })` drives the move by the number instead of the clock: `t` is the
 number, and the run ends at the `set` that makes the move return `null`, resting at the number before; `scrub(move, { ms })` keeps it from ending, so the move plays backwards when
-the number falls. Every `ms` and `at` of a value run is in the number's units. Value runs let the loop sleep
+the number falls. A run started at the same time as the `set` that ends it has no number before and rests at its
+start pose. Every `ms` and `at` of a value run is in the number's units. Value runs let the loop sleep
 between `set` calls. A clock run that takes over from a value run (or from a follower of one) starts at the value's
 speed through the move. A lane's `weight` can be a value.
 
@@ -195,6 +204,8 @@ scroll.cross(0.5, (direction) => (direction === "forward" ? openPanel() : closeP
   from the section's top entering the view's bottom to its bottom leaving the view's top; `span: "pin"` runs from its
   top meeting the view's top to its bottom meeting the view's bottom, the stretch a `position: sticky` child stays
   pinned (a section no taller than the view steps from 0 to 1 when its top reaches the view's top).
+- Scroll-driven motion runs on the main thread, in the engine's frames; the browser's compositor (`ScrollTimeline`)
+  is not used, so the engine stays the one owner of every pose and `check` sees the frames it composes.
 - Moves on it use the number's units: `ms: 1` and `at` from 0 to 1. Wrap them in `scrub` so scrolling back plays
   them backwards.
 - `scroll.cross(at, listener)` calls `listener("forward")` when the number reaches `at` from below and
