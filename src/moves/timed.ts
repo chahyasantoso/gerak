@@ -17,7 +17,8 @@ export interface ArcParams {
   readonly to: Pose;
   /** How long it takes, in ms; above 0. */
   readonly ms: number;
-  /** How far the path lifts above the straight line at its middle, in px; up is negative `y`. */
+  /** How far the path's middle sits off the straight line toward negative `y`, in `y`'s units: up on the DOM; a
+   * Three.js lift, `y` up, is a negative height. */
   readonly height: number;
 }
 

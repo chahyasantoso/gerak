@@ -86,7 +86,7 @@ export function movesSection() {
   lines.push("", `Spring moves: ${doc(get("SpringParams"))}`, "");
   const curves = checker.getPropertiesOfType(typeOf(get("ease"))).map((p) => p.getName());
   lines.push(
-    `Curves, each \`(u) => number\`: \`ease.\` ${curves.map((c) => `\`${c}\``).join(", ")}.`,
+    `- \`ease\`: Curves, each \`(u) => number\`: ${curves.map((c) => `\`${c}\``).join(", ")}.`,
   );
   for (const name of FUNCTIONS) {
     const symbol = get(name);
@@ -95,6 +95,7 @@ export function movesSection() {
       signature === undefined ? "" : signature.parameters.map((p) => p.getName()).join(", ");
     lines.push(`- \`${name}(${args})\`: ${doc(symbol)}`);
   }
+  lines.push(`- \`EULER_ORDER_3D\`: \`"ZXY"\`. ${doc(get("EULER_ORDER_3D"))}`);
   lines.push("", END);
   return lines.join("\n");
 }

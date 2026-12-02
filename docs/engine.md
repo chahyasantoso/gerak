@@ -17,6 +17,10 @@ It is JavaScript with types, for a `<script type="module">` under a dev server t
 
 **Without a bundler:** map `"gerak"`, `"gerak/moves"` and `"gerak/dom"` to `dist/gerak.browser.js` (exported as `gerak/browser`) in a `<script type="importmap">`.
 
+- `createEngine({ clock, writer })` from `gerak` creates an engine (one per page) with `element`, `value`, `smooth`,
+  `draw` and `onCall`.
+- `createFrameClock()` from `gerak/dom` returns a `Clock` backed by `performance.now()` and `requestAnimationFrame`.
+
 ## Pose
 
 A pose is numbers by name, as an offset from where the page's layout puts the element: `x` and `y` in px, `depth`
@@ -33,9 +37,13 @@ vanishing point; back faces, `transform-style` and `transform-origin` stay the p
   delegates keys in `custom` exclusively (passing `undefined` once when dropped), and clears properties when a pose
   stops carrying them. Do not set `transform` or `opacity` yourself on a moved element and give it no CSS
   `transition` on them; a layout transform goes on a wrapper.
-- `composeWriters(...writers)` combines writers across `write`, `detach` and optional `flush`; `routeWriters(is, a, b)`
-  routes each node's `write` and `detach` to `a` when `is(node)` holds or `b` otherwise, and flushes `a` then `b`.
-  Custom `Writer`s may implement `flush()` to run once at the end of dirty ticks after all writes and detaches.
+- `composeWriters(...writers)` combines writers across `write`, `detach` and optional `flush` (`routeWriters`, under
+  3D, picks one writer per node instead). Custom `Writer`s may implement `flush()` to run once at the end of dirty
+  ticks after all writes and detaches.
+- `cssTransform(pose)` from `gerak/dom` formats a pose as one CSS `transform` string (`perspective`,
+  `translate`/`translate3d`, `EULER_ORDER_3D` turns, scales), empty when the pose carries none.
+- `identity(name)` from `gerak` returns the neutral value for a pose property: `1` for `scale`, `scaleX`, `scaleY`,
+  `scaleZ` and `opacity`, `0` for any other name.
 
 ## Elements and runs
 
@@ -57,7 +65,9 @@ card.remove(throwOut, { vx: 200, vy: -500, ms: 600 });        // exit, then node
   their end pose, so a finished `springTo` sits exactly on `to`.
 - `run(move, params, { at })` starts at clock time `at` (an `at` in the past starts now). Before it starts, `change`
   replaces its params and `stop` cancels it. Time motions against each other with times the app computes:
-  `card.run(arc, params, { at: clock.now() + i * 80 })`. There are no end callbacks.
+  `card.run(arc, params, { at: clock.now() + i * 80 })`. There are no end callbacks. An element made now for a run
+  `at` later shows its rest pose until then (`opacity: 0` in the rest pose waits unseen), and `remove()` before `at`
+  takes it out without the run.
 - `remove()` with no exit takes the node out at the next frame. The node keeps its attributes; after `remove`, calls
   on the element do nothing. Hand each node to the engine once.
 - A move that throws loses its run. From `run`, `change` or `remove` the call is undone and throws. In a frame, that
@@ -109,7 +119,7 @@ const nudge = (t, start, { by, ms }) => (t > ms ? null : { x: start.pose.x + by 
 
 - **`springTo`** `{ to, stiffness?, damping? }`. Springs each property of `to` there, from where it is and as fast as it is moving. `to`: Where each named property goes. `stiffness`: Pull towards the target per second squared, per unit away; above 0. Default 170. `damping`: Drag on the speed per second; above 0. Default 26.
 - **`easeTo`** `{ to, ms, ease? }`. Eases each property of `to` there over `ms`, from where it is; it sets its own speed. `ms`: How long it takes, in ms; above 0. `ease`: A curve from `ease`, `backEase` or `springEase`, or any (u) => number; default `ease.cubicInOut`.
-- **`arc`** `{ to, ms, height }`. Travels to `to` over `ms` along a path lifted by `height`, leaving at the speed it had and arriving at rest. It always moves `y`, so it takes `y` over even when `to` has none. `to`: Where each named property goes; a `y` left out stays where it is, but the path still lifts. `height`: How far the path lifts above the straight line at its middle, in px; up is negative `y`.
+- **`arc`** `{ to, ms, height }`. Travels to `to` over `ms` along a path lifted by `height`, leaving at the speed it had and arriving at rest. It always moves `y`, so it takes `y` over even when `to` has none. `to`: Where each named property goes; a `y` left out stays where it is, but the path still lifts. `height`: How far the path's middle sits off the straight line toward negative `y`, in `y`'s units: up on the DOM; a Three.js lift, `y` up, is a negative height.
 - **`kick`** `{ speed, stiffness?, damping? }`. Adds `speed` to each named property's speed and springs it back to where it began: a knock that rings and settles, for an `add` lane or on top of a pose at rest. `speed`: Units per second added to each property's speed; the spring brings it back to where it began.
 - **`shift`** `{ by, stiffness?, damping? }`. Adds `by` to `x` and `y` at the start and springs each back to 0, keeping the speed it had. `by`: Offset in px added to `x` and/or `y` at the start, then sprung back to 0.
 - **`throwOut`** `{ vx, vy, ms, gravity?, spin?, fade? }`. Flies off from where it is with its own speed plus `vx`, `vy`, falling under gravity, turning by `spin` and fading out, over `ms`: an exit for `remove`. `vx`: Speed added to the element's own in x, in px per second. `vy`: Speed added to the element's own in y, in px per second; up is negative. `ms`: How long the throw lasts, in ms; above 0. `gravity`: Pull down in px per second squared; default 1200. `spin`: Turn in degrees per second, added to the element's own; default none. `fade`: Whether opacity falls to 0 over the throw; default true.
@@ -120,7 +130,7 @@ const nudge = (t, start, { by, ms }) => (t > ms ? null : { x: start.pose.x + by 
 
 Spring moves: A unit-mass spring. It rings when damping is below `2 * sqrt(stiffness)`; the defaults, 170 and 26, sit just under that: no visible ring, settled to the eye in about half a second.
 
-Curves, each `(u) => number`: `ease.` `linear`, `sineIn`, `sineOut`, `sineInOut`, `quadIn`, `quadOut`, `quadInOut`, `cubicIn`, `cubicOut`, `cubicInOut`, `quartIn`, `quartOut`, `quartInOut`, `expoIn`, `expoOut`, `expoInOut`, `backIn`, `backOut`, `backInOut`, `elasticOut`, `bounceOut`, `bounceIn`.
+- `ease`: Curves, each `(u) => number`: `linear`, `sineIn`, `sineOut`, `sineInOut`, `quadIn`, `quadOut`, `quadInOut`, `cubicIn`, `cubicOut`, `cubicInOut`, `quartIn`, `quartOut`, `quartInOut`, `expoIn`, `expoOut`, `expoInOut`, `backIn`, `backOut`, `backInOut`, `elasticOut`, `bounceOut`, `bounceIn`.
 - `loop(move, options)`: Repeats `move` every `options.ms` (`{ ms }`, in the run's time units) from the run's start; never ends, and throws if `move` ends before `ms`.
 - `scrub(move, options)`: Clamps `t` to `[0, options.ms]` (`{ ms }`) so a value-driven run never ends and plays backwards when the value falls; throws if `move` returns null inside `[0, ms]`.
 - `path(data)`: Reads SVG path data or cubic Béziers and builds the arc-length table once for `along`. Throws a `RangeError` for malformed data, an empty path, or more than one subpath.
@@ -136,6 +146,7 @@ Curves, each `(u) => number`: `ease.` `linear`, `sineIn`, `sineOut`, `sineInOut`
 - `project3d(point, lens, stage)`: Where a world point lands on `stage`, in px from its top left; `visible` is false behind `lens`.
 - `unproject3d(point, lens, stage, depth)`: The world point that `project3d` draws at `point` on `stage`, `depth` along the view from `lens`.
 - `viewSize3d(lens, stage, depth)`: Visible world-unit width, height, and units per CSS px at `depth` in front of `lens`.
+- `EULER_ORDER_3D`: `"ZXY"`. Three.js Euler order matching `Rz(rotate) * Rx(rotateX) * Ry(rotateY)`.
 
 <!-- end of moves -->
 
@@ -206,8 +217,8 @@ scroll.cross(0.5, (direction) => (direction === "forward" ? openPanel() : closeP
   connected element's node before and after `change()`, subtracts the move of each node's nearest ancestor in
   `elements`, runs `shift` with `by` the opposite on `lane` (default `"layout"`, an `add` lane when new) for every
   element that moved at least 0.01 px in `x` or `y`, and calls `engine.draw()`.
-- `shift` from `gerak/moves` adds `by` (`{ x?, y? }`) to the lane's pose at the start and springs each axis back to 0
-  with the speed it had; a second `relayout` mid-travel adds to what is left.
+- A second `relayout` mid-travel adds to what is left because `shift` adds `by` (`{ x?, y? }`) to the lane's pose at
+  the start and springs each axis back to 0 with the speed it had.
 - `engine.draw()` composes and writes every element at `clock.now()` (with the tick's guard and flush) without
   clearing a scheduled tick and without emitting a `Call`.
 - **Ancestor limit:** `place` and `relayout` measure page px, so `place(b) - place(a)` and `relayout` match local
@@ -239,15 +250,19 @@ scroll.cross(0.5, (direction) => (direction === "forward" ? openPanel() : closeP
   `rotateX`, `rotateY` in `EULER_ORDER_3D` degrees, `fov: camera.getEffectiveFOV()`, `aspect: camera.aspect`) for
   `project3d`, `unproject3d` and `viewSize3d` from `gerak/moves`. It reads those and nothing else, so a camera with a
   view offset (`setViewOffset`) or a film offset is not matched.
-- **DOM and 3D in one engine:** `routeWriters(isDomNode, createDomWriter(), createThreeWriter({ render }))` from
-  `gerak/dom` routes each node to its writer and flushes DOM then Three.js. DOM poses are px with `y` down and
+- `routeWriters(is, a, b)` from `gerak/dom` routes each node's `write` and `detach` to `a` when `is(node)` holds or `b`
+  otherwise, and flushes `a` then `b`. For DOM and 3D in one engine:
+  `routeWriters(isDomNode, createDomWriter(), createThreeWriter({ render }))`. DOM poses are px with `y` down and
   `rotate` clockwise; Three.js poses are world units with `y` up and `rotate` counter-clockwise, so convert when
   reading one for the other (`x * unitsPerPx`, `-y * unitsPerPx`, `-rotate`).
-- **Putting a 3D object on a DOM slot:** use `stage = { width: canvas.clientWidth, height: canvas.clientHeight }` (CSS
-  px, not the drawing buffer) and `depth` from `project3d(restPos, lens, stage)`.
-  `unproject3d(place(slot, canvas), lensOf(camera), stage, depth)` is the world point at the slot's centre; subtract
-  the object's rest position (when parented to the scene) for its pose. `viewSize3d(lens, stage, depth).unitsPerPx`
-  times a slot's px size is its size in world units.
+- `isDomNode(node)` from `gerak/dom` returns whether `node` is an HTML or SVG `Element` with inline `style` (a type
+  guard for `routeWriters`).
+- **A DOM node's centre in the scene** (a slot to land on, a button to fly from or to): with
+  `stage = { width: canvas.clientWidth, height: canvas.clientHeight }` (CSS px, not the drawing buffer),
+  `unproject3d(place(node, canvas), lensOf(camera), stage, depth)` is the world point drawn at the node's centre,
+  `depth` along the view. Every depth draws there; `depth` from `project3d(restPos, lens, stage)` puts the point as far
+  from the camera as the object's rest. Subtract the object's rest position (when parented to the scene) for its pose.
+  `viewSize3d(lens, stage, depth).unitsPerPx` times a node's px size is its size in world units.
 
 ## Particles
 
@@ -276,8 +291,8 @@ its frames.
   `aria-hidden="true"` spans separated by spaces (`"letters"` wraps each word in `display: inline-block; white-space: nowrap`
   holding one `display: inline-block` span per `Intl.Segmenter` grapheme). Returns the word or letter spans in reading
   order; a later call re-splits the original text.
-- `stagger(i, count, { each, from? })` from `gerak/moves` returns `each` times item `i`'s distance from `from`
-  (`"start"` default, `"end"`, `"center"` with both middle items at 0 for an even `count`, or a numeric index).
+- Offset letter or word runs with `stagger(i, count, { each, from? })` from `gerak/moves`, where `from` is `"start"`
+  (default), `"end"`, `"center"` (both middle items at 0 for an even `count`), or a numeric index.
 
 ## Timeline
 
@@ -314,9 +329,14 @@ const removeBar = scrubber(timeline);
 ## Same calls, same frames
 
 A pose depends only on the calls and the times they were made, never on which frames were drawn: a page draws the
-same motion at 60 Hz, 144 Hz or on a slow machine. `engine.onCall(fn)` sees every call with its time. Without a
-browser, `createManualClock()` from `gerak` is the clock: `to(ms)` and `step(ms)` move time and draw, `set(ms)`
-moves it without drawing.
+same motion at 60 Hz, 144 Hz or on a slow machine. `engine.onCall(fn)` sees every call with its time.
+
+- `createManualClock(start?)` from `gerak` returns a `ManualClock` starting at `start` (default 0): `to(ms)` and
+  `step(ms)` move time and run scheduled ticks, `set(ms)` moves time without drawing, and `pending()` reports whether
+  a tick is waiting.
+- `createCollectingWriter(clock)` from `gerak` returns a `Writer` that records every `write` (`writes`), `detach`
+  (`detached`) and `flush` (`flushes`) with `clock.now()`, plus `poseAt(node, time)` for the latest pose written at
+  or before `time`.
 
 ## Checking a page
 
@@ -362,6 +382,7 @@ with no leading slash. Each command exits 0 when clean, and its check is enough:
 - **WebGL:** every command draws WebGL (a Three.js canvas) in software (SwiftShader), with or without a GPU.
 - `npx gerak replay . index.html clicks.json` plays the script on virtual time at 60 and 30 fps and compares every
   shared frame; it takes `--sizes` too.
+- `npx gerak docs <name>` prints the entry that defines `name` again; `npx gerak docs` lists the names.
 
 Virtual time covers `performance.now()` and animation frames, which is all gerak reads; timers, `Date.now()` and CSS
 animations stay on real time.
