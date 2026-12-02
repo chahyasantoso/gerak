@@ -99,17 +99,20 @@ its own Playwright probes, the same as the plain agents, which cancels what `ger
 **Spec.** An agent checking a page that moves Three.js objects names them in its script, as it names DOM elements,
 and `gerak check` reports their jumps and settling the same way.
 
-- **Page side.** `createThreeWriter({ render, camera? })`: given a `PerspectiveCamera`, the writer gives the page a
-  reader of every object it writes whose `name` is not empty: the object's world centre projected to CSS px through
-  `lensOf(camera)` and `project3d` (the one projection owner), keyed `name#id` with Three's `object.id`, and hidden
-  when the writer last wrote it with opacity 0 or its `visible` is false.
-- **Script.** `Script` gains `three?: readonly string[]`, the object names to follow. The followed entries join the
-  DOM ones in every frame and go through the same jump allowance, settle and overlap comparison.
+- **Page side.** `createThreeWriter({ render, view? })` with `view: { camera, canvas }` (a `PerspectiveCamera` and
+  the canvas it draws on): the writer adds a reader to a list on `globalThis` that the tools read. The reader takes
+  object names and returns every live object the writer has written with one of them: its world position projected
+  through `lensOf(camera)` and `project3d` (the one projection owner) onto the canvas's CSS box, in viewport px,
+  keyed `name#id` with Three's `object.id`, and `hidden` when it or an ancestor has `visible` false (the writer's
+  opacity 0) or it is behind the camera. `detach` drops the object from the reader.
+- **Script.** `Script` gains `three?: readonly string[]`, the object names to follow; `track` and `name` become
+  optional as a pair, and a script names the pair, `three`, or both. Shown objects join the DOM entries in every
+  frame and go through the same jump allowance, settle and overlap comparison.
 - **Docs.** `engine.md`'s 3D section and the `check` section name the option and the field.
 
 | # | Invariant | Owner | Test |
 | --- | --- | --- | --- |
-| E46 | With `createThreeWriter({ render, camera })` and a script naming objects in `three`, `check` and `replay` follow each written object with one of those names at its projected centre in CSS px (equal to `lensOf` + `project3d` within 0.5 px), skip it while hidden, and apply the DOM rules to it: a page whose object snaps 200 px in one frame reports a jump, the same page easing it reports none, and a page without `camera` or without `three` behaves as before. | `three` (reader), `tools` (follow) | `page-tools.test.ts` with the Three.js fixture page |
+| E46 | With `createThreeWriter({ render, view })` and a script naming objects in `three`, `check` and `replay` follow each written object with one of those names at its projected centre in CSS px (equal to `lensOf` + `project3d` within 0.5 px), skip it while hidden, and apply the DOM rules to it: a page whose object snaps 200 px in one frame reports a jump, the same page easing it reports none, and a page without `view` or a script without `three` behaves as before. | `three` (reader), `tools` (follow) | `page-tools.test.ts` with the Three.js fixture page |
 
 Status:
 
