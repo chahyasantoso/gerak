@@ -1,3 +1,4 @@
+import { jumpsIn, type JumpStep } from "./jumps.ts";
 import type { Browser, CDPSession, Page } from "playwright-core";
 import { THREE_READERS } from "../core/three-reader.ts";
 
@@ -319,17 +320,13 @@ export interface Jump {
   readonly leaving: boolean;
 }
 
-interface FrameStep {
-  readonly px: number;
-  /** px per 1/60 s. */
-  readonly speed: number;
-  readonly allowed: number;
+interface FrameStep extends JumpStep {
   readonly at: number;
   readonly leaving: boolean;
 }
 
-/** A followed element's step above `limit` px per 1/60 s plus the scroll between its frames, and over 3 times
- * its neighbouring steps in px (motion paced by frames) and in px per 1/60 s (motion paced by time). */
+/** The jumps of followed elements by `jumpsIn`, each step allowed `limit` px per 1/60 s plus the scroll
+ * between its frames. */
 export function jumps(frames: readonly Frame[], limit: number): Jump[] {
   const runs: { readonly name: string; readonly steps: FrameStep[] }[] = [];
   const open = new Map<string, FrameStep[]>();
@@ -351,26 +348,23 @@ export function jumps(frames: readonly Frame[], limit: number): Jump[] {
         open.set(name, steps);
         runs.push({ name, steps });
       }
-      steps.push({ px, speed: px / frameLength, allowed, at: after.t, leaving: now.leaving });
+      steps.push({ size: px, frameLength, allowed, at: after.t, leaving: now.leaving });
       stepped.add(name);
     }
     for (const name of [...open.keys()]) if (!stepped.has(name)) open.delete(name);
   }
   const found: Jump[] = [];
   for (const { name, steps } of runs)
-    steps.forEach((step, k) => {
-      const before = steps[k - 1];
-      const after = steps[k + 1];
-      const nearPx = Math.max(before?.px ?? 0, after?.px ?? 0);
-      const nearSpeed = Math.max(before?.speed ?? 0, after?.speed ?? 0);
-      if (step.px > step.allowed && step.px > 3 * nearPx && step.speed > 3 * nearSpeed)
+    for (const k of jumpsIn(steps)) {
+      const step = steps[k];
+      if (step !== undefined)
         found.push({
           name,
-          px: Math.round(step.px),
+          px: Math.round(step.size),
           at: Math.round(step.at),
           leaving: step.leaving,
         });
-    });
+    }
   return found.sort((a, b) => a.at - b.at);
 }
 
