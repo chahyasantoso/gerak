@@ -273,7 +273,7 @@ function fixtureHtml(options: FixtureOptions): string {
 
       for (let k = 0; k < 4; k += 1) {
         document.querySelector('[data-part="dot-' + k + '"]').addEventListener("click", () => {
-          if (OPTIONS.restartDot) {
+          if (OPTIONS.restartDot && Math.abs(velA) > 0.5) {
             activeA = 0;
             velA = 0;
           }
