@@ -131,23 +131,40 @@ still wrote these themselves, and one read `gerak`'s compiled source to learn ho
 - **Case against.** None, once the list comes from the arms' own code rather than a guess.
 - **Trigger.** Now, after D15 (its docs name what `check` follows in 3D).
 
-**Spec.** First, read the six `gerak` cookie pages (`C:\Data\dev\gerak-arms\cookie-gerak-*` and
-`C:\Data\dev\gerak-arms\run2\cookie-gerak-*`) and list each piece of plumbing written by hand that a `gerak` export
-already does, and each place an arm read `gerak`'s source or docs twice. Each listed piece gets one of: a fact in
-`engine.md` where an agent looks for it (no recipes), or, when no export fits the case, a library item of its own in
-this plan. Then the cookie measure runs again on the frozen scorer (2 plain, 2 `gerak`) to show whether D15, D16 and
-D18 moved the cost.
+**The list.** From the four `gerak` cookie pages (`C:\Data\dev\gerak-arms\cookie-gerak-*`, the two discarded runs,
+and `C:\Data\dev\gerak-arms\run2\cookie-gerak-*`, the two scored ones) and their transcripts:
 
-- **`gerak docs <name>`.** As motion5's `docs`: prints the reference entry of one export, from the same source
-  `npm run reference` writes into `engine.md`. `engine.md` keeps how things work and links each name's entry; an
-  agent reads the page whole and looks up entries when it needs them.
+| Written by hand | Runs | What `gerak` has | Decision |
+| --- | --- | --- | --- |
+| A DOM button's centre as a world point: NDC built from `getBoundingClientRect`, `Vector3.unproject`, a ray cut at `z = 0` | 4 of 4 | `place`, `lensOf`, `unproject3d`; `engine.md` states it for "a DOM slot" only | Fact: the 3D section states it for any DOM node's centre, with the depth of the plane the object moves in |
+| A burst started 560 ms after a click by a `requestAnimationFrame` loop polling `performance.now()` or `clock.now()` | 4 of 4 | `run(..., { at })`; a new element writes its rest pose at once | Fact: an element made now with a run `at` later shows its rest pose until then, so the rest pose is what it shows while it waits (`opacity: 0` to wait unseen), and `remove()` before `at` takes it out unseen |
+| `arc` probed with a script over four heights, then dropped for a hand-written flight | 1 probed, 4 of 4 own flight | `arc`'s `height` says "in px; up is negative `y`" | Fact, in `arc`'s source comment: `height` lifts the middle toward negative `y` in `y`'s own units, so a Three.js lift (`y` up) is a negative height |
+| `clamp`, `mix`, a smoothstep | 4 of 4 | `clamp`, `mix`, `ease`, `keyframes` with `scrub` | None: one-line helpers |
+| Scroll px fed into `engine.value` from a scroll listener | 4 of 4 | `scrollValue` (a 0 to 1 share) | None: a value is the app's own number |
+| Arrival times (`landAt`) kept to choose a re-aim | 4 of 4 | Runs take over from pose and speed | None: the page's own choice |
+| Probe scripts and screenshots at scroll positions; `render` on `#hash` anchors to see a section | 3 of 4 | D18 | Done by D18 |
+| No `check` of the 3D motion | 4 of 4 | D15 | Done by D15 |
+| `jump` raised to 120 px | 1 of 4 | — | D17 |
+| `gerak`'s compiled source and `.d.ts` read for signatures (`timed.js`, `follow.js`, `three/writer.js`, `element.d.ts`, `engine.d.ts`, `types.d.ts`, `seeded`) | 2 of 4, both discarded runs | `engine.md` names 42 of the 48 runtime exports; 10 have no entry of their own | `gerak docs <name>` below |
+
+- **`gerak docs <name>`.** As motion5's `docs`: prints the one entry of `engine.md` that defines `name`, a list item
+  that starts with `` `name`` or ``**`name`**`` (the moves section is that list, written by `npm run reference`).
+  `gerak docs` alone lists every name with an entry. `engine.md` stays the one owner of every entry and is read
+  whole; `docs` is how an agent finds one entry again without reading the page or the source.
+- **Every export has an entry.** Each runtime export of `gerak`, `gerak/moves`, `gerak/dom` and `gerak/three` has
+  exactly one defining entry. The 10 without one get it: `createEngine`, `createManualClock`,
+  `createCollectingWriter`, `identity`, `EULER_ORDER_3D`, `ease`, `createFrameClock`, `cssTransform`, `isDomNode`,
+  `routeWriters`.
+
+| # | Invariant | Owner | Test |
+| --- | --- | --- | --- |
+| E48 | Every runtime export of the four entry points has exactly one defining entry in `engine.md`, `gerak docs <name>` prints that entry and exits 0, an unknown name exits 1 naming the closest names, and `gerak docs` lists every name. | `tools` (docs), `engine.md` (entries) | `docs.test.ts`: every export found once, the printed entry equals the page's, the unknown name |
 
 Status:
 
-- [ ] The list, from the arms' code, with a decision per piece.
-- [ ] `engine.md` facts written; any library items added to this plan.
-- [ ] `gerak docs <name>` built, with a test that each export's entry equals its `engine.md` entry.
-- [ ] Cookie measure re-run and recorded.
+- [x] The list, from the arms' code, with a decision per piece.
+- [ ] `engine.md` facts written.
+- [ ] `gerak docs <name>` built, every export with an entry.
 
 ### D18: poses and frames after script steps (motion5's `probe` and `frames`)
 
@@ -185,7 +202,7 @@ from the same run `check` makes.
 Status:
 
 - [x] Built after D15 and merged.
-- [ ] Shown in the D16 cookie re-run: fewer probe scripts and image reads.
+- [ ] Shown by the next measure the owner asks for: fewer probe scripts and image reads.
 
 ## On a brief
 
@@ -376,11 +393,11 @@ motion5's `read` printed each element's moves, one line per property. In the coo
 
 - **Case for.** Answers "what is moving this, and from where" from the live page instead of the source.
 - **Case against.** D16's `engine.md` facts may answer the same question for less.
-- **Trigger.** The D16 cookie re-run shows an agent still reading `gerak`'s source or probing why a pose moves.
+- **Trigger.** A measure the owner asks for shows an agent still reading `gerak`'s source or probing why a pose moves.
 
 Status:
 
-- [ ] Decided by the D16 re-run.
+- [ ] Decided by the next measure the owner asks for.
 
 ### D20: dropped frames on the real clock (motion5's `fps`)
 
