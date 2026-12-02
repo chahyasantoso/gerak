@@ -37,9 +37,9 @@ vanishing point; back faces, `transform-style` and `transform-origin` stay the p
   delegates keys in `custom` exclusively (passing `undefined` once when dropped), and clears properties when a pose
   stops carrying them. Do not set `transform` or `opacity` yourself on a moved element and give it no CSS
   `transition` on them; a layout transform goes on a wrapper.
-- `composeWriters(...writers)` combines writers across `write`, `detach` and optional `flush`; `routeWriters(is, a, b)`
-  routes each node's `write` and `detach` to `a` when `is(node)` holds or `b` otherwise, and flushes `a` then `b`.
-  Custom `Writer`s may implement `flush()` to run once at the end of dirty ticks after all writes and detaches.
+- `composeWriters(...writers)` combines writers across `write`, `detach` and optional `flush` (`routeWriters`, under
+  3D, picks one writer per node instead). Custom `Writer`s may implement `flush()` to run once at the end of dirty
+  ticks after all writes and detaches.
 - `cssTransform(pose)` from `gerak/dom` formats a pose as one CSS `transform` string (`perspective`,
   `translate`/`translate3d`, `EULER_ORDER_3D` turns, scales), empty when the pose carries none.
 - `identity(name)` from `gerak` returns the neutral value for a pose property: `1` for `scale`, `scaleX`, `scaleY`,

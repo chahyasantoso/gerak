@@ -34,7 +34,7 @@ invariant, single owner and test.
 | D13 | A removed element's entry waits in the start-time queue | nowhere | Measure first |
 | D14 | `createTimeline` and `replay` sit in `core` and `tools`, not a player layer | nowhere | Out |
 | D15 | `gerak check` cannot follow Three.js objects | `engine.md` (3D, Checking a page) | Built |
-| D16 | Agents hand-write 3D and input plumbing that gerak exports | plan only | Build next |
+| D16 | Agents hand-write 3D and input plumbing that gerak exports | `engine.md` (3D, Elements and runs, `arc`, every export's entry; `gerak docs`) | Built |
 | D17 | `gerak check` may report a jump when a sticky element unpins | plan only | Measure first |
 | D18 | No tool reads poses or takes frames after script steps (motion5's `probe`, `frames`) | `engine.md` (Checking a page) | Built |
 | D19 | No tool lists an element's running moves (motion5's `read`) | plan only | Measure first |
@@ -163,8 +163,8 @@ and `C:\Data\dev\gerak-arms\run2\cookie-gerak-*`, the two scored ones) and their
 Status:
 
 - [x] The list, from the arms' code, with a decision per piece.
-- [ ] `engine.md` facts written.
-- [ ] `gerak docs <name>` built, every export with an entry.
+- [x] `engine.md` facts written.
+- [x] `gerak docs <name>` built, every export with an entry.
 
 ### D18: poses and frames after script steps (motion5's `probe` and `frames`)
 
