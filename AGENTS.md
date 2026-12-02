@@ -21,8 +21,9 @@ is one line, and a rule this file does not carry is not a rule.
 
 - Write the invariant first, name its single owner, and add the test that fails without the change.
 - One owner per question. Two owners for one question is the defect this project cares most about.
-- Read a closed union with an exhaustive `switch` over every member, never with a predicate chain or
-  a ternary whose else arm nobody wrote down.
+- Read a closed union with an exhaustive `switch` when its members need different handling or the
+  union may grow, never with a predicate chain or a ternary whose else arm nobody wrote down. A check
+  for one member is fine where every other member, now and later, means "not this".
 - No `any` and no unchecked cast.
 - Never weaken a failing test, and delete a gate's test only in the commit that deletes the gate.
 - A comment states behavior, in at most 3 lines and 200 characters, and cites nothing: no issue

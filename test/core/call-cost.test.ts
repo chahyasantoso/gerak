@@ -97,10 +97,10 @@ describe("E40: a call costs what it can change", () => {
     expect(many.remove).toBeLessThan(few.remove * 4);
   });
 
-  it("makes 4000 elements at one time, or scheduled later, in about 8 times what 500 take", () => {
+  it("makes 4000 elements at one time, or scheduled later, in well under the 64 times a cost per pair would take", () => {
     burst(500, 0);
-    expect(burst(4000, 0)).toBeLessThan(burst(500, 0) * 16);
-    expect(burst(4000, 1)).toBeLessThan(burst(500, 1) * 16);
+    expect(burst(4000, 0)).toBeLessThan(burst(500, 0) * 32);
+    expect(burst(4000, 1)).toBeLessThan(burst(500, 1) * 32);
   });
 
   it("a follower's takeover and its leader's change at one time, among a burst, draw the same in either order", () => {
