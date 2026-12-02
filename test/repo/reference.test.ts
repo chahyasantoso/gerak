@@ -9,6 +9,7 @@ describe("the moves reference", () => {
     const run = spawnSync(process.execPath, ["scripts/reference.mjs", "--check"], {
       cwd: ROOT,
       encoding: "utf8",
+      timeout: 120_000,
     });
 
     expect(run.stderr).toBe("");

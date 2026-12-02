@@ -41,12 +41,16 @@
   "scripts": {
     "build": "node scripts/build.mjs",
     "check": "node scripts/check.mjs",
+    "check:browser": "node scripts/check.mjs browser",
+    "check:measure": "node scripts/check.mjs measure",
     "examples": "node scripts/build.mjs && node scripts/examples.mjs",
     "format": "prettier . --write --log-level warn",
     "format:check": "prettier . --check --log-level warn",
     "reference": "node scripts/reference.mjs",
     "typecheck": "tsc -p tsconfig.json && tsc -p src/core/tsconfig.json && tsc -p src/moves/tsconfig.json",
-    "test": "vitest run"
+    "test": "vitest run --project unit",
+    "test:browser": "vitest run --project browser",
+    "test:measure": "vitest run --project measure"
   },
   "peerDependencies": {
     "playwright-core": "^1.65.0",

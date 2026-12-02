@@ -1,0 +1,49 @@
+name: Browser
+
+on:
+  push:
+    branches:
+      - main
+    paths: &paths
+      - "src/**"
+      - "test/**/*-browser.test.ts"
+      - "test/**/pages/**"
+      - "test/build-once.ts"
+      - "scripts/build.mjs"
+      - "scripts/check.mjs"
+      - "package.json"
+      - "package-lock.json"
+      - "vitest.config.ts"
+      - ".github/workflows/browser.yml"
+  pull_request:
+    branches:
+      - main
+    paths: *paths
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  browser:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Install Chromium
+        run: npx playwright-core install --with-deps chromium
+
+      - name: Browser tests
+        run: npm run check:browser

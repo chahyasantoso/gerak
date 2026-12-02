@@ -31,7 +31,11 @@ is one line, and a rule this file does not carry is not a rule.
 - A comment states behavior, in at most 3 lines and 200 characters, and cites nothing: no issue
   number, decision record, phase, slice or history reference.
 - Prettier formats code, not markdown: run `npm run format` before committing.
-- `npm run check` runs the format check, the typechecks, the build and the tests; run it before committing.
+- `npm run check` runs the format check, the typechecks, the build and the unit tests; run it before committing.
+- `npm run check:browser` runs the tests that launch Chromium (`*-browser.test.ts`); run it too when a change touches
+  `src/` or a browser test or its pages. `npm run check:measure` runs the measure scorers' tests; run it when a
+  change touches `measure/`, `test/measure/` or `src/tools/`.
+- A test that launches Chromium is named `*-browser.test.ts`; a test that spawns a process gives it a `timeout`.
 - `npm run reference` rewrites the moves section of `docs/engine.md` from the source; run it after changing a
   move's types or comments.
 - Never mix a formatting pass with a behavior change.

@@ -585,9 +585,13 @@ function runScorer(options: FixtureOptions): {
     const run = spawnSync(process.execPath, [SCORER, dir, "index.html"], {
       cwd: ROOT,
       encoding: "utf8",
+      timeout: 240_000,
     });
     const raw = run.stdout.trim();
-    if (!raw) throw new Error(`scorer produced no stdout (stderr: ${run.stderr})`);
+    if (!raw)
+      throw new Error(
+        `scorer produced no stdout (${String(run.error ?? run.signal)}; stderr: ${run.stderr})`,
+      );
     return { code: run.status, report: parseReport(raw), raw };
   } finally {
     rmSync(dir, { recursive: true, force: true });
