@@ -44,7 +44,8 @@ Build only one gap (or small batch) at a time: move it to **decided** with its i
 - **Batch D — Reels: timeline, text, browser bundle:** Gaps 18, 24, 19 (done, below).
 - **Batch E — Interaction: layout places, layout shifts, release speed:** Gaps 3, 2, 7 (done, below).
 - **Batch F — 3D beside the DOM, for the cookie brief:** Gap 9 (done, below).
-- **Batch G — Smoothed inputs and canvas particles:** Gaps 23 and 11 (done, below), then Gap 8 as its own plan when a brief needs it.
+- **Batch G — Smoothed inputs and canvas particles:** Gaps 23 and 11 (done, below).
+- What this plan deferred or scoped out, Gap 8 among it, is tracked in [deferred-plan.md](deferred-plan.md).
 
 ## Batch G: smoothed inputs and many particles (done)
 

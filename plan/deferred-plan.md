@@ -1,0 +1,221 @@
+# Deferred: what the gaps plan left out, and when each is built
+
+## Goal
+
+An agent or developer deciding what `gerak` builds next uses this plan to see everything the gaps plan deferred or
+scoped out, why, where a user reads about it today, and what would make it worth building. Each item has a decision
+and a status; an item is built only after it moves into a plan of its own (or a batch of `gaps-plan.md`) with its
+invariant, single owner and test.
+
+## How to read it
+
+- **Decision.** *Build next*: the next batch. *On a brief*: built when a brief needs it, with the trigger named.
+  *Limit*: stays as it is and is documented as a fact. *Out*: not built unless a brief proves it, and the case
+  against is recorded. *Measure first*: built only when a measure shows the cost.
+- **Status** is a checklist: `[x]` is done on `main`, `[ ]` is not.
+- **Documented** says where a user of `gerak` reads about the item today; "plan only" means a user is not told.
+
+## Summary
+
+| # | Item | Documented | Decision |
+| --- | --- | --- | --- |
+| D1 | 3D transforms on DOM elements (`rotateX`, `rotateY`, `z`, perspective) | `engine.md` (other keys become `--n`) | Build next |
+| D2 | Physics between elements (Gap 8) | plan only | On a brief |
+| D3 | Horizontal scroll in `scrollValue` | `engine.md` ("vertical only") | On a brief |
+| D4 | `remove` at a scene time in a timeline | `engine.md` (Timeline) | On a brief |
+| D5 | `place` and `relayout` under a scaled or rotated ancestor | `engine.md` (Ancestor limit) | Limit |
+| D6 | `lensOf` with a view offset or film offset | `engine.md` (3D) | Limit |
+| D7 | A writer that throws; frame-rate parity for a run that throws | plan only | Limit |
+| D8 | A value run that starts at the set that ends it rests at its start pose | nowhere | Limit |
+| D9 | Rigs and IK | plan only | Out |
+| D10 | Compositor hand-off (`ScrollTimeline`) | plan only | Out |
+| D11 | Built-in MP4 and audio export | `engine.md` (`ffmpeg` command) | Out |
+| D12 | Ticks compose every live element, settled ones too | nowhere | Measure first |
+| D13 | A removed element's entry waits in the start-time queue | nowhere | Measure first |
+| D14 | `createTimeline` and `replay` sit in `core` and `tools`, not a player layer | nowhere | Out |
+
+## Build next
+
+### D1: 3D transforms on DOM elements
+
+The DOM writer writes `x`, `y`, `rotate`, `scale`, `scaleX` and `scaleY` as a 2D transform; `rotateX`, `rotateY` and
+`z` on a DOM element become CSS variables. Gap 9 built 3D for Three.js only and left "a CSS 3D writer" for a brief.
+
+- **Case for.** Batch G's smoothed pointer exists for tilt and parallax, and the commonest tilt is a DOM card turning
+  toward the cursor; a card flip is the same need. Today both need a `custom` writer per page. The change is bounded:
+  one transform order, one perspective rule, and the angle units `space3d.ts` already owns.
+- **Case against.** `z` is already `z-index` on the DOM writer, so a depth key needs another name, and `perspective`
+  belongs to the parent in CSS; both are decisions, not obstacles.
+- **Trigger.** Now: the smoothed pointer's main use cannot be written without it.
+
+Status:
+
+- [x] `engine.md`'s smoothed-value example no longer shows `rotateY` on a DOM element, and states the 2D transform.
+- [ ] A batch spec: keys, transform order, perspective, invariant, owner, test.
+- [ ] Built and merged.
+
+## On a brief
+
+### D2: physics between elements (Gap 8)
+
+Collisions and springs between parts. Gap 8's row says it gets its own plan when a brief needs more than a move.
+
+- **Case for.** motion5's cookie burst crumbs on the floor with Rapier when the jar is sealed; jars filling with
+  objects that settle on each other need contact.
+- **Case against.** A physics step carries state from frame to frame, against what `gerak` promises: pure moves,
+  seek, replay and the same frames at any frame rate. motion5 needed snapshot replay and a fast-forward fix to live
+  with it. A crumb burst is ballistic arcs and bounces off a flat floor, which a move computes directly; real
+  collisions can be simulated ahead of time into a path or keyframes, which seek.
+- **Trigger.** A brief whose motion a move cannot compute, shown by building it with moves first.
+
+Status:
+
+- [ ] `engine.md` says physics between elements is not covered and how a move covers bursts and bounces.
+- [ ] Decided by the cookie brief: a move is enough, or a plan of its own.
+
+### D3: horizontal scroll in `scrollValue`
+
+`scrollValue` reads vertical scroll only, and `engine.md` says so.
+
+- **Case for.** A carousel or gallery scrolled sideways (`overflow-x`) drives motion the same way.
+- **Case against.** No brief scrolls sideways; the cookie's horizontal strip moves on vertical scroll, which works.
+- **Trigger.** A brief with a sideways scroll container. The change is an `axis` option.
+
+Status:
+
+- [x] `engine.md` states "vertical only".
+- [ ] Built when a brief needs it.
+
+### D4: `remove` at a scene time in a timeline
+
+`remove` has no `at`, so in a timeline's `build` it takes the node out at scene time 0; an element leaves a scene by
+running to `opacity: 0` and stays in the page.
+
+- **Case for.** A long reel with many short-lived elements keeps every one in the DOM until the end.
+- **Case against.** Reels so far have tens of elements; particles, the case with hundreds, now draw on a canvas,
+  where a node at opacity 0 costs nothing to draw.
+- **Trigger.** A reel whose DOM size shows in a measure.
+
+Status:
+
+- [x] `engine.md` (Timeline) states it and the way to leave a scene.
+- [ ] Built when a reel needs it.
+
+## Limits
+
+### D5: `place` and `relayout` under a scaled or rotated ancestor
+
+Both measure page px, so a page distance is a local `translate` only when no ancestor is scaled or rotated.
+
+- **Why it stays.** Inverting ancestor transforms breaks with SVG and `perspective`, and lists that reorder rarely sit
+  in a scaled or rotated parent.
+
+Status:
+
+- [x] `engine.md` states it (Ancestor limit).
+
+### D6: `lensOf` with a view offset or film offset
+
+`lensOf` reads position, turn, field of view and aspect; a camera with `setViewOffset` or a film offset is not matched.
+
+- **Why it stays.** Only tiled or multi-screen rendering uses those.
+
+Status:
+
+- [x] `engine.md` (3D) states it.
+
+### D7: a writer that throws; frame-rate parity for a run that throws
+
+The engine survives a move that throws (Gap 25); a writer that throws is out of scope, and which tick catches a throw
+depends on the frame rate.
+
+- **Why it stays.** A throw is a defect in the page. The promise is that the loop keeps running, not that a defect
+  replays the same.
+
+Status:
+
+- [ ] `engine.md` states both.
+
+### D8: a value run that starts at the set that ends it
+
+A run on a value that starts at time `T`, when a set at `T` gives a number the move returns `null` for, rests at its
+start pose: a set at `T` replaces the number at `T`, so the run never saw another.
+
+- **Why it stays.** It follows from the one rule for values; making the run see "the number before" would give a set
+  two numbers at one time.
+
+Status:
+
+- [ ] `engine.md` (Values) states it.
+
+## Out
+
+### D9: rigs and IK
+
+- **Case against.** motion5 carried a rig package; no brief so far (jar, reel, showcase, cookie) moves a skeleton.
+- **Trigger.** A brief with a character or an arm that reaches.
+
+Status:
+
+- [ ] `engine.md` says rigs are not covered.
+
+### D10: compositor hand-off (`ScrollTimeline`)
+
+Running scroll-linked transforms on the browser's compositor instead of the main thread.
+
+- **Case for.** motion5 used it for the cookie's scroll beats; it keeps scroll motion smooth when the main thread is
+  busy.
+- **Case against.** The browser would animate what the engine thinks it owns: two owners for one pose, the defect
+  this project cares most about. `check` and `replay` would also see frames the engine did not compose.
+- **Trigger.** A measured page that drops frames on scroll with the engine on the main thread.
+
+Status:
+
+- [ ] `engine.md` says scroll motion runs on the main thread.
+
+### D11: built-in MP4 and audio export
+
+`gerak render` writes PNG frames; `engine.md` gives the `ffmpeg` command that makes a video with audio from them.
+
+- **Case against.** Wrapping one `ffmpeg` command adds a binary dependency for a line the docs already give.
+
+Status:
+
+- [x] `engine.md` states the frame files and the `ffmpeg` command.
+
+### D14: a player layer for `createTimeline` and `replay`
+
+Both play an engine's calls back (on a fresh engine and a manual clock); the engine keeps no history for them.
+
+- **Case against.** Moving them changes import paths and nothing else; `core` is DOM-free either way.
+
+Status:
+
+- [ ] Decided: moved, or left where they are.
+
+## Measure first
+
+### D12: ticks compose every live element
+
+A call costs what it can change (Batch G), but each tick still composes every live element, settled ones too.
+
+- **Case for.** A page with ten thousand mostly idle elements would spend its frame composing poses that do not move.
+- **Case against.** It is linear: 2000 moving particles take about 4 ms a tick in Node with a writer that does
+  nothing. An awake set must stay exact for value runs, lane weights and followers.
+- **Trigger.** A measure where idle elements cost a visible share of the frame.
+
+Status:
+
+- [ ] Measured on a page with many idle elements.
+
+### D13: a removed element's entry waits in the start-time queue
+
+An element removed before its scheduled start keeps its entry until the clock passes that time and a call is made.
+
+- **Case for.** The entry holds the element's state in memory.
+- **Case against.** Only elements scheduled ahead and removed early have one, and each leaves at its time.
+- **Trigger.** A page that schedules many elements far ahead and removes them early.
+
+Status:
+
+- [ ] Measured or fixed when such a page appears.
