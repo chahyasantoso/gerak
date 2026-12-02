@@ -215,7 +215,7 @@ scroll.cross(0.5, (direction) => (direction === "forward" ? openPanel() : closeP
 
 ## 3D
 
-- `createThreeWriter({ render })` from `gerak/three` writes `Object3D` poses (`three` is an optional peer dependency;
+- `createThreeWriter({ render, view? })` from `gerak/three` writes `Object3D` poses (`three` is an optional peer dependency;
   `gerak/browser` leaves it out):
   - **Rest:** the first write captures `position`, `quaternion`, `scale` and `visible`; poses are offsets from rest,
     so `engine.element(object, {})` leaves the object where the app put it.
@@ -232,6 +232,9 @@ scroll.cross(0.5, (direction) => (direction === "forward" ? openPanel() : closeP
     disposes its clones.
   - **Flush and resize:** `flush` calls `render()` once per tick that wrote or detached anything. Resizing a canvas
     clears it without a pose change, so call `render()` after `renderer.setSize(...)`.
+  - **View:** with `view: { camera, canvas }`, `gerak check` and `gerak replay` follow written objects at their world
+    position projected onto the canvas in CSS px, keyed `name#id`, and skip them while hidden, behind the camera, or
+    detached.
 - `lensOf(camera)` from `gerak/three` updates `camera`'s world matrix and returns a `Lens3d` (`x`, `y`, `z`, `rotate`,
   `rotateX`, `rotateY` in `EULER_ORDER_3D` degrees, `fov: camera.getEffectiveFOV()`, `aspect: camera.aspect`) for
   `project3d`, `unproject3d` and `viewSize3d` from `gerak/moves`. It reads those and nothing else, so a camera with a
@@ -330,7 +333,9 @@ with no leading slash. Each command exits 0 when clean, and its check is enough:
   ```
 
   `track` selects the elements followed, by their bounding-box centres, while they have a size and opacity of 0.05
-  or more; `name` is the attribute naming each one; an element with the `leaving` attribute may jump. A burst is a
+  or more; `name` is the attribute naming each one; an element with the `leaving` attribute may jump. `three` is a
+  list of Three.js object names to follow (written by `createThreeWriter` with `view`), which jump and settle by the
+  same rules; `track` and `name` are optional as a pair when `three` is given. A burst is a
   list of steps, then `settle` ms (default 2500). A step is `[selector, ms]` (a click `ms` after the step before),
   `{ "click": selector, "after": ms }`, `{ "hover": selector, "after": ms }` or
   `{ "scroll": share, "after": ms, "ms": ms }`, which scrolls the page evenly to `share` (0 to 1) of its scroll range

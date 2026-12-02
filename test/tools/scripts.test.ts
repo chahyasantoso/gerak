@@ -65,4 +65,22 @@ describe("E26: parseScript reads click tuples and step objects into Step", () =>
       ).toThrow(TypeError);
     }
   });
+
+  it("accepts three alone, and refuses neither or track without name", () => {
+    const script = parseScript(JSON.stringify({ three: ["cube"], bursts: [[["#go", 0]]] }));
+    expect(script.three).toEqual(["cube"]);
+    expect(script.track).toBeUndefined();
+    expect(script.name).toBeUndefined();
+
+    expect(() => parseScript(JSON.stringify({ bursts: [[["#go", 0]]] }))).toThrow(TypeError);
+    expect(() =>
+      parseScript(JSON.stringify({ track: "[data-x]", bursts: [[["#go", 0]]] })),
+    ).toThrow(TypeError);
+    expect(() => parseScript(JSON.stringify({ three: [], bursts: [[["#go", 0]]] }))).toThrow(
+      TypeError,
+    );
+    expect(() => parseScript(JSON.stringify({ three: [""], bursts: [[["#go", 0]]] }))).toThrow(
+      TypeError,
+    );
+  });
 });

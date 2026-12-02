@@ -77,18 +77,36 @@ function parseStep(step: unknown): Step {
 export function parseScript(text: string): Script {
   const value: unknown = JSON.parse(text);
   if (!isRecord(value)) throw new TypeError("gerak: a script is a JSON object");
-  const { track, name, leaving, bursts } = value;
-  if (typeof track !== "string" || typeof name !== "string")
-    throw new TypeError("gerak: a script names `track` and `name` as strings");
+  const { track, name, leaving, three, bursts } = value;
+  const hasDom = track !== undefined || name !== undefined;
+  if (hasDom && (typeof track !== "string" || typeof name !== "string"))
+    throw new TypeError("gerak: a script names both `track` and `name` as strings, or neither");
   if (leaving !== undefined && typeof leaving !== "string")
     throw new TypeError("gerak: the script's `leaving` is a string");
+  let parsedThree: string[] | undefined;
+  if (three !== undefined) {
+    if (
+      !Array.isArray(three) ||
+      three.some((entry: unknown) => typeof entry !== "string" || entry.length === 0)
+    )
+      throw new TypeError("gerak: the script's `three` is a list of non-empty object names");
+    parsedThree = three.filter((entry): entry is string => typeof entry === "string");
+  }
+  const hasThree = parsedThree !== undefined && parsedThree.length > 0;
+  if (!hasDom && !hasThree)
+    throw new TypeError("gerak: a script names `track` and `name`, or a non-empty `three` list");
   if (!Array.isArray(bursts)) throw new TypeError("gerak: the script's `bursts` is a list");
   const parsed: Step[][] = bursts.map((burst: unknown) => {
     if (!Array.isArray(burst)) throw new TypeError("gerak: each burst is a list of steps");
     return burst.map(parseStep);
   });
-  const script: { -readonly [K in keyof Script]: Script[K] } = { track, name, bursts: parsed };
+  const script: { -readonly [K in keyof Script]: Script[K] } = { bursts: parsed };
+  if (typeof track === "string" && typeof name === "string") {
+    script.track = track;
+    script.name = name;
+  }
   if (leaving !== undefined) script.leaving = leaving;
+  if (parsedThree !== undefined) script.three = parsedThree;
   const settle = optionalNumber(value.settle, "settle");
   const jump = optionalNumber(value.jump, "jump");
   const near = optionalNumber(value.near, "near");
@@ -270,7 +288,13 @@ async function runReplay(
   for (const errors of [first.errors, again.errors, half.errors])
     for (const error of errors) found.push(`page error: ${error}`);
   const followed = Math.max(0, ...first.frames.map((frame) => Object.keys(frame.seen).length));
-  if (followed === 0) found.push(`no frame showed an element matching ${script.track}`);
+  if (followed === 0) {
+    const targets: string[] = [];
+    if (script.track !== undefined) targets.push(script.track);
+    if (script.three !== undefined && script.three.length > 0)
+      targets.push(`three: ${script.three.join(", ")}`);
+    found.push(`no frame showed an element matching ${targets.join(" or ")}`);
+  }
   return {
     same: found.length === 0,
     frames: first.frames.length,

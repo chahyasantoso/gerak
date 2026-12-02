@@ -1,10 +1,26 @@
-import { Euler, Material, Mesh, Quaternion, Vector3, type Object3D } from "three";
+import {
+  Euler,
+  Material,
+  Mesh,
+  Quaternion,
+  Vector3,
+  type Object3D,
+  type PerspectiveCamera,
+} from "three";
 import type { Pose, Writer } from "../core/index.ts";
-import { clamp } from "../moves/index.ts";
+import { clamp, project3d } from "../moves/index.ts";
 import { EULER_ORDER_3D, radiansOf } from "../moves/math/space3d.ts";
+import { lensOf } from "./lens.ts";
+import { registerThreeReader, type ThreeSeen } from "./reader.ts";
+
+export interface ThreeView {
+  readonly camera: PerspectiveCamera;
+  readonly canvas: HTMLCanvasElement;
+}
 
 export interface ThreeWriterOptions {
   readonly render: () => void;
+  readonly view?: ThreeView;
 }
 
 interface ClonedMaterial {
@@ -97,7 +113,43 @@ export function createThreeWriter(options: ThreeWriterOptions): Writer<Object3D>
   const owners = new WeakMap<Mesh, ObjectState>();
   const scratchEuler = new Euler(0, 0, 0, EULER_ORDER_3D);
   const scratchQuat = new Quaternion();
+  const written = options.view !== undefined ? new Set<Object3D>() : undefined;
   let dirty = false;
+
+  if (options.view !== undefined && written !== undefined) {
+    const { view } = options;
+    const world = new Vector3();
+    registerThreeReader((names) => {
+      const wanted = new Set(names);
+      const out: Record<string, ThreeSeen> = {};
+      const rect = view.canvas.getBoundingClientRect();
+      const hasSize = rect.width > 0 && rect.height > 0;
+      const lens = hasSize ? lensOf(view.camera) : undefined;
+      for (const object of written) {
+        if (object.name === "" || !wanted.has(object.name)) continue;
+        const key = `${object.name}#${object.id}`;
+        if (!hasSize || lens === undefined) {
+          out[key] = { x: 0, y: 0, hidden: true };
+          continue;
+        }
+        let hidden = false;
+        for (let node: Object3D | null = object; node !== null; node = node.parent) {
+          if (!node.visible) {
+            hidden = true;
+            break;
+          }
+        }
+        object.updateWorldMatrix(true, false);
+        object.getWorldPosition(world);
+        const p = project3d({ x: world.x, y: world.y, z: world.z }, lens, {
+          width: rect.width,
+          height: rect.height,
+        });
+        out[key] = { x: rect.left + p.x, y: rect.top + p.y, hidden: hidden || !p.visible };
+      }
+      return out;
+    });
+  }
 
   const collectMeshes = (root: Object3D, out: Mesh[]): void => {
     const visit = (node: Object3D): void => {
@@ -190,10 +242,12 @@ export function createThreeWriter(options: ThreeWriterOptions): Writer<Object3D>
         object.visible = state.visible;
       }
 
+      if (written !== undefined) written.add(object);
       dirty = true;
     },
 
     detach: (object: Object3D) => {
+      if (written !== undefined) written.delete(object);
       const state = states.get(object);
       if (state !== undefined) {
         for (const mesh of [...state.meshes.keys()]) release(mesh);
