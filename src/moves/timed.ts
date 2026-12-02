@@ -1,4 +1,4 @@
-import type { Move, Pose } from "../core/index.ts";
+import { identity, type Move, type Pose } from "../core/index.ts";
 import { checkFinite, checkMs } from "./check.ts";
 import { ease as curves, type Ease } from "./math/ease.ts";
 import { clamp, mix } from "./math/numbers.ts";
@@ -51,7 +51,7 @@ export const easeTo: Move<EaseToParams> = (t, start, params) => {
   const eased = (params.ease ?? curves.cubicInOut)(u);
   const pose: Pose = {};
   for (const [name, target] of Object.entries(params.to))
-    pose[name] = mix(start.pose[name] ?? target, target, eased);
+    pose[name] = mix(start.pose[name] ?? identity(name), target, eased);
   return pose;
 };
 
@@ -70,7 +70,7 @@ export const arc: Move<ArcParams> = (t, start, params) => {
   const pose: Pose = {};
   const names = new Set([...Object.keys(params.to), "y"]);
   for (const name of names) {
-    const from = start.pose[name] ?? params.to[name] ?? 0;
+    const from = start.pose[name] ?? identity(name);
     const target = params.to[name] ?? from;
     pose[name] = h00 * from + h10 * seconds * (start.speed[name] ?? 0) + h01 * target;
   }

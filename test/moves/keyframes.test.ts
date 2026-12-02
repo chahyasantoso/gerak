@@ -65,20 +65,20 @@ describe("keyframes", () => {
     expect(at(keyframes, 300, from, params)).toEqual({ x: 300, y: 140 });
   });
 
-  it("starts a property absent from start.pose from its own first `to`", () => {
+  it("starts a property absent from start.pose from its identity", () => {
     const from = start({ x: 0 });
     const params = {
       stops: [
         { at: 100, to: { x: 50 } },
-        { at: 200, to: { x: 100, opacity: 0.4 } },
+        { at: 200, to: { x: 100, opacity: 0.4, y: 20 } },
         { at: 300, to: { opacity: 1 } },
       ],
     };
 
-    expect(at(keyframes, 0, from, params)).toEqual({ x: 0, opacity: 0.4 });
-    expect(at(keyframes, 150, from, params)).toEqual({ x: 75, opacity: 0.4 });
-    expect(at(keyframes, 250, from, params)).toEqual({ x: 100, opacity: 0.7 });
-    expect(at(keyframes, 300, from, params)).toEqual({ x: 100, opacity: 1 });
+    expect(at(keyframes, 0, from, params)).toEqual({ x: 0, opacity: 1, y: 0 });
+    expect(at(keyframes, 150, from, params)).toEqual({ x: 75, opacity: 0.7, y: 10 });
+    expect(at(keyframes, 250, from, params)).toEqual({ x: 100, opacity: 0.7, y: 20 });
+    expect(at(keyframes, 300, from, params)).toEqual({ x: 100, opacity: 1, y: 20 });
   });
 
   it("holds the last values until last.at + 1, then returns null", () => {

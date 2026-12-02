@@ -82,6 +82,8 @@ export const VIRTUAL_TIME = `(() => {
   let queue = [];
   let id = 0;
   const cancelled = new Set();
+  const realRaf = window.requestAnimationFrame.bind(window);
+  window.__gerakRealRaf = realRaf;
   performance.now = () => now;
   window.requestAnimationFrame = (callback) => { id += 1; queue.push({ id, callback }); return id; };
   window.cancelAnimationFrame = (handle) => { cancelled.add(handle); };
@@ -361,16 +363,12 @@ async function setScrollAndWait(page: Page, targetY: number): Promise<void> {
           resolve();
           return;
         }
-        let done = false;
-        const finish = () => {
-          if (done) return;
-          done = true;
-          window.removeEventListener("scroll", finish, true);
-          clearTimeout(timer);
-          resolve();
-        };
-        const timer = setTimeout(finish, 100);
-        window.addEventListener("scroll", finish, { once: true, capture: true });
+        const realRaf: unknown = Reflect.get(window, "__gerakRealRaf");
+        if (typeof realRaf === "function") {
+          Reflect.apply(realRaf, window, [() => resolve()]);
+        } else {
+          requestAnimationFrame(() => resolve());
+        }
       }),
     targetY,
   );
