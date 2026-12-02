@@ -33,10 +33,10 @@ invariant, single owner and test.
 | D12 | Ticks compose every live element, settled ones too | nowhere | Measure first |
 | D13 | A removed element's entry waits in the start-time queue | nowhere | Measure first |
 | D14 | `createTimeline` and `replay` sit in `core` and `tools`, not a player layer | nowhere | Out |
-| D15 | `gerak check` cannot follow Three.js objects | plan only | Build next |
+| D15 | `gerak check` cannot follow Three.js objects | `engine.md` (3D, Checking a page) | Built |
 | D16 | Agents hand-write 3D and input plumbing that gerak exports | plan only | Build next |
 | D17 | `gerak check` may report a jump when a sticky element unpins | plan only | Measure first |
-| D18 | No tool reads poses or takes frames after script steps (motion5's `probe`, `frames`) | plan only | Build next |
+| D18 | No tool reads poses or takes frames after script steps (motion5's `probe`, `frames`) | `engine.md` (Checking a page) | Built |
 | D19 | No tool lists an element's running moves (motion5's `read`) | plan only | Measure first |
 | D20 | No tool measures dropped frames on the real clock (motion5's `fps`) | plan only | Measure first |
 
@@ -99,22 +99,25 @@ its own Playwright probes, the same as the plain agents, which cancels what `ger
 **Spec.** An agent checking a page that moves Three.js objects names them in its script, as it names DOM elements,
 and `gerak check` reports their jumps and settling the same way.
 
-- **Page side.** `createThreeWriter({ render, camera? })`: given a `PerspectiveCamera`, the writer gives the page a
-  reader of every object it writes whose `name` is not empty: the object's world centre projected to CSS px through
-  `lensOf(camera)` and `project3d` (the one projection owner), keyed `name#id` with Three's `object.id`, and hidden
-  when the writer last wrote it with opacity 0 or its `visible` is false.
-- **Script.** `Script` gains `three?: readonly string[]`, the object names to follow. The followed entries join the
-  DOM ones in every frame and go through the same jump allowance, settle and overlap comparison.
+- **Page side.** `createThreeWriter({ render, view? })` with `view: { camera, canvas }` (a `PerspectiveCamera` and
+  the canvas it draws on): the writer adds a reader to a list on `globalThis` that the tools read. The reader takes
+  object names and returns every live object the writer has written with one of them: its world position projected
+  through `lensOf(camera)` and `project3d` (the one projection owner) onto the canvas's CSS box, in viewport px,
+  keyed `name#id` with Three's `object.id`, and `hidden` when it or an ancestor has `visible` false (the writer's
+  opacity 0) or it is behind the camera. `detach` drops the object from the reader.
+- **Script.** `Script` gains `three?: readonly string[]`, the object names to follow; `track` and `name` become
+  optional as a pair, and a script names the pair, `three`, or both. Shown objects join the DOM entries in every
+  frame and go through the same jump allowance, settle and overlap comparison.
 - **Docs.** `engine.md`'s 3D section and the `check` section name the option and the field.
 
 | # | Invariant | Owner | Test |
 | --- | --- | --- | --- |
-| E46 | With `createThreeWriter({ render, camera })` and a script naming objects in `three`, `check` and `replay` follow each written object with one of those names at its projected centre in CSS px (equal to `lensOf` + `project3d` within 0.5 px), skip it while hidden, and apply the DOM rules to it: a page whose object snaps 200 px in one frame reports a jump, the same page easing it reports none, and a page without `camera` or without `three` behaves as before. | `three` (reader), `tools` (follow) | `page-tools.test.ts` with the Three.js fixture page |
+| E46 | With `createThreeWriter({ render, view })` and a script naming objects in `three`, `check` and `replay` follow each written object with one of those names at its projected centre in CSS px (equal to `lensOf` + `project3d` within 0.5 px), skip it while hidden, and apply the DOM rules to it: a page whose object snaps 200 px in one frame reports a jump, the same page easing it reports none, and a page without `view` or a script without `three` behaves as before. | `three` (reader), `tools` (follow) | `page-tools.test.ts` with the Three.js fixture page |
 
 Status:
 
 - [x] Spec: reader, script field, invariant, owner, test.
-- [ ] Built and merged.
+- [x] Built and merged.
 
 ### D16: agents hand-write 3D and input plumbing that `gerak` exports
 
@@ -161,12 +164,19 @@ times) and `frames --at` (a PNG per time and one labelled sheet).
 **Spec.** An agent checking its page asks for numbers and pictures at named moments of its own script, and gets them
 from the same run `check` makes.
 
-- **Probe.** A script step `{ "probe": "<label>" }` records, at that moment, every followed DOM element and Three.js
-  object (D15): centre in CSS px, size, opacity, hidden. `check` prints them by label in its JSON, numbers only.
-- **Frames.** A script step `{ "frame": "<label>" }` captures the page at that moment; `check --sheet <file>` writes
-  all of them as one labelled sheet, so a run reads one image.
-- **One session.** Probes and frames ride the virtual session `check` already runs: one server, one browser, the
-  same steps and virtual time; no second loader.
+- **Probe.** A script step `{ "probe": "<label>", "after": ms }` records, at that moment, every followed DOM element
+  and Three.js object, shown or hidden: centre `x`, `y` and `width`, `height` in CSS px, `opacity`, `hidden`. A DOM
+  element's opacity multiplies its ancestors'; a Three.js object's size is its world bounding box projected onto the
+  canvas, and its opacity the last one the writer wrote (1 when none), so D15's reader returns these too. `check`
+  prints `probes` by label in its JSON, px rounded to 0.1 and opacity to 0.01.
+- **Frame.** A step `{ "frame": "<label>", "after": ms }` takes a viewport screenshot at that moment;
+  `check --sheet <file>` writes all of them as one sheet, each tile labelled with its label (and its size under
+  `--sizes`). `contactSheet` stays the one sheet owner and takes a label and size per tile; `render --sheet` passes
+  `frame-00012 · 400 ms` as before.
+- **One session.** `check`'s two sessions run on real time, so their moments are not exact. When a script has probe
+  or frame steps, `check` adds one `virtualSession` at 60 fps beside them, on the same browser and server, and takes
+  both there, after the frames drawn up to that moment; that session's frames decide nothing else. The real sessions
+  wait out a probe or frame step's `after` (unchanged by `slow`) and do nothing at it. Labels are unique per kind.
 
 | # | Invariant | Owner | Test |
 | --- | --- | --- | --- |
@@ -174,7 +184,7 @@ from the same run `check` makes.
 
 Status:
 
-- [ ] Built after D15 and merged.
+- [x] Built after D15 and merged.
 - [ ] Shown in the D16 cookie re-run: fewer probe scripts and image reads.
 
 ## On a brief

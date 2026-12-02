@@ -1,10 +1,27 @@
-import { Euler, Material, Mesh, Quaternion, Vector3, type Object3D } from "three";
+import {
+  Box3,
+  Euler,
+  Material,
+  Mesh,
+  Quaternion,
+  Vector3,
+  type Object3D,
+  type PerspectiveCamera,
+} from "three";
 import type { Pose, Writer } from "../core/index.ts";
-import { clamp } from "../moves/index.ts";
+import { clamp, project3d } from "../moves/index.ts";
 import { EULER_ORDER_3D, radiansOf } from "../moves/math/space3d.ts";
+import { lensOf } from "./lens.ts";
+import { registerThreeReader, type ThreeSeen } from "./reader.ts";
+
+export interface ThreeView {
+  readonly camera: PerspectiveCamera;
+  readonly canvas: HTMLCanvasElement;
+}
 
 export interface ThreeWriterOptions {
   readonly render: () => void;
+  readonly view?: ThreeView;
 }
 
 interface ClonedMaterial {
@@ -25,6 +42,7 @@ interface ObjectState {
   readonly scale: Vector3;
   readonly visible: boolean;
   readonly meshes: Map<Mesh, MeshRecord>;
+  opacity: number;
 }
 
 function finiteOr(value: number | undefined, fallback: number): number {
@@ -97,7 +115,78 @@ export function createThreeWriter(options: ThreeWriterOptions): Writer<Object3D>
   const owners = new WeakMap<Mesh, ObjectState>();
   const scratchEuler = new Euler(0, 0, 0, EULER_ORDER_3D);
   const scratchQuat = new Quaternion();
+  const written = options.view !== undefined ? new Set<Object3D>() : undefined;
   let dirty = false;
+
+  if (options.view !== undefined && written !== undefined) {
+    const { view } = options;
+    const world = new Vector3();
+    const box = new Box3();
+    registerThreeReader((names) => {
+      const wanted = new Set(names);
+      const out: Record<string, ThreeSeen> = {};
+      const rect = view.canvas.getBoundingClientRect();
+      const hasSize = rect.width > 0 && rect.height > 0;
+      const lens = hasSize ? lensOf(view.camera) : undefined;
+      for (const object of written) {
+        if (object.name === "" || !wanted.has(object.name)) continue;
+        const key = `${object.name}#${object.id}`;
+        const opacity = states.get(object)?.opacity ?? 1;
+        if (!hasSize || lens === undefined) {
+          out[key] = { x: 0, y: 0, width: 0, height: 0, opacity, hidden: true };
+          continue;
+        }
+        let hidden = false;
+        for (let node: Object3D | null = object; node !== null; node = node.parent) {
+          if (!node.visible) {
+            hidden = true;
+            break;
+          }
+        }
+        object.updateWorldMatrix(true, false);
+        object.getWorldPosition(world);
+        const stage = { width: rect.width, height: rect.height };
+        const p = project3d({ x: world.x, y: world.y, z: world.z }, lens, stage);
+        box.setFromObject(object);
+        let width = 0;
+        let height = 0;
+        if (!box.isEmpty()) {
+          const xs = [box.min.x, box.max.x];
+          const ys = [box.min.y, box.max.y];
+          const zs = [box.min.z, box.max.z];
+          let minX = Infinity;
+          let maxX = -Infinity;
+          let minY = Infinity;
+          let maxY = -Infinity;
+          for (const cx of xs) {
+            for (const cy of ys) {
+              for (const cz of zs) {
+                const c = project3d({ x: cx, y: cy, z: cz }, lens, stage);
+                if (!c.visible) continue;
+                if (c.x < minX) minX = c.x;
+                if (c.x > maxX) maxX = c.x;
+                if (c.y < minY) minY = c.y;
+                if (c.y > maxY) maxY = c.y;
+              }
+            }
+          }
+          if (minX <= maxX && minY <= maxY) {
+            width = maxX - minX;
+            height = maxY - minY;
+          }
+        }
+        out[key] = {
+          x: rect.left + p.x,
+          y: rect.top + p.y,
+          width,
+          height,
+          opacity,
+          hidden: hidden || !p.visible,
+        };
+      }
+      return out;
+    });
+  }
 
   const collectMeshes = (root: Object3D, out: Mesh[]): void => {
     const visit = (node: Object3D): void => {
@@ -129,6 +218,7 @@ export function createThreeWriter(options: ThreeWriterOptions): Writer<Object3D>
           scale: object.scale.clone(),
           visible: object.visible,
           meshes: new Map(),
+          opacity: 1,
         };
         states.set(object, state);
         const own: Mesh[] = [];
@@ -161,6 +251,7 @@ export function createThreeWriter(options: ThreeWriterOptions): Writer<Object3D>
       const opacity = pose.opacity;
       if (opacity !== undefined && Number.isFinite(opacity)) {
         const u = clamp(opacity, 0, 1);
+        state.opacity = u;
         const meshes: Mesh[] = [];
         collectMeshes(object, meshes);
         for (const mesh of meshes) {
@@ -180,6 +271,7 @@ export function createThreeWriter(options: ThreeWriterOptions): Writer<Object3D>
         }
         object.visible = state.visible && u !== 0;
       } else {
+        state.opacity = 1;
         for (const [mesh, record] of state.meshes) {
           if (isReplaced(mesh, record)) {
             release(mesh);
@@ -190,10 +282,12 @@ export function createThreeWriter(options: ThreeWriterOptions): Writer<Object3D>
         object.visible = state.visible;
       }
 
+      if (written !== undefined) written.add(object);
       dirty = true;
     },
 
     detach: (object: Object3D) => {
+      if (written !== undefined) written.delete(object);
       const state = states.get(object);
       if (state !== undefined) {
         for (const mesh of [...state.meshes.keys()]) release(mesh);

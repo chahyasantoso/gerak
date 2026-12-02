@@ -13,7 +13,7 @@ const COMMANDS = ["render", "replay", "check"] as const;
 type Command = (typeof COMMANDS)[number];
 
 const USAGE = `usage: gerak <render | replay | check>
-  gerak check <folder> <page> <script.json> [--sizes WxH,WxH]    play slow and overlapping; report jumps
+  gerak check <folder> <page> <script.json> [--sizes WxH,WxH] [--sheet sheet.png]   play slow and overlapping; report jumps
   gerak replay <folder> <page> <script.json> [--sizes WxH,WxH]   play on virtual time at 60 and 30 fps; compare
   gerak render <folder> <page> --ms <n> [--fps 30] [--out frames] [--size 1280x720] [--verify] [--loop] [--sheet sheet.png]`;
 
@@ -92,12 +92,14 @@ async function main(args: readonly string[]): Promise<number> {
       if (scriptFile === undefined) break;
       const script = await readScript(scriptFile);
       const sizes = sizesFlag(args);
+      const sheet = flag(args, "sheet");
+      const options = sheet === undefined ? undefined : { sheet };
       if (sizes !== undefined) {
-        const report = await checkPageSizes(folder, page, script, sizes);
+        const report = await checkPageSizes(folder, page, script, sizes, options);
         console.log(JSON.stringify(report, null, 2));
         return report.clean ? 0 : 1;
       }
-      const report = await checkPage(folder, page, script);
+      const report = await checkPage(folder, page, script, undefined, options);
       console.log(JSON.stringify(report, null, 2));
       return report.clean ? 0 : 1;
     }

@@ -1,0 +1,107 @@
+<!doctype html>
+<html>
+  <head>
+    <style>
+      body {
+        margin: 0;
+        padding: 16px;
+        background: #0f172a;
+      }
+      #go {
+        display: block;
+        margin-bottom: 12px;
+        padding: 8px 16px;
+      }
+      #stage {
+        display: block;
+        width: 800px;
+        height: 450px;
+      }
+    </style>
+    <script type="importmap">
+      {
+        "imports": {
+          "three": "/node_modules/three/build/three.module.js",
+          "gerak": "/dist/core/index.js",
+          "gerak/dom": "/dist/dom/index.js",
+          "gerak/moves": "/dist/moves/index.js",
+          "gerak/three": "/dist/three/index.js"
+        }
+      }
+    </script>
+  </head>
+  <body>
+    <button id="go" data-box="go">Go</button>
+    <canvas id="stage"></canvas>
+    <script type="module">
+      import * as THREE from "three";
+      import { createEngine } from "gerak";
+      import { createFrameClock } from "gerak/dom";
+      import { easeTo, project3d } from "gerak/moves";
+      import { createThreeWriter, lensOf } from "gerak/three";
+
+      const snap = new URLSearchParams(location.search).get("snap") === "1";
+      const canvas = document.getElementById("stage");
+      const stage = { width: canvas.clientWidth, height: canvas.clientHeight };
+
+      const renderer = new THREE.WebGLRenderer({
+        canvas,
+        antialias: true,
+        preserveDrawingBuffer: true,
+      });
+      renderer.setPixelRatio(1);
+      renderer.setSize(stage.width, stage.height, false);
+
+      const scene = new THREE.Scene();
+      scene.background = new THREE.Color(0x0f172a);
+
+      const camera = new THREE.PerspectiveCamera(45, stage.width / stage.height, 0.1, 100);
+      camera.position.set(0, 0, 6);
+
+      const cube = new THREE.Mesh(
+        new THREE.BoxGeometry(0.8, 0.8, 0.8),
+        new THREE.MeshBasicMaterial({ color: 0x38bdf8 }),
+      );
+      cube.name = "cube";
+      cube.position.set(-1.1, 0, 0);
+      scene.add(cube);
+
+      const ghost = new THREE.Mesh(
+        new THREE.BoxGeometry(0.8, 0.8, 0.8),
+        new THREE.MeshBasicMaterial({ color: 0xf472b6 }),
+      );
+      ghost.name = "ghost";
+      ghost.position.set(1.1, 0, 0);
+      scene.add(ghost);
+
+      const engine = createEngine({
+        clock: createFrameClock(),
+        writer: createThreeWriter({
+          render: () => renderer.render(scene, camera),
+          view: { camera, canvas },
+        }),
+      });
+
+      const cubeEl = engine.element(cube, { x: 0 });
+      engine.element(ghost, { opacity: 0 });
+      engine.draw();
+
+      document.getElementById("go").addEventListener("click", () => {
+        if (snap) cubeEl.run(() => ({ x: 2.2 }), {});
+        else cubeEl.run(easeTo, { to: { x: 2.2 }, ms: 400 });
+      });
+
+      window.__expected = () => {
+        cube.updateWorldMatrix(true, false);
+        const world = new THREE.Vector3();
+        cube.getWorldPosition(world);
+        const rect = canvas.getBoundingClientRect();
+        const p = project3d({ x: world.x, y: world.y, z: world.z }, lensOf(camera), {
+          width: rect.width,
+          height: rect.height,
+        });
+        return { x: rect.left + p.x, y: rect.top + p.y, key: `${cube.name}#${cube.id}` };
+      };
+    </script>
+  </body>
+</html>

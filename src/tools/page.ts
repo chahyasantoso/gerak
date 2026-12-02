@@ -1,18 +1,23 @@
 import type { Browser, CDPSession, Page } from "playwright-core";
+import { THREE_READERS } from "../core/three-reader.ts";
 
 export type Step =
   | { readonly kind: "click"; readonly selector: string; readonly after: number }
   | { readonly kind: "hover"; readonly selector: string; readonly after: number }
-  | { readonly kind: "scroll"; readonly to: number; readonly after: number; readonly ms: number };
+  | { readonly kind: "scroll"; readonly to: number; readonly after: number; readonly ms: number }
+  | { readonly kind: "probe"; readonly label: string; readonly after: number }
+  | { readonly kind: "frame"; readonly label: string; readonly after: number };
 
 /** A script: which elements to follow, and bursts of steps, each followed by a settle. */
 export interface Script {
   /** Selector of the elements to follow, such as `[data-cookie]`. */
-  readonly track: string;
+  readonly track?: string;
   /** Attribute naming each followed element; elements with the same value are the same one. */
-  readonly name: string;
+  readonly name?: string;
   /** Attribute an element carries while it leaves; its jumps are reported apart. */
   readonly leaving?: string;
+  /** Names of Three.js objects written with `view` to follow. */
+  readonly three?: readonly string[];
   /** Each burst is a list of click, hover, or scroll steps. */
   readonly bursts: readonly (readonly Step[])[];
   /** ms to wait after each burst; default 2500. */
@@ -38,9 +43,33 @@ export interface Frame {
   readonly scrollY?: number;
 }
 
+/** The page size every session opens at unless given one. */
+export const DEFAULT_VIEWPORT: Viewport = { width: 1280, height: 800 };
+
 export interface Viewport {
   readonly width: number;
   readonly height: number;
+}
+
+export interface ProbeEntry {
+  readonly x: number;
+  readonly y: number;
+  readonly width: number;
+  readonly height: number;
+  readonly opacity: number;
+  readonly hidden: boolean;
+}
+
+export interface Probe {
+  readonly label: string;
+  readonly at: number;
+  readonly seen: Readonly<Record<string, ProbeEntry>>;
+}
+
+export interface Shot {
+  readonly label: string;
+  readonly at: number;
+  readonly png: Buffer;
 }
 
 export interface Session {
@@ -48,6 +77,8 @@ export interface Session {
   readonly settled: readonly Seen[];
   readonly errors: readonly string[];
   readonly idleFrames?: number;
+  readonly probes?: readonly Probe[];
+  readonly shots?: readonly Shot[];
 }
 
 const WEBGL_ARGS = [
@@ -99,27 +130,91 @@ export const VIRTUAL_TIME = `(() => {
   };
 })();`;
 
-/** Gives the page `__gerakRead(track, name, leaving)`, the followed elements' centres, and
+/** Gives the page `__gerakRead(track, name, leaving, three)`, the followed elements' centres, and
  * `__gerakFollow(...)`, which reads once per frame, after its animation callbacks, stamped when read. */
-const READ = `(() => {
-  const read = (track, name, leaving) => {
+export const READ = `(() => {
+  const domState = (element, box) => {
+    let shown = box.width > 0 && box.height > 0;
+    let opacity = 1;
+    for (let node = element; node; node = node.parentElement) {
+      const style = getComputedStyle(node);
+      const own = Number(style.opacity);
+      if (Number.isFinite(own)) opacity *= own;
+      if (style.display === "none" || style.visibility === "hidden" || own < 0.05) shown = false;
+    }
+    return { shown, opacity };
+  };
+  const read = (track, name, leaving, three) => {
     const seen = {};
-    for (const element of document.querySelectorAll(track)) {
-      const box = element.getBoundingClientRect();
-      let shown = box.width > 0 && box.height > 0;
-      for (let node = element; shown && node; node = node.parentElement) {
-        const style = getComputedStyle(node);
-        if (style.display === "none" || style.visibility === "hidden" || Number(style.opacity) < 0.05)
-          shown = false;
+    if (typeof track === "string" && typeof name === "string") {
+      for (const element of document.querySelectorAll(track)) {
+        const box = element.getBoundingClientRect();
+        const { shown } = domState(element, box);
+        const key = element.getAttribute(name);
+        if (shown && key !== null)
+          seen[key] = { x: box.x + box.width / 2, y: box.y + box.height / 2,
+            leaving: Boolean(leaving) && element.hasAttribute(leaving) };
       }
-      const key = element.getAttribute(name);
-      if (shown && key !== null)
-        seen[key] = { x: box.x + box.width / 2, y: box.y + box.height / 2,
-          leaving: Boolean(leaving) && element.hasAttribute(leaving) };
+    }
+    if (Array.isArray(three) && three.length > 0) {
+      const readers = globalThis[${JSON.stringify(THREE_READERS)}];
+      if (Array.isArray(readers)) {
+        for (const reader of readers) {
+          if (typeof reader !== "function") continue;
+          const entries = reader(three);
+          if (typeof entries !== "object" || entries === null) continue;
+          for (const [key, entry] of Object.entries(entries)) {
+            if (entry && entry.hidden === false)
+              seen[key] = { x: entry.x, y: entry.y, leaving: false };
+          }
+        }
+      }
+    }
+    return seen;
+  };
+  const probe = (track, name, three) => {
+    const seen = {};
+    if (typeof track === "string" && typeof name === "string") {
+      for (const element of document.querySelectorAll(track)) {
+        const key = element.getAttribute(name);
+        if (key === null) continue;
+        const box = element.getBoundingClientRect();
+        const { shown, opacity } = domState(element, box);
+        seen[key] = {
+          x: box.x + box.width / 2,
+          y: box.y + box.height / 2,
+          width: box.width,
+          height: box.height,
+          opacity,
+          hidden: !shown,
+        };
+      }
+    }
+    if (Array.isArray(three) && three.length > 0) {
+      const readers = globalThis[${JSON.stringify(THREE_READERS)}];
+      if (Array.isArray(readers)) {
+        for (const reader of readers) {
+          if (typeof reader !== "function") continue;
+          const entries = reader(three);
+          if (typeof entries !== "object" || entries === null) continue;
+          for (const [key, entry] of Object.entries(entries)) {
+            if (entry)
+              seen[key] = {
+                x: entry.x,
+                y: entry.y,
+                width: entry.width,
+                height: entry.height,
+                opacity: entry.opacity,
+                hidden: Boolean(entry.hidden),
+              };
+          }
+        }
+      }
     }
     return seen;
   };
   window.__gerakRead = read;
+  window.__gerakProbe = probe;
   window.__gerakFrames = [];
   const nativeRaf = window.requestAnimationFrame.bind(window);
   let ownRaf = false;
@@ -137,13 +232,13 @@ const READ = `(() => {
     }
   };
   window.__gerakOwnRaf = askOwn;
-  window.__gerakFollow = (track, name, leaving) => {
+  window.__gerakFollow = (track, name, leaving, three) => {
     const tick = () => {
       setTimeout(
         () =>
           window.__gerakFrames.push({
             t: performance.now(),
-            seen: read(track, name, leaving),
+            seen: read(track, name, leaving, three),
             scrollY: window.scrollY,
           }),
         0,
@@ -166,6 +261,25 @@ function toSeen(value: unknown): Seen {
     const { x, y, leaving } = place;
     if (typeof x === "number" && typeof y === "number")
       seen[name] = { x, y, leaving: leaving === true };
+  }
+  return seen;
+}
+
+function toProbeSeen(value: unknown): Record<string, ProbeEntry> {
+  const seen: Record<string, ProbeEntry> = {};
+  if (!isRecord(value)) return seen;
+  for (const [name, entry] of Object.entries(value)) {
+    if (!isRecord(entry)) continue;
+    const { x, y, width, height, opacity, hidden } = entry;
+    if (
+      typeof x === "number" &&
+      typeof y === "number" &&
+      typeof width === "number" &&
+      typeof height === "number" &&
+      typeof opacity === "number" &&
+      typeof hidden === "boolean"
+    )
+      seen[name] = { x, y, width, height, opacity, hidden };
   }
   return seen;
 }
@@ -193,7 +307,9 @@ function callPage(page: Page, name: string, args: readonly unknown[]): Promise<u
 }
 
 async function readSeen(page: Page, script: Script): Promise<Seen> {
-  return toSeen(await callPage(page, "__gerakRead", [script.track, script.name, script.leaving]));
+  return toSeen(
+    await callPage(page, "__gerakRead", [script.track, script.name, script.leaving, script.three]),
+  );
 }
 
 export interface Jump {
@@ -243,7 +359,7 @@ async function open(
   browser: Browser,
   url: string,
   virtual: boolean,
-  viewport: Viewport = { width: 1280, height: 800 },
+  viewport: Viewport = DEFAULT_VIEWPORT,
   readyTimeoutMs?: number,
 ): Promise<[Page, string[]]> {
   const page = await browser.newPage({ viewport });
@@ -385,14 +501,23 @@ export async function realSession(
 ): Promise<Session> {
   const [page, errors] = await open(browser, url, false, viewport);
   try {
-    await callPage(page, "__gerakFollow", [script.track, script.name, script.leaving]);
+    await callPage(page, "__gerakFollow", [
+      script.track,
+      script.name,
+      script.leaving,
+      script.three,
+    ]);
     await page.waitForTimeout(1000);
     const settle = script.settle ?? 2500;
     const settled: Seen[] = [];
     let settleStart = 0;
     for (const burst of script.bursts) {
       for (const step of burst) {
-        await page.waitForTimeout(slow && step.after > 0 ? settle : step.after);
+        const wait =
+          slow && step.after > 0 && step.kind !== "probe" && step.kind !== "frame"
+            ? settle
+            : step.after;
+        await page.waitForTimeout(wait);
         switch (step.kind) {
           case "click": {
             const [x, y] = await targetCentre(page, step.selector);
@@ -408,6 +533,9 @@ export async function realSession(
             await scrollReal(page, step.to, step.ms);
             break;
           }
+          case "probe":
+          case "frame":
+            break;
         }
       }
       settleStart = await page.evaluate(() => performance.now());
@@ -441,6 +569,8 @@ export async function virtualSession(
   try {
     const frames: Frame[] = [];
     const settled: Seen[] = [];
+    const probes: Probe[] = [];
+    const shots: Shot[] = [];
     const frameStep = 1000 / fps;
     let drawn = 0;
     const drawUntil = async (time: number): Promise<void> => {
@@ -450,7 +580,7 @@ export async function virtualSession(
       const start = drawn + 1;
       drawn = end;
       const raw: unknown = await page.evaluate(
-        ({ start, end, frameStep, track, name, leaving }) => {
+        ({ start, end, frameStep, track, name, leaving, three }) => {
           const timeFn: unknown = Reflect.get(window, "__gerakTime");
           const readFn: unknown = Reflect.get(window, "__gerakRead");
           if (typeof timeFn !== "function" || typeof readFn !== "function") return [];
@@ -460,13 +590,21 @@ export async function virtualSession(
             Reflect.apply(timeFn, window, [t, true]);
             batch.push({
               t,
-              seen: Reflect.apply(readFn, window, [track, name, leaving]),
+              seen: Reflect.apply(readFn, window, [track, name, leaving, three]),
               scrollY: window.scrollY,
             });
           }
           return batch;
         },
-        { start, end, frameStep, track: script.track, name: script.name, leaving: script.leaving },
+        {
+          start,
+          end,
+          frameStep,
+          track: script.track,
+          name: script.name,
+          leaving: script.leaving,
+          three: script.three,
+        },
       );
       frames.push(...toFrames(raw));
     };
@@ -508,18 +646,24 @@ export async function virtualSession(
                 const targetY = bounds.startY + (endY - bounds.startY) * u;
                 await setScrollAndWait(page, targetY);
                 const raw: unknown = await page.evaluate(
-                  ({ t, track, name, leaving }) => {
+                  ({ t, track, name, leaving, three }) => {
                     const timeFn: unknown = Reflect.get(window, "__gerakTime");
                     const readFn: unknown = Reflect.get(window, "__gerakRead");
                     if (typeof timeFn !== "function" || typeof readFn !== "function") return null;
                     Reflect.apply(timeFn, window, [t, true]);
                     return {
                       t,
-                      seen: Reflect.apply(readFn, window, [track, name, leaving]),
+                      seen: Reflect.apply(readFn, window, [track, name, leaving, three]),
                       scrollY: window.scrollY,
                     };
                   },
-                  { t, track: script.track, name: script.name, leaving: script.leaving },
+                  {
+                    t,
+                    track: script.track,
+                    name: script.name,
+                    leaving: script.leaving,
+                    three: script.three,
+                  },
                 );
                 if (raw !== null) frames.push(...toFrames([raw]));
               }
@@ -529,6 +673,18 @@ export async function virtualSession(
             await callPage(page, "__gerakTime", [at, false]);
             break;
           }
+          case "probe": {
+            const seen = toProbeSeen(
+              await callPage(page, "__gerakProbe", [script.track, script.name, script.three]),
+            );
+            probes.push({ label: step.label, at, seen });
+            break;
+          }
+          case "frame": {
+            const png = await page.screenshot({ type: "png" });
+            shots.push({ label: step.label, at, png });
+            break;
+          }
         }
       }
       at += settle;
@@ -536,7 +692,10 @@ export async function virtualSession(
       settled.push(await readSeen(page, script));
     }
     await page.evaluate(() => new Promise((resolve) => setTimeout(resolve, 0)));
-    return { frames, settled, errors };
+    const session: { -readonly [K in keyof Session]: Session[K] } = { frames, settled, errors };
+    if (probes.length > 0) session.probes = probes;
+    if (shots.length > 0) session.shots = shots;
+    return session;
   } finally {
     await page.close();
   }
@@ -618,24 +777,35 @@ export async function render(
   }
 }
 
+function escapeHtml(text: string): string {
+  return text
+    .replaceAll("&", "&amp;")
+    .replaceAll("<", "&lt;")
+    .replaceAll(">", "&gt;")
+    .replaceAll('"', "&quot;");
+}
+
 /** Combines sampled frame screenshots into one labelled PNG grid. */
 export async function contactSheet(
   browser: Browser,
-  tiles: readonly { readonly index: number; readonly ms: number; readonly png: Buffer }[],
-  width: number,
-  height: number,
+  tiles: readonly {
+    readonly label: string;
+    readonly png: Buffer;
+    readonly width: number;
+    readonly height: number;
+  }[],
+  deterministic = false,
 ): Promise<Buffer> {
-  if (!(width > 0 && height > 0))
-    throw new RangeError("gerak: contactSheet width and height must be above 0");
   const cols = Math.min(3, Math.max(1, tiles.length));
   const tileW = 420;
-  const tileH = Math.max(80, Math.round((tileW * height) / width));
   const sheetW = cols * (tileW + 12) + 12;
   const cells = tiles
-    .map(
-      (tile) =>
-        `<div class="cell"><div class="label">frame-${String(tile.index).padStart(5, "0")} · ${tile.ms} ms</div><img src="data:image/png;base64,${tile.png.toString("base64")}" width="${tileW}" height="${tileH}" /></div>`,
-    )
+    .map((tile) => {
+      if (!(tile.width > 0 && tile.height > 0))
+        throw new RangeError("gerak: contactSheet width and height must be above 0");
+      const tileH = Math.max(80, Math.round((tileW * tile.height) / tile.width));
+      return `<div class="cell"><div class="label">${escapeHtml(tile.label)}</div><img src="data:image/png;base64,${tile.png.toString("base64")}" width="${tileW}" height="${tileH}" /></div>`;
+    })
     .join("");
   const html = `<!doctype html><html><head><style>body{margin:0;background:#0b1120;color:#e2e8f0;font:12px/1.4 monospace}.grid{display:grid;grid-template-columns:repeat(${cols},${tileW}px);gap:12px;padding:12px;width:max-content}.cell{display:flex;flex-direction:column;gap:4px}.label{white-space:nowrap}img{display:block;object-fit:contain;background:#020617;outline:1px solid #334155}</style></head><body><div class="grid">${cells}</div></body></html>`;
   const page = await browser.newPage({
@@ -650,6 +820,7 @@ export async function contactSheet(
       Math.max(1, Math.ceil(document.documentElement.scrollHeight)),
     );
     await page.setViewportSize({ width: sheetW, height: sheetH });
+    if (!deterministic) return await page.screenshot({ type: "png" });
     const cdp = await page.context().newCDPSession(page);
     await warmupFrame(cdp, 1000 / 60);
     return await captureFrame(cdp, 1000, 1000 / 60);

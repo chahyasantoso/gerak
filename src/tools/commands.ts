@@ -3,6 +3,7 @@ import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import {
   contactSheet,
+  DEFAULT_VIEWPORT,
   differences,
   frameCount,
   jumps,
@@ -11,8 +12,10 @@ import {
   render,
   virtualSession,
   type Jump,
+  type ProbeEntry,
   type Script,
   type Session,
+  type Shot,
   type Step,
   type Viewport,
 } from "./page.ts";
@@ -50,10 +53,14 @@ function parseStep(step: unknown): Step {
     return { kind: "click", selector, after: wait };
   }
   if (!isRecord(step)) throw new TypeError("gerak: a step is [selector, ms] or a step object");
-  const kinds = (["click", "hover", "scroll"] as const).filter((k) => step[k] !== undefined);
+  const kinds = (["click", "hover", "scroll", "probe", "frame"] as const).filter(
+    (k) => step[k] !== undefined,
+  );
   const [kind] = kinds;
   if (kind === undefined || kinds.length !== 1)
-    throw new TypeError("gerak: a step object must name exactly one of click, hover, or scroll");
+    throw new TypeError(
+      "gerak: a step object must name exactly one of click, hover, scroll, probe, or frame",
+    );
   const after = nonNegative(step.after, "after", 0);
   switch (kind) {
     case "click":
@@ -70,6 +77,13 @@ function parseStep(step: unknown): Step {
       const ms = nonNegative(step.ms, "ms", 1000);
       return { kind, to, after, ms };
     }
+    case "probe":
+    case "frame": {
+      const label = step[kind];
+      if (typeof label !== "string" || label.length === 0)
+        throw new TypeError(`gerak: a ${kind} step's label must be a non-empty string`);
+      return { kind, label, after };
+    }
   }
 }
 
@@ -77,18 +91,51 @@ function parseStep(step: unknown): Step {
 export function parseScript(text: string): Script {
   const value: unknown = JSON.parse(text);
   if (!isRecord(value)) throw new TypeError("gerak: a script is a JSON object");
-  const { track, name, leaving, bursts } = value;
-  if (typeof track !== "string" || typeof name !== "string")
-    throw new TypeError("gerak: a script names `track` and `name` as strings");
+  const { track, name, leaving, three, bursts } = value;
+  const hasDom = track !== undefined || name !== undefined;
+  if (hasDom && (typeof track !== "string" || typeof name !== "string"))
+    throw new TypeError("gerak: a script names both `track` and `name` as strings, or neither");
   if (leaving !== undefined && typeof leaving !== "string")
     throw new TypeError("gerak: the script's `leaving` is a string");
+  let parsedThree: string[] | undefined;
+  if (three !== undefined) {
+    if (
+      !Array.isArray(three) ||
+      three.some((entry: unknown) => typeof entry !== "string" || entry.length === 0)
+    )
+      throw new TypeError("gerak: the script's `three` is a list of non-empty object names");
+    parsedThree = three.filter((entry): entry is string => typeof entry === "string");
+  }
+  const hasThree = parsedThree !== undefined && parsedThree.length > 0;
+  if (!hasDom && !hasThree)
+    throw new TypeError("gerak: a script names `track` and `name`, or a non-empty `three` list");
   if (!Array.isArray(bursts)) throw new TypeError("gerak: the script's `bursts` is a list");
   const parsed: Step[][] = bursts.map((burst: unknown) => {
     if (!Array.isArray(burst)) throw new TypeError("gerak: each burst is a list of steps");
     return burst.map(parseStep);
   });
-  const script: { -readonly [K in keyof Script]: Script[K] } = { track, name, bursts: parsed };
+  const probeLabels = new Set<string>();
+  const frameLabels = new Set<string>();
+  for (const burst of parsed) {
+    for (const step of burst) {
+      if (step.kind === "probe") {
+        if (probeLabels.has(step.label))
+          throw new TypeError(`gerak: repeated probe label ${JSON.stringify(step.label)}`);
+        probeLabels.add(step.label);
+      } else if (step.kind === "frame") {
+        if (frameLabels.has(step.label))
+          throw new TypeError(`gerak: repeated frame label ${JSON.stringify(step.label)}`);
+        frameLabels.add(step.label);
+      }
+    }
+  }
+  const script: { -readonly [K in keyof Script]: Script[K] } = { bursts: parsed };
+  if (typeof track === "string" && typeof name === "string") {
+    script.track = track;
+    script.name = name;
+  }
   if (leaving !== undefined) script.leaving = leaving;
+  if (parsedThree !== undefined) script.three = parsedThree;
   const settle = optionalNumber(value.settle, "settle");
   const jump = optionalNumber(value.jump, "jump");
   const near = optionalNumber(value.near, "near");
@@ -115,11 +162,15 @@ export interface CheckReport {
   readonly clean: boolean;
   readonly slow: SessionReport;
   readonly overlapping: SessionReport;
+  readonly probes?: Readonly<Record<string, Readonly<Record<string, ProbeEntry>>>>;
+  readonly probeErrors?: readonly string[];
+  readonly sheet?: string;
 }
 
 export interface SizedReport<R> {
   readonly clean: boolean;
   readonly sizes: Readonly<Record<string, R>>;
+  readonly sheet?: string;
 }
 
 function longestFrameGap(frames: readonly { readonly t: number }[]): number {
@@ -185,50 +236,147 @@ async function withBrowser<T>(
   }
 }
 
+function hasFrame(script: Script): boolean {
+  return script.bursts.some((burst) => burst.some((step) => step.kind === "frame"));
+}
+
 /** Plays the script in a real browser twice, slow and overlapping: clean when no followed element
  * jumps, no page error happens, and the overlapping clicks settle where the slow ones did. */
-export function checkPage(
+export async function checkPage(
   root: string,
   path: string,
   script: Script,
   viewport?: Viewport,
+  options?: { readonly sheet?: string },
 ): Promise<CheckReport> {
-  return withBrowser(root, async (browser, served) =>
-    runCheck(browser, new URL(path, served.url).href, script, viewport),
+  if (options?.sheet !== undefined && !hasFrame(script))
+    throw new TypeError("gerak: --sheet needs a frame step in the script");
+  return withBrowser(root, async (browser, served) => {
+    const size = viewport ?? DEFAULT_VIEWPORT;
+    const { report, shots } = await runCheck(
+      browser,
+      new URL(path, served.url).href,
+      script,
+      viewport,
+    );
+    if (options?.sheet !== undefined && shots.length > 0) {
+      const sheetPng = await contactSheet(
+        browser,
+        shots.map((shot) => ({
+          label: shot.label,
+          png: shot.png,
+          width: size.width,
+          height: size.height,
+        })),
+      );
+      await mkdir(dirname(options.sheet), { recursive: true });
+      await writeFile(options.sheet, sheetPng);
+      return { ...report, sheet: options.sheet };
+    }
+    return report;
+  });
+}
+
+function hasProbeOrFrame(script: Script): boolean {
+  return script.bursts.some((burst) =>
+    burst.some((step) => step.kind === "probe" || step.kind === "frame"),
   );
 }
 
-/** One check at one viewport: the slow and the overlapping real sessions, side by side. */
+function rounded(value: number, step: number): number {
+  const result = Math.round(value / step) * step;
+  const fixed = Number(result.toFixed(2));
+  return Object.is(fixed, -0) ? 0 : fixed;
+}
+
+/** One check at one viewport: the slow and the overlapping real sessions, side by side, and a
+ * virtual session for the probes and frames when the script has any. */
 async function runCheck(
   browser: Browser,
   url: string,
   script: Script,
   viewport?: Viewport,
-): Promise<CheckReport> {
-  const [reference, fast] = await Promise.all([
+): Promise<{ readonly report: CheckReport; readonly shots: readonly Shot[] }> {
+  const [reference, fast, virtual] = await Promise.all([
     realSession(browser, url, script, true, viewport),
     realSession(browser, url, script, false, viewport),
+    hasProbeOrFrame(script) ? virtualSession(browser, url, script, 60, viewport) : undefined,
   ]);
   const slow = summary(reference, script);
   const overlapping = summary(fast, script, reference);
-  return { clean: cleanOf(slow) && cleanOf(overlapping), slow, overlapping };
+  if (virtual === undefined)
+    return {
+      report: { clean: cleanOf(slow) && cleanOf(overlapping), slow, overlapping },
+      shots: [],
+    };
+  const probeErrors = virtual.errors;
+  const report: { -readonly [K in keyof CheckReport]: CheckReport[K] } = {
+    clean: cleanOf(slow) && cleanOf(overlapping) && probeErrors.length === 0,
+    slow,
+    overlapping,
+  };
+  if (virtual.probes !== undefined && virtual.probes.length > 0) {
+    const probes: Record<string, Record<string, ProbeEntry>> = {};
+    for (const probe of virtual.probes) {
+      const entries: Record<string, ProbeEntry> = {};
+      for (const [name, entry] of Object.entries(probe.seen)) {
+        entries[name] = {
+          x: rounded(entry.x, 0.1),
+          y: rounded(entry.y, 0.1),
+          width: rounded(entry.width, 0.1),
+          height: rounded(entry.height, 0.1),
+          opacity: rounded(entry.opacity, 0.01),
+          hidden: entry.hidden,
+        };
+      }
+      probes[probe.label] = entries;
+    }
+    report.probes = probes;
+  }
+  if (probeErrors.length > 0) report.probeErrors = probeErrors;
+  return { report, shots: virtual.shots ?? [] };
 }
 
 /** Plays `checkPage` at each viewport size, clean when every size is clean. */
-export function checkPageSizes(
+export async function checkPageSizes(
   root: string,
   path: string,
   script: Script,
   sizes: readonly Viewport[],
+  options?: { readonly sheet?: string },
 ): Promise<SizedReport<CheckReport>> {
+  if (options?.sheet !== undefined && !hasFrame(script))
+    throw new TypeError("gerak: --sheet needs a frame step in the script");
   return withBrowser(root, async (browser, served) => {
     const url = new URL(path, served.url).href;
     const results: Record<string, CheckReport> = {};
+    const tiles: {
+      readonly label: string;
+      readonly png: Buffer;
+      readonly width: number;
+      readonly height: number;
+    }[] = [];
     let clean = true;
     for (const viewport of sizes) {
-      const report = await runCheck(browser, url, script, viewport);
-      results[`${viewport.width}x${viewport.height}`] = report;
+      const { report, shots } = await runCheck(browser, url, script, viewport);
+      const key = `${viewport.width}x${viewport.height}`;
+      results[key] = report;
       if (!report.clean) clean = false;
+      if (options?.sheet !== undefined) {
+        for (const shot of shots)
+          tiles.push({
+            label: `${key} · ${shot.label}`,
+            png: shot.png,
+            width: viewport.width,
+            height: viewport.height,
+          });
+      }
+    }
+    if (options?.sheet !== undefined && tiles.length > 0) {
+      const sheetPng = await contactSheet(browser, tiles);
+      await mkdir(dirname(options.sheet), { recursive: true });
+      await writeFile(options.sheet, sheetPng);
+      return { clean, sizes: results, sheet: options.sheet };
     }
     return { clean, sizes: results };
   });
@@ -270,7 +418,13 @@ async function runReplay(
   for (const errors of [first.errors, again.errors, half.errors])
     for (const error of errors) found.push(`page error: ${error}`);
   const followed = Math.max(0, ...first.frames.map((frame) => Object.keys(frame.seen).length));
-  if (followed === 0) found.push(`no frame showed an element matching ${script.track}`);
+  if (followed === 0) {
+    const targets: string[] = [];
+    if (script.track !== undefined) targets.push(script.track);
+    if (script.three !== undefined && script.three.length > 0)
+      targets.push(`three: ${script.three.join(", ")}`);
+    found.push(`no frame showed an element matching ${targets.join(" or ")}`);
+  }
   return {
     same: found.length === 0,
     frames: first.frames.length,
@@ -368,7 +522,16 @@ export async function renderPage(
         await writeFile(join(options.out, `frame-${String(index).padStart(5, "0")}.png`), png);
       });
       if (options.sheet !== undefined && picked.length > 0) {
-        const sheetPng = await contactSheet(browser, picked, options.width, options.height);
+        const sheetPng = await contactSheet(
+          browser,
+          picked.map((tile) => ({
+            label: `frame-${String(tile.index).padStart(5, "0")} · ${tile.ms} ms`,
+            png: tile.png,
+            width: options.width,
+            height: options.height,
+          })),
+          true,
+        );
         await mkdir(dirname(options.sheet), { recursive: true });
         await writeFile(options.sheet, sheetPng);
       }

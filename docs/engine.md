@@ -215,8 +215,8 @@ scroll.cross(0.5, (direction) => (direction === "forward" ? openPanel() : closeP
 
 ## 3D
 
-- `createThreeWriter({ render })` from `gerak/three` writes `Object3D` poses (`three` is an optional peer dependency;
-  `gerak/browser` leaves it out):
+- `createThreeWriter({ render, view? })` from `gerak/three` writes `Object3D` poses (`three` is an optional peer
+  dependency; `gerak/browser` leaves it out):
   - **Rest:** the first write captures `position`, `quaternion`, `scale` and `visible`; poses are offsets from rest,
     so `engine.element(object, {})` leaves the object where the app put it.
   - **Transform:** every write sets from rest (dropped keys return to rest). `x`, `y`, `z` add to position in the
@@ -232,6 +232,9 @@ scroll.cross(0.5, (direction) => (direction === "forward" ? openPanel() : closeP
     disposes its clones.
   - **Flush and resize:** `flush` calls `render()` once per tick that wrote or detached anything. Resizing a canvas
     clears it without a pose change, so call `render()` after `renderer.setSize(...)`.
+  - **View:** with `view: { camera, canvas }`, `gerak check` and `gerak replay` follow written objects at their world
+    position projected onto the canvas in CSS px, keyed `name#id`, and skip them while hidden, behind the camera, or
+    detached.
 - `lensOf(camera)` from `gerak/three` updates `camera`'s world matrix and returns a `Lens3d` (`x`, `y`, `z`, `rotate`,
   `rotateX`, `rotateY` in `EULER_ORDER_3D` degrees, `fov: camera.getEffectiveFOV()`, `aspect: camera.aspect`) for
   `project3d`, `unproject3d` and `viewSize3d` from `gerak/moves`. It reads those and nothing else, so a camera with a
@@ -330,12 +333,19 @@ with no leading slash. Each command exits 0 when clean, and its check is enough:
   ```
 
   `track` selects the elements followed, by their bounding-box centres, while they have a size and opacity of 0.05
-  or more; `name` is the attribute naming each one; an element with the `leaving` attribute may jump. A burst is a
-  list of steps, then `settle` ms (default 2500). A step is `[selector, ms]` (a click `ms` after the step before),
-  `{ "click": selector, "after": ms }`, `{ "hover": selector, "after": ms }` or
+  or more; `name` is the attribute naming each one; an element with the `leaving` attribute may jump. `three` is a
+  list of Three.js object names to follow (written by `createThreeWriter` with `view`), which jump and settle by the
+  same rules; `track` and `name` are optional as a pair when `three` is given. A burst is a list of steps, then
+  `settle` ms (default 2500). A step is `[selector, ms]` (a click `ms` after the step before),
+  `{ "click": selector, "after": ms }`, `{ "hover": selector, "after": ms }`,
   `{ "scroll": share, "after": ms, "ms": ms }`, which scrolls the page evenly to `share` (0 to 1) of its scroll range
-  over `ms` (default 1000) before the next step; `after` defaults to 0. A scrolled page is checked by scrolling it
-  down and back: `[[{ "scroll": 1, "ms": 1500 }], [{ "scroll": 0, "ms": 1500 }]]`. A jump is a move above `jump` px
+  over `ms` (default 1000) before the next step, `{ "probe": label, "after": ms }`, or
+  `{ "frame": label, "after": ms }`; `after` defaults to 0. Probes and frames are taken on virtual time at 60 fps at
+  that moment of the script. `check` prints `probes` by label, each followed element and Three.js object, shown or
+  hidden, with `x`, `y`, `width`, `height` (CSS px), `opacity` (multiplied by its ancestors' on the DOM) and `hidden`.
+  A frame is a viewport screenshot; `--sheet sheet.png` writes every frame of the script into one PNG labelled by
+  frame (with `--sizes`, every size's, labelled by size too). A scrolled page is checked by scrolling it down and back:
+  `[[{ "scroll": 1, "ms": 1500 }], [{ "scroll": 0, "ms": 1500 }]]`. A jump is a move above `jump` px
   (default 40) between frames, plus however far the page scrolled between them; settling elsewhere is beyond `near`
   px (default 8). The page is 1280 by 800, and each clicked or hovered element must be inside it when its step runs.
   `--sizes 1280x800,390x844` checks at each size and reports `{ "clean": ..., "sizes": { "1280x800": ... } }`, clean

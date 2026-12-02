@@ -260,4 +260,16 @@ describe("E36: createThreeWriter", () => {
     clock.step(16);
     expect(render).toHaveBeenCalledTimes(2);
   });
+
+  it("without view, writing creates no globalThis.__gerakThree entry", () => {
+    const before = Reflect.get(globalThis, "__gerakThree");
+    const clock = createManualClock(0);
+    const writer = createThreeWriter({ render: () => {} });
+    const engine = createEngine({ clock, writer });
+    const obj = new Object3D();
+    obj.name = "cube";
+    engine.element(obj, { x: 1 });
+    clock.step(16);
+    expect(Reflect.get(globalThis, "__gerakThree")).toBe(before);
+  });
 });
