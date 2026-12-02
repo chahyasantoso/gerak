@@ -1,4 +1,5 @@
 import type { Clock, Pose, Writer } from "../core/index.ts";
+import { EULER_ORDER_3D } from "../moves/math/space3d.ts";
 
 /** The browser clock: `now` is `performance.now()` and a scheduled tick runs at the next animation frame. */
 export function createFrameClock(): Clock {
@@ -10,19 +11,59 @@ export function createFrameClock(): Clock {
   };
 }
 
-const TRANSFORM = ["x", "y", "rotate", "scale", "scaleX", "scaleY"] as const;
+const TRANSFORM = [
+  "x",
+  "y",
+  "depth",
+  "perspective",
+  "rotate",
+  "rotateX",
+  "rotateY",
+  "scale",
+  "scaleX",
+  "scaleY",
+] as const;
 type TransformName = (typeof TRANSFORM)[number];
+
+type TurnAxis = "X" | "Y" | "Z";
+type TurnKey = "rotate" | "rotateX" | "rotateY";
+
+const TURN_AXES: readonly TurnAxis[] = [...EULER_ORDER_3D].flatMap((letter): TurnAxis[] =>
+  letter === "X" || letter === "Y" || letter === "Z" ? [letter] : [],
+);
+
+function turnKey(axis: TurnAxis): TurnKey {
+  switch (axis) {
+    case "X":
+      return "rotateX";
+    case "Y":
+      return "rotateY";
+    case "Z":
+      return "rotate";
+  }
+}
 
 function isTransform(name: string): name is TransformName {
   return TRANSFORM.some((candidate) => candidate === name);
 }
 
-/** The pose as one CSS transform: translate first, then rotate, then scale, scaleX and scaleY. */
+/** The pose as one CSS transform: perspective, translate/translate3d, EULER_ORDER_3D turns, then
+ * scale, scaleX and scaleY. */
 export function cssTransform(pose: Pose): string {
   const parts: string[] = [];
-  if (pose.x !== undefined || pose.y !== undefined)
+  if (pose.perspective !== undefined && Number.isFinite(pose.perspective) && pose.perspective > 0) {
+    parts.push(`perspective(${pose.perspective}px)`);
+  }
+  if (pose.depth !== undefined) {
+    parts.push(`translate3d(${pose.x ?? 0}px, ${pose.y ?? 0}px, ${pose.depth}px)`);
+  } else if (pose.x !== undefined || pose.y !== undefined) {
     parts.push(`translate(${pose.x ?? 0}px, ${pose.y ?? 0}px)`);
-  if (pose.rotate !== undefined) parts.push(`rotate(${pose.rotate}deg)`);
+  }
+  for (const axis of TURN_AXES) {
+    const key = turnKey(axis);
+    const value = pose[key];
+    if (value !== undefined) parts.push(`${key}(${value}deg)`);
+  }
   for (const name of ["scale", "scaleX", "scaleY"] as const) {
     const value = pose[name];
     if (value !== undefined) parts.push(`${name}(${value})`);

@@ -19,11 +19,15 @@ It is JavaScript with types, for a `<script type="module">` under a dev server t
 
 ## Pose
 
-A pose is numbers by name, as an offset from where the page's layout puts the element: `x` and `y` in px,
-`rotate` in degrees clockwise, `scale`, `scaleX`, `scaleY`, `opacity`, `z` as rounded integer `z-index`, and any
-other name `n`, which the writer puts on the element as the CSS variable `--n` (`scaleZ` multiplies on `add` lanes
-like the other scales). The transform is written as translate, rotate, then the scales, around the element's CSS
-`transform-origin`.
+A pose is numbers by name, as an offset from where the page's layout puts the element: `x` and `y` in px, `depth`
+in px toward the viewer (`translateZ`), `perspective` in px (written only when finite and above 0), `rotate` in
+degrees clockwise, `rotateX` and `rotateY` in degrees (CSS's own `rotateX()` and `rotateY()`), `scale`, `scaleX`,
+`scaleY`, `opacity`, `z` as rounded integer `z-index`, and any other name `n`, which the writer puts on the element
+as the CSS variable `--n` (`scaleZ` multiplies on `add` lanes like the other scales). The transform is written as
+`perspective`, `translate` (or `translate3d` when `depth` is carried), `rotate`, `rotateX`, `rotateY` (in
+`EULER_ORDER_3D` order), then `scale`, `scaleX`, `scaleY`, each only when carried. Give a card perspective in its
+rest pose (`engine.element(card, { perspective: 800 })`), or set CSS `perspective` on a parent when cards share one
+vanishing point; back faces, `transform-style` and `transform-origin` stay the page's CSS.
 
 - `createDomWriter({ custom? })` accepts HTML and SVG elements, sets inline `transform`, `opacity`, `z-index` and `--n`,
   delegates keys in `custom` exclusively (passing `undefined` once when dropped), and clears properties when a pose
@@ -151,14 +155,13 @@ out from the sets and the time, so it reads the same at any frame rate, in a tim
 elements can share one: a tilt and a parallax on one smoothed pointer, 3D beats on one spring-damped scroll.
 
 ```js
+const card = engine.element(node, { perspective: 800 });
 const pointerX = engine.value(0);
 addEventListener("pointermove", (event) => pointerX.set(event.clientX / innerWidth - 0.5));
 const pointer = engine.smooth(pointerX, { stiffness: 90, damping: 18 });
-card.run((t) => ({ x: t * 24 }), {}, { lane: "parallax", time: pointer }); // a DOM element, in px
-jar.run((t) => ({ rotateY: t * 20 }), {}, { lane: "tilt", time: pointer }); // a Three.js object
+card.run((t) => ({ rotateY: t * 20 }), {}, { lane: "tilt", time: pointer });
+card.run((t) => ({ x: t * 24 }), {}, { lane: "parallax", time: pointer });
 ```
-
-The DOM writer's transform is 2D: on a DOM element `rotateX` and `rotateY` are CSS variables, not turns.
 
 A smoothed value drives a run and weights a lane as a value does, and the loop runs until it lands. It never ends a
 run: a move it drives returns a pose for every number (wrap a timed move in `scrub`), and one that returns `null`

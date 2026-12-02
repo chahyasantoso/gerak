@@ -9,9 +9,9 @@ invariant, single owner and test.
 
 ## How to read it
 
-- **Decision.** *Build next*: the next batch. *On a brief*: built when a brief needs it, with the trigger named.
-  *Limit*: stays as it is and is documented as a fact. *Out*: not built unless a brief proves it, and the case
-  against is recorded. *Measure first*: built only when a measure shows the cost.
+- **Decision.** *Build next*: the next batch. *Built*: done on `main`. *On a brief*: built when a brief needs it,
+  with the trigger named. *Limit*: stays as it is and is documented as a fact. *Out*: not built unless a brief
+  proves it, and the case against is recorded. *Measure first*: built only when a measure shows the cost.
 - **Status** is a checklist: `[x]` is done on `main`, `[ ]` is not.
 - **Documented** says where a user of `gerak` reads about the item today; "plan only" means a user is not told.
 
@@ -19,7 +19,7 @@ invariant, single owner and test.
 
 | # | Item | Documented | Decision |
 | --- | --- | --- | --- |
-| D1 | 3D transforms on DOM elements (`rotateX`, `rotateY`, `z`, perspective) | `engine.md` (other keys become `--n`) | Build next |
+| D1 | 3D transforms on DOM elements (`rotateX`, `rotateY`, `depth`, `perspective`) | `engine.md` (Pose) | Built |
 | D2 | Physics between elements (Gap 8) | plan only | On a brief |
 | D3 | Horizontal scroll in `scrollValue` | `engine.md` ("vertical only") | On a brief |
 | D4 | `remove` at a scene time in a timeline | `engine.md` (Timeline) | On a brief |
@@ -38,8 +38,8 @@ invariant, single owner and test.
 
 ### D1: 3D transforms on DOM elements
 
-The DOM writer writes `x`, `y`, `rotate`, `scale`, `scaleX` and `scaleY` as a 2D transform; `rotateX`, `rotateY` and
-`z` on a DOM element become CSS variables. Gap 9 built 3D for Three.js only and left "a CSS 3D writer" for a brief.
+Gap 9 built 3D for Three.js only and left "a CSS 3D writer" for a brief; without it, `rotateX` and `rotateY` on a DOM
+element would be CSS variables and the DOM writer's transform 2D.
 
 - **Case for.** Batch G's smoothed pointer exists for tilt and parallax, and the commonest tilt is a DOM card turning
   toward the cursor; a card flip is the same need. Today both need a `custom` writer per page. The change is bounded:
@@ -48,11 +48,35 @@ The DOM writer writes `x`, `y`, `rotate`, `scale`, `scaleX` and `scaleY` as a 2D
   belongs to the parent in CSS; both are decisions, not obstacles.
 - **Trigger.** Now: the smoothed pointer's main use cannot be written without it.
 
+**Spec.** An agent tilting a DOM card toward the cursor, flipping it, or pushing it toward the viewer writes the turn
+in the pose as it does for a Three.js object, and the DOM writer draws it.
+
+- **Keys.** `cssTransform` in `src/dom/index.ts` owns the DOM transform and gains `rotateX` and `rotateY` (degrees,
+  CSS's own `rotateX()` and `rotateY()`: positive `rotateY` turns the right edge away from the viewer, positive
+  `rotateX` the top edge), `depth` (px toward the viewer, CSS's `translateZ`; `z` stays `z-index`) and `perspective`
+  (px, the element's own `perspective()`; written only when finite and above 0). These keys leave the CSS-variable
+  path, as `x` and `rotate` do.
+- **Order.** `perspective(p)`, then `translate(x, y)` (or `translate3d(x, y, depth)` when the pose carries `depth`),
+  then the turns in `EULER_ORDER_3D` order (`Z` is `rotate`, `X` is `rotateX`, `Y` is `rotateY`: `rotate rotateX
+  rotateY` for `"ZXY"`), read from `space3d.ts` so the DOM and Three.js turn in one order, then `scale`, `scaleX`,
+  `scaleY`. Each part appears only when the pose carries its key, so a pose without the new keys gives the same string
+  as now.
+- **Perspective.** A card is usually given `perspective` in its rest pose (`engine.element(card, { perspective: 800 })`);
+  cards that share one vanishing point take CSS `perspective` on their parent instead, which the page writes. Back
+  faces, `transform-style: preserve-3d` and `transform-origin` stay the page's CSS.
+- **Docs.** `engine.md`'s Pose section names the new keys, the order and both ways to give perspective; the
+  smoothed-value example tilts a DOM card again.
+
+| # | Invariant | Owner | Test |
+| --- | --- | --- | --- |
+| E43 | `cssTransform` writes `perspective`, `translate3d` for `depth`, the turns in `EULER_ORDER_3D` order and the scales, each only when carried, and a pose with only the old keys gives the same string as before; `perspective` at 0, below or non-finite is left out; in Chromium the element's computed matrix equals the matrix of that sequence, a dropped `rotateY` or `depth` is cleared, `rotateX`, `rotateY`, `depth` and `perspective` set no CSS variable, and other keys still do. | `dom` (`cssTransform`) | `css-transform.test.ts`; `e8-dom-browser.test.ts` in Chromium |
+
 Status:
 
-- [x] `engine.md`'s smoothed-value example no longer shows `rotateY` on a DOM element, and states the 2D transform.
-- [ ] A batch spec: keys, transform order, perspective, invariant, owner, test.
-- [ ] Built and merged.
+- [x] `engine.md`'s Pose section names the keys, the order and both ways to give perspective; its smoothed-value
+  example tilts a DOM card.
+- [x] A batch spec: keys, transform order, perspective, invariant, owner, test.
+- [x] Built and merged.
 
 ## On a brief
 
