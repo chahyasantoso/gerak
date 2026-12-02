@@ -1,4 +1,4 @@
-import type { Move, Pose } from "../core/index.ts";
+import { identity, type Move, type Pose } from "../core/index.ts";
 import { checkFinite } from "./check.ts";
 import { ease as curves, type Ease } from "./math/ease.ts";
 import { mix } from "./math/numbers.ts";
@@ -44,8 +44,8 @@ export const keyframes: Move<KeyframesParams> = (t, start, params) => {
 
   const pose: Pose = {};
   for (const stop of stops)
-    for (const [name, target] of Object.entries(stop.to))
-      if (!(name in pose)) pose[name] = start.pose[name] ?? target;
+    for (const name of Object.keys(stop.to))
+      if (!(name in pose)) pose[name] = start.pose[name] ?? identity(name);
 
   let prevAt = 0;
   for (const stop of stops) {

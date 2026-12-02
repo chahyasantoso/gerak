@@ -113,6 +113,18 @@ describe("easeTo", () => {
   it("refuses a duration that is not above 0", () => {
     expect(() => easeTo(0, from, { to: { x: 1 }, ms: 0 }, NO_WORLD)).toThrow(RangeError);
   });
+
+  it("starts a property absent from start.pose from its identity, not its target", () => {
+    const empty = start({});
+    const mid = at(easeTo, 200, empty, {
+      to: { opacity: 0, scale: 2, x: 100 },
+      ms: 400,
+      ease: ease.linear,
+    });
+    expect(mid.opacity).toBeCloseTo(0.5, 9);
+    expect(mid.scale).toBeCloseTo(1.5, 9);
+    expect(mid.x).toBeCloseTo(50, 9);
+  });
 });
 
 describe("arc", () => {

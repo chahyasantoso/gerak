@@ -12,7 +12,7 @@ import {
   type RenderReport,
   serve,
 } from "../../src/tools/index.ts";
-import { launch, launchArgs } from "../../src/tools/page.ts";
+import { launch, launchArgs, virtualSession } from "../../src/tools/page.ts";
 
 const ROOT = fileURLToPath(new URL("../../", import.meta.url));
 const SCRIPT = parseScript(
@@ -907,5 +907,72 @@ describe("E27: scrub(keyframes) on scrollValue passes checkPage and catches a ke
 
     expect(report.clean).toBe(false);
     expect(report.slow.jumpsStaying).toBeGreaterThan(0);
+  });
+});
+
+describe("E45: virtualSession waits one real browser frame after each scroll step", () => {
+  it("delivers every scroll event to a page with slow frames", async () => {
+    const dir = await mkdtemp(join(tmpdir(), "gerak-scroll-slow-"));
+    try {
+      await writeFile(
+        join(dir, "index.html"),
+        `<!doctype html>
+<html>
+<body style="margin:0;height:2000px">
+  <div data-box="a" style="position:fixed;top:10px;left:0;width:20px;height:20px;background:#000"></div>
+  <script>
+    const box = document.querySelector('[data-box="a"]');
+    let seenScroll = 0;
+    let lastDrawn = -1;
+    window.addEventListener("scroll", () => {
+      const el = document.scrollingElement;
+      const range = Math.max(1, el.scrollHeight - el.clientHeight);
+      seenScroll = el.scrollTop / range;
+    });
+    const tick = () => {
+      if (seenScroll !== lastDrawn) {
+        const until = Date.now() + 25;
+        while (Date.now() < until) {}
+        lastDrawn = seenScroll;
+      }
+      box.style.transform = "translateX(" + (seenScroll * 400) + "px)";
+      requestAnimationFrame(tick);
+    };
+    requestAnimationFrame(tick);
+  </script>
+</body>
+</html>`,
+      );
+      const script = parseScript(
+        JSON.stringify({
+          track: "[data-box]",
+          name: "data-box",
+          bursts: [[{ scroll: 1, ms: 100 }]],
+          settle: 50,
+        }),
+      );
+      const served = await serve(dir);
+      const browser = await launch();
+      try {
+        const session = await virtualSession(
+          browser,
+          new URL("index.html", served.url).href,
+          script,
+          30,
+        );
+        expect(session.errors).toEqual([]);
+        const scrolled = session.frames.filter((f) => (f.scrollY ?? 0) > 0);
+        expect(scrolled.length).toBeGreaterThan(0);
+        for (const frame of scrolled) {
+          const expectedX = 10 + ((frame.scrollY ?? 0) / 1200) * 400;
+          expect(frame.seen.a?.x).toBeCloseTo(expectedX, 0);
+        }
+      } finally {
+        await browser.close();
+        await served.close();
+      }
+    } finally {
+      await rm(dir, { recursive: true, force: true });
+    }
   });
 });
