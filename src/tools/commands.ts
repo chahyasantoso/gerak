@@ -14,6 +14,7 @@ import {
   type ProbeEntry,
   type Script,
   type Session,
+  type Shot,
   type Step,
   type Viewport,
 } from "./page.ts";
@@ -162,11 +163,13 @@ export interface CheckReport {
   readonly overlapping: SessionReport;
   readonly probes?: Readonly<Record<string, Readonly<Record<string, ProbeEntry>>>>;
   readonly probeErrors?: readonly string[];
+  readonly sheet?: string;
 }
 
 export interface SizedReport<R> {
   readonly clean: boolean;
   readonly sizes: Readonly<Record<string, R>>;
+  readonly sheet?: string;
 }
 
 function longestFrameGap(frames: readonly { readonly t: number }[]): number {
@@ -232,17 +235,47 @@ async function withBrowser<T>(
   }
 }
 
+const DEFAULT_VIEWPORT: Viewport = { width: 1280, height: 800 };
+
+function hasFrame(script: Script): boolean {
+  return script.bursts.some((burst) => burst.some((step) => step.kind === "frame"));
+}
+
 /** Plays the script in a real browser twice, slow and overlapping: clean when no followed element
  * jumps, no page error happens, and the overlapping clicks settle where the slow ones did. */
-export function checkPage(
+export async function checkPage(
   root: string,
   path: string,
   script: Script,
   viewport?: Viewport,
+  options?: { readonly sheet?: string },
 ): Promise<CheckReport> {
-  return withBrowser(root, async (browser, served) =>
-    runCheck(browser, new URL(path, served.url).href, script, viewport),
-  );
+  if (options?.sheet !== undefined && !hasFrame(script))
+    throw new TypeError("gerak: --sheet needs a frame step in the script");
+  return withBrowser(root, async (browser, served) => {
+    const size = viewport ?? DEFAULT_VIEWPORT;
+    const { report, shots } = await runCheck(
+      browser,
+      new URL(path, served.url).href,
+      script,
+      viewport,
+    );
+    if (options?.sheet !== undefined && shots.length > 0) {
+      const sheetPng = await contactSheet(
+        browser,
+        shots.map((shot) => ({
+          label: shot.label,
+          png: shot.png,
+          width: size.width,
+          height: size.height,
+        })),
+      );
+      await mkdir(dirname(options.sheet), { recursive: true });
+      await writeFile(options.sheet, sheetPng);
+      return { ...report, sheet: options.sheet };
+    }
+    return report;
+  });
 }
 
 function hasProbeOrFrame(script: Script): boolean {
@@ -264,7 +297,7 @@ async function runCheck(
   url: string,
   script: Script,
   viewport?: Viewport,
-): Promise<CheckReport> {
+): Promise<{ readonly report: CheckReport; readonly shots: readonly Shot[] }> {
   const [reference, fast, virtual] = await Promise.all([
     realSession(browser, url, script, true, viewport),
     realSession(browser, url, script, false, viewport),
@@ -273,7 +306,10 @@ async function runCheck(
   const slow = summary(reference, script);
   const overlapping = summary(fast, script, reference);
   if (virtual === undefined)
-    return { clean: cleanOf(slow) && cleanOf(overlapping), slow, overlapping };
+    return {
+      report: { clean: cleanOf(slow) && cleanOf(overlapping), slow, overlapping },
+      shots: [],
+    };
   const probeErrors = virtual.errors;
   const report: { -readonly [K in keyof CheckReport]: CheckReport[K] } = {
     clean: cleanOf(slow) && cleanOf(overlapping) && probeErrors.length === 0,
@@ -299,24 +335,49 @@ async function runCheck(
     report.probes = probes;
   }
   if (probeErrors.length > 0) report.probeErrors = probeErrors;
-  return report;
+  return { report, shots: virtual.shots ?? [] };
 }
 
 /** Plays `checkPage` at each viewport size, clean when every size is clean. */
-export function checkPageSizes(
+export async function checkPageSizes(
   root: string,
   path: string,
   script: Script,
   sizes: readonly Viewport[],
+  options?: { readonly sheet?: string },
 ): Promise<SizedReport<CheckReport>> {
+  if (options?.sheet !== undefined && !hasFrame(script))
+    throw new TypeError("gerak: --sheet needs a frame step in the script");
   return withBrowser(root, async (browser, served) => {
     const url = new URL(path, served.url).href;
     const results: Record<string, CheckReport> = {};
+    const tiles: {
+      readonly label: string;
+      readonly png: Buffer;
+      readonly width: number;
+      readonly height: number;
+    }[] = [];
     let clean = true;
     for (const viewport of sizes) {
-      const report = await runCheck(browser, url, script, viewport);
-      results[`${viewport.width}x${viewport.height}`] = report;
+      const { report, shots } = await runCheck(browser, url, script, viewport);
+      const key = `${viewport.width}x${viewport.height}`;
+      results[key] = report;
       if (!report.clean) clean = false;
+      if (options?.sheet !== undefined) {
+        for (const shot of shots)
+          tiles.push({
+            label: `${key} · ${shot.label}`,
+            png: shot.png,
+            width: viewport.width,
+            height: viewport.height,
+          });
+      }
+    }
+    if (options?.sheet !== undefined && tiles.length > 0) {
+      const sheetPng = await contactSheet(browser, tiles);
+      await mkdir(dirname(options.sheet), { recursive: true });
+      await writeFile(options.sheet, sheetPng);
+      return { clean, sizes: results, sheet: options.sheet };
     }
     return { clean, sizes: results };
   });
@@ -462,7 +523,16 @@ export async function renderPage(
         await writeFile(join(options.out, `frame-${String(index).padStart(5, "0")}.png`), png);
       });
       if (options.sheet !== undefined && picked.length > 0) {
-        const sheetPng = await contactSheet(browser, picked, options.width, options.height);
+        const sheetPng = await contactSheet(
+          browser,
+          picked.map((tile) => ({
+            label: `frame-${String(tile.index).padStart(5, "0")} · ${tile.ms} ms`,
+            png: tile.png,
+            width: options.width,
+            height: options.height,
+          })),
+          true,
+        );
         await mkdir(dirname(options.sheet), { recursive: true });
         await writeFile(options.sheet, sheetPng);
       }

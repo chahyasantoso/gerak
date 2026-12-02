@@ -26,6 +26,7 @@ export type {
   Script,
   Seen,
   Session,
+  Shot,
   Step,
   Viewport,
 } from "./page.ts";

@@ -63,12 +63,19 @@ export interface Probe {
   readonly seen: Readonly<Record<string, ProbeEntry>>;
 }
 
+export interface Shot {
+  readonly label: string;
+  readonly at: number;
+  readonly png: Buffer;
+}
+
 export interface Session {
   readonly frames: readonly Frame[];
   readonly settled: readonly Seen[];
   readonly errors: readonly string[];
   readonly idleFrames?: number;
   readonly probes?: readonly Probe[];
+  readonly shots?: readonly Shot[];
 }
 
 const WEBGL_ARGS = [
@@ -560,6 +567,7 @@ export async function virtualSession(
     const frames: Frame[] = [];
     const settled: Seen[] = [];
     const probes: Probe[] = [];
+    const shots: Shot[] = [];
     const frameStep = 1000 / fps;
     let drawn = 0;
     const drawUntil = async (time: number): Promise<void> => {
@@ -669,8 +677,11 @@ export async function virtualSession(
             probes.push({ label: step.label, at, seen });
             break;
           }
-          case "frame":
+          case "frame": {
+            const png = await page.screenshot({ type: "png" });
+            shots.push({ label: step.label, at, png });
             break;
+          }
         }
       }
       at += settle;
@@ -678,7 +689,10 @@ export async function virtualSession(
       settled.push(await readSeen(page, script));
     }
     await page.evaluate(() => new Promise((resolve) => setTimeout(resolve, 0)));
-    return probes.length > 0 ? { frames, settled, errors, probes } : { frames, settled, errors };
+    const session: { -readonly [K in keyof Session]: Session[K] } = { frames, settled, errors };
+    if (probes.length > 0) session.probes = probes;
+    if (shots.length > 0) session.shots = shots;
+    return session;
   } finally {
     await page.close();
   }
@@ -760,24 +774,35 @@ export async function render(
   }
 }
 
+function escapeHtml(text: string): string {
+  return text
+    .replaceAll("&", "&amp;")
+    .replaceAll("<", "&lt;")
+    .replaceAll(">", "&gt;")
+    .replaceAll('"', "&quot;");
+}
+
 /** Combines sampled frame screenshots into one labelled PNG grid. */
 export async function contactSheet(
   browser: Browser,
-  tiles: readonly { readonly index: number; readonly ms: number; readonly png: Buffer }[],
-  width: number,
-  height: number,
+  tiles: readonly {
+    readonly label: string;
+    readonly png: Buffer;
+    readonly width: number;
+    readonly height: number;
+  }[],
+  deterministic = false,
 ): Promise<Buffer> {
-  if (!(width > 0 && height > 0))
-    throw new RangeError("gerak: contactSheet width and height must be above 0");
   const cols = Math.min(3, Math.max(1, tiles.length));
   const tileW = 420;
-  const tileH = Math.max(80, Math.round((tileW * height) / width));
   const sheetW = cols * (tileW + 12) + 12;
   const cells = tiles
-    .map(
-      (tile) =>
-        `<div class="cell"><div class="label">frame-${String(tile.index).padStart(5, "0")} · ${tile.ms} ms</div><img src="data:image/png;base64,${tile.png.toString("base64")}" width="${tileW}" height="${tileH}" /></div>`,
-    )
+    .map((tile) => {
+      if (!(tile.width > 0 && tile.height > 0))
+        throw new RangeError("gerak: contactSheet width and height must be above 0");
+      const tileH = Math.max(80, Math.round((tileW * tile.height) / tile.width));
+      return `<div class="cell"><div class="label">${escapeHtml(tile.label)}</div><img src="data:image/png;base64,${tile.png.toString("base64")}" width="${tileW}" height="${tileH}" /></div>`;
+    })
     .join("");
   const html = `<!doctype html><html><head><style>body{margin:0;background:#0b1120;color:#e2e8f0;font:12px/1.4 monospace}.grid{display:grid;grid-template-columns:repeat(${cols},${tileW}px);gap:12px;padding:12px;width:max-content}.cell{display:flex;flex-direction:column;gap:4px}.label{white-space:nowrap}img{display:block;object-fit:contain;background:#020617;outline:1px solid #334155}</style></head><body><div class="grid">${cells}</div></body></html>`;
   const page = await browser.newPage({
@@ -792,6 +817,7 @@ export async function contactSheet(
       Math.max(1, Math.ceil(document.documentElement.scrollHeight)),
     );
     await page.setViewportSize({ width: sheetW, height: sheetH });
+    if (!deterministic) return await page.screenshot({ type: "png" });
     const cdp = await page.context().newCDPSession(page);
     await warmupFrame(cdp, 1000 / 60);
     return await captureFrame(cdp, 1000, 1000 / 60);

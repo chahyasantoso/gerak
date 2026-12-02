@@ -339,10 +339,12 @@ with no leading slash. Each command exits 0 when clean, and its check is enough:
   `settle` ms (default 2500). A step is `[selector, ms]` (a click `ms` after the step before),
   `{ "click": selector, "after": ms }`, `{ "hover": selector, "after": ms }`,
   `{ "scroll": share, "after": ms, "ms": ms }`, which scrolls the page evenly to `share` (0 to 1) of its scroll range
-  over `ms` (default 1000) before the next step, or `{ "probe": label, "after": ms }`; `after` defaults to 0. Probes
+  over `ms` (default 1000) before the next step, `{ "probe": label, "after": ms }`, or `{ "frame": label, "after": ms }`; `after` defaults to 0. Probes
   are taken on virtual time at 60 fps at that moment of the script; `check` prints `probes` by label, each followed
   element and Three.js object, shown or hidden, with `x`, `y`, `width`, `height` (CSS px), `opacity` (multiplied by
-  its ancestors' on the DOM) and `hidden`. A scrolled page is checked by scrolling it down and back:
+  its ancestors' on the DOM) and `hidden`. A frame step takes a viewport screenshot at that moment (on the same virtual
+  time as probes), and `--sheet sheet.png` writes every frame of the script into one labelled PNG (with `--sizes`,
+  every size's, labelled by size). A scrolled page is checked by scrolling it down and back:
   `[[{ "scroll": 1, "ms": 1500 }], [{ "scroll": 0, "ms": 1500 }]]`. A jump is a move above `jump` px
   (default 40) between frames, plus however far the page scrolled between them; settling elsewhere is beyond `near`
   px (default 8). The page is 1280 by 800, and each clicked or hovered element must be inside it when its step runs.
