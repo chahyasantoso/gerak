@@ -346,5 +346,21 @@ describe("E39: engine.smooth", () => {
     expect(() => b.engine.smooth(foreign)).toThrow(TypeError);
     expect(() => Reflect.apply(b.engine.smooth, b.engine, [smoothed])).toThrow(TypeError);
     expect(calls).toEqual([]);
+    // Ids so far: the source 0, the smoothed value 1; a refused smooth takes none.
+    expect(b.engine.element({ name: "next" }, REST).id).toBe(2);
+  });
+
+  it("refuses a change whose move returns null for the smoothed number, keeping the run", () => {
+    const b = bench();
+    const node: Node = { name: "changed" };
+    const source = b.engine.value(80);
+    const smoothed = b.engine.smooth(source);
+    const until: Move<{ readonly until: number }> = (t, _start, params) =>
+      t > params.until ? null : { x: t };
+    const run = b.engine.element(node, REST).run(until, { until: 100 }, { time: smoothed });
+    b.clock.to(16);
+    expect(() => run.change({ until: 50 })).toThrow(/scrub/);
+    b.clock.to(32);
+    expect(read(b, node, "x", 32, REST)).toBe(80);
   });
 });

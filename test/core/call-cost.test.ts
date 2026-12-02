@@ -175,4 +175,48 @@ describe("E40: a call costs what it can change", () => {
       framesOf(setup, (made) => made.node, set, takeOver),
     );
   });
+
+  it("a takeover above a lane weighted by a value and a set of that value at one time draw the same in either order", () => {
+    const setup = (engine: Engine<Particle>) => {
+      const node = { i: 0 };
+      const value = engine.value(0);
+      const element = engine.element(node, { x: 0 });
+      element.lane("lift", { mode: "add", weight: value });
+      element.run(easeTo, { to: { x: 100 }, ms: 1 }, { lane: "lift" });
+      element.lane("top", { mode: "replace", order: 9 });
+      return { node, value, element };
+    };
+    const set = ({ value }: ReturnType<typeof setup>): void => value.set(1);
+    const takeOver = ({ element }: ReturnType<typeof setup>): void => {
+      element.run(easeTo, { to: { x: 0 }, ms: 50 }, { lane: "top" });
+    };
+    expect(framesOf(setup, (made) => made.node, takeOver, set)).toEqual(
+      framesOf(setup, (made) => made.node, set, takeOver),
+    );
+  });
+
+  it("a set whose learning drops a throwing run relearns every element", () => {
+    const clock = createManualClock(0);
+    const writer = createCollectingWriter<Particle>(clock);
+    const engine = createEngine({ clock, writer });
+    const unrelated = engine.value(0);
+    const node = { i: 0 };
+    const element = engine.element(node, { x: 0 });
+    element.lane("mid", { mode: "replace", order: 1 });
+    element.lane("top", { mode: "replace", order: 2 });
+    element.run(
+      (t: number) => {
+        if (t >= 6 && t <= 8) throw new Error("boom");
+        return { x: 50 };
+      },
+      null,
+      { at: 0 },
+    );
+    element.run(easeTo, { to: { x: 100 }, ms: 100 }, { lane: "mid", at: 10 });
+    element.run((t: number) => (t > 1 ? null : { y: 1 }), null, { lane: "top", at: 7 });
+    clock.set(10);
+    expect(() => unrelated.set(1)).toThrow("boom");
+    clock.to(10);
+    expect(writer.poseAt(node, 10)).toEqual({ x: 0, y: 1 });
+  });
 });

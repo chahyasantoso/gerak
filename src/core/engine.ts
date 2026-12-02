@@ -104,16 +104,23 @@ export function createEngine<N>(options: EngineOptions<N>): Engine<N> {
       }
     };
 
-  const noNull =
-    (step: Step): Step =>
-    (t, start) => {
-      const pose = step(t, start);
-      if (pose === null)
-        throw new RangeError(
-          "gerak: a move on a smoothed value must not return null; wrap it with scrub",
-        );
-      return pose;
-    };
+  /** The step a run on `time` takes: on a smoothed value, a move that returns null throws. */
+  const stepOn = (time: ValueState | undefined, step: Step): Step => {
+    if (time === undefined) return step;
+    switch (time.kind) {
+      case "set":
+        return step;
+      case "smooth":
+        return (t, start) => {
+          const pose = step(t, start);
+          if (pose === null)
+            throw new RangeError(
+              "gerak: a move on a smoothed value must not return null; wrap it with scrub",
+            );
+          return pose;
+        };
+    }
+  };
 
   const emit = (call: Call<N>): void => {
     for (const listener of listeners) listener(call);
@@ -150,11 +157,20 @@ export function createEngine<N>(options: EngineOptions<N>): Engine<N> {
     }
   };
 
+  const weightSettling = (weight: LaneWeight, now: number): boolean => {
+    switch (weight.kind) {
+      case "fixed":
+        return false;
+      case "value":
+        return settling(weight.value, now);
+    }
+  };
+
   const active = (element: ElementState<N>, now: number): boolean => {
     if (element.written === undefined || element.removing) return true;
     for (const lane of lanesInOrder(element)) {
       if (
-        (lane.weight.kind === "value" && settling(lane.weight.value, now)) ||
+        weightSettling(lane.weight, now) ||
         envelopeAt(lane.events, now, lane.epoch).fading ||
         lane.events.some((event) => event.at > now)
       )
@@ -211,12 +227,8 @@ export function createEngine<N>(options: EngineOptions<N>): Engine<N> {
     return run;
   };
 
-  const recover = <T>(
-    now: number,
-    work: () => T,
-    onError: (error: unknown) => void,
-    relearnAfterDrop: boolean,
-  ): T => {
+  /** Runs `work`; when a move throws, drops its run, relearns every element and runs `work` again. */
+  const recover = <T>(now: number, work: () => T, onError: (error: unknown) => void): T => {
     while (true) {
       failed = undefined;
       try {
@@ -228,7 +240,6 @@ export function createEngine<N>(options: EngineOptions<N>): Engine<N> {
         onError(error);
         while (bad !== undefined) {
           drop(bad);
-          if (!relearnAfterDrop) break;
           try {
             relearn(now);
             break;
@@ -257,7 +268,7 @@ export function createEngine<N>(options: EngineOptions<N>): Engine<N> {
         leaving.push(element);
         continue;
       }
-      const pose = recover(now, () => compose(element, now), onError, true);
+      const pose = recover(now, () => compose(element, now), onError);
       if (element.written === undefined || !samePose(pose, element.written)) {
         writer.write(element.node, pose);
         element.written = pose;
@@ -267,14 +278,14 @@ export function createEngine<N>(options: EngineOptions<N>): Engine<N> {
         const exit = element.exit.runs[0];
         return exit !== undefined && moving(element, exit, now);
       };
-      if (element.removing && !recover(now, exitMoving, onError, true)) {
+      if (element.removing && !recover(now, exitMoving, onError)) {
         leaving.push(element);
         continue;
       }
-      if (recover(now, () => active(element, now), onError, true)) again = true;
+      if (recover(now, () => active(element, now), onError)) again = true;
     }
     for (const element of leaving) detach(element);
-    for (const element of elements) recover(now, () => prune(element, now - 1), onError, true);
+    for (const element of elements) recover(now, () => prune(element, now - 1), onError);
     horizon = now - 1;
     if (dirty) {
       dirty = false;
@@ -356,7 +367,7 @@ export function createEngine<N>(options: EngineOptions<N>): Engine<N> {
       run.segments.push({
         kind: "move",
         from: startAt,
-        step: guard(run, time?.kind === "smooth" ? noNull(step) : step),
+        step: guard(run, stepOn(time, step)),
         learned: undefined,
       });
       insertRun(lane, run);
@@ -389,7 +400,14 @@ export function createEngine<N>(options: EngineOptions<N>): Engine<N> {
         if (!live()) return;
         const now = settleBefore();
         declare(state, name, lane.mode, lane.order, weight);
-        if (weight?.kind === "value") use(state, weight.value);
+        if (weight !== undefined)
+          switch (weight.kind) {
+            case "fixed":
+              break;
+            case "value":
+              use(state, weight.value);
+              break;
+          }
         relearn(now, around(state));
         schedule();
       },
@@ -453,10 +471,9 @@ export function createEngine<N>(options: EngineOptions<N>): Engine<N> {
             if (runState === undefined || runState.dropped || !live()) return;
             const now = settleBefore();
             const saved = [...runState.segments];
-            const rawStep: Step = (t, start) => move(t, start, next, own);
             const step: Step = guard(
               runState,
-              runState.time?.kind === "smooth" ? noNull(rawStep) : rawStep,
+              stepOn(runState.time, (t, start) => move(t, start, next, own)),
             );
             if (now < runState.startAt) {
               runState.segments = [
@@ -544,7 +561,6 @@ export function createEngine<N>(options: EngineOptions<N>): Engine<N> {
             settleBefore();
           },
           onError,
-          false,
         );
         const previous = valueAt(state, now);
         setValue(state, now, n, now - 200);
@@ -555,7 +571,6 @@ export function createEngine<N>(options: EngineOptions<N>): Engine<N> {
             for (const element of using) endValueRuns(element, state, now, previous);
           },
           onError,
-          true,
         );
         const changed = new Set<ElementState<N>>([...using, ...readers]);
         for (const child of state.smoothed)
@@ -566,7 +581,6 @@ export function createEngine<N>(options: EngineOptions<N>): Engine<N> {
             relearn(now, changed);
           },
           onError,
-          false,
         );
         schedule();
         if (caught !== undefined) throw caught.error;
@@ -579,8 +593,12 @@ export function createEngine<N>(options: EngineOptions<N>): Engine<N> {
 
   const smooth = (source: Value, smoothOptions: SmoothOptions = {}): Signal => {
     const sourceState = stateOf(source);
-    if (sourceState.kind !== "set")
-      throw new TypeError("gerak: smooth source must be a value, not a smoothed value");
+    switch (sourceState.kind) {
+      case "set":
+        break;
+      case "smooth":
+        throw new TypeError("gerak: smooth source must be a value, not a smoothed value");
+    }
     const stiffness = smoothOptions.stiffness ?? SPRING_STIFFNESS;
     const damping = smoothOptions.damping ?? SPRING_DAMPING;
     if (
