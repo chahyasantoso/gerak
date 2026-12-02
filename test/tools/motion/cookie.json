@@ -1,0 +1,34 @@
+{
+  "bursts": [
+    [
+      { "call": "point", "args": [640, 360] },
+      { "call": "point", "args": [0, 0], "after": 200 },
+      { "call": "point", "args": [1280, 720], "after": 50 },
+      { "sweep": "scroll", "from": 0, "to": 1440, "ms": 1200, "after": 100 },
+      { "probe": "hand-off" }
+    ],
+    [
+      { "sweep": "scroll", "from": 1440, "to": 3600, "ms": 2000 },
+      { "call": "dot", "args": [1], "after": 100 },
+      { "call": "dot", "args": [3], "after": 300 },
+      { "probe": "flavours", "after": 1000 }
+    ],
+    [{ "sweep": "scroll", "from": 3600, "to": 4320, "ms": 700 }],
+    [
+      { "call": "add", "args": [0, 2.6, 0.9] },
+      { "call": "add", "args": [1, 2.6, 0.6], "after": 50 },
+      { "call": "add", "args": [2, 2.6, 0.3], "after": 50 },
+      { "call": "add", "args": [3, 2.6, 0.0], "after": 50 },
+      { "call": "add", "args": [0, 2.6, 0.9], "after": 50 },
+      { "call": "add", "args": [1, 2.6, 0.6], "after": 50 },
+      { "call": "remove", "args": [1, 2.9, 0.6], "after": 50 },
+      { "call": "add", "args": [2, 2.6, 0.3], "after": 50 },
+      { "probe": "filled", "after": 1500 }
+    ],
+    [{ "call": "seal" }, { "probe": "sealed", "after": 2700 }],
+    [
+      { "call": "remove", "args": [0, 2.9, 0.9] },
+      { "call": "point", "args": [300, 200], "after": 100 }
+    ]
+  ]
+}

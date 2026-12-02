@@ -349,7 +349,69 @@ same motion at 60 Hz, 144 Hz or on a slow machine. `engine.onCall(fn)` sees ever
   (`detached`) and `flush` (`flushes`) with `clock.now()`, plus `poseAt(node, time)` for the latest pose written at
   or before `time`.
 
+## Checking the motion
+
+Put the motion in one module the page imports, and check it on numbers with no browser:
+`npx gerak check motion.js script.json` (`.mjs` and `.ts` too). It plays the module on a manual clock in Node,
+reads the poses the engine writes at exact frame times, prints JSON and exits 0 when `"clean": true`. A pose
+depends only on the calls and their times, so nothing on a screen is read and no slow frame is misjudged.
+
+```js
+// motion.js: no document, window or Three.js; the page calls the inputs from its events
+export default function motion({ engine, clock, node }) {
+  const scroll = engine.value(0);
+  const jar = engine.element(node("jar"), { x: 0, y: 0 });
+  jar.run((s) => ({ x: s / 100 }), {}, { time: scroll });
+  return {
+    scroll: (y) => scroll.set(y),
+    add: (flavour, x, y) => {
+      const cookie = engine.element(node("jar-cookie", { flavour }), { x, y });
+      cookie.run(arc, { to: { x: 0, y: 0.24 }, ms: 620, height: -1.6 });
+    },
+  };
+}
+```
+
+- The default export takes `{ engine, clock, node }` and returns its inputs: functions the page calls from its
+  events with plain numbers and strings. `node(name, props?)` is the node a pose is written to: in the page, the
+  real one for that name (a DOM element, a Three.js object, a particle); in the check, a token. The second node of
+  one name is reported as `name#2`, the third `name#3`. The type is `Motion` from `gerak`.
+- The module reads no browser global; reading one is an error in the report. It is imported again for each pass,
+  so its top-level state starts fresh, but a module it imports is shared between passes.
+- The script is `{ "bursts": [[step, ...], ...], "settle": 3000, "limits": {...} }`. A step is
+  `{ "call": input, "args": [...], "after": ms }`, which calls the input once;
+  `{ "sweep": input, "from": n, "to": n, "ms": ms, "args": [...], "after": ms }`, which calls it every 1/60 s over
+  `ms` with a number going evenly from `from` to `to`, then `args` (a scroll or a drag); or
+  `{ "probe": label, "after": ms }`. `after` defaults to 0 and `args` to none. After each burst the check waits for
+  every motion to rest, at most `settle` ms (default 3000).
+- It plays three passes. The slow pass waits for rest, at most `settle` ms, before each step after a burst's first;
+  the overlapping pass takes each step `after` ms after the one before; the half-rate pass makes the overlapping
+  pass's calls at their exact times and draws at 30 fps instead of 60.
+- The report: `jumps`, steps in the slow or overlapping pass that jump (below), one line for each element and key
+  group with the count, the largest and the time of the first; `settledOff`, elements whose pose at the end of a
+  burst differs between the slow and the overlapping pass, or that are missing in one (an element still moving
+  when `settle` runs out is not compared); `frameRate`, elements whose pose differs between 60 and 30 fps at a
+  shared frame time (`Math.random()`, `performance.now()` or counting frames in a move); `errors`, from loading
+  the module, an input that throws, an input the module does not return, or a `limits` name that matches no
+  element; `stillMoving`, the elements moving when the last wait ran out, which does not decide `clean`; and
+  `probes`, the overlapping pass's poses at each probe, by label and element name. `clean` is true when `jumps`,
+  `settledOff`, `frameRate` and `errors` are empty.
+- Keys are judged in groups: `x`, `y`, `z` and `depth` as one distance; `rotate`, `rotateX` and `rotateY` as the
+  angle of the one rotation between two poses, the short way round; `scale`, `scaleX`, `scaleY` and `scaleZ` as
+  one distance; every other key alone. A step of a group is a jump when it is over the group's limit and over 3
+  times the element's steps just before and after it, the rule the browser check uses. The limit is
+  `limits[name][group]` (`{ "jar-cookie": { "position": 0.3 } }`, by the name without its `#n`), or else 5% of
+  the farthest the group gets from where it was first drawn in that stretch. A step where the element's `opacity`
+  is below 0.05 on either frame is no jump outside `opacity`, and the keys in `limits[name].steps`
+  (`{ "card": { "steps": ["z"] } }`) change in whole steps and are never jumps.
+- The check reads the module, not the page: the page shows this motion only when its events call these inputs
+  with these numbers. `npx gerak check . index.html clicks.json --sheet sheet.png` with `frame` steps shows the
+  page's looks and wiring.
+
 ## Checking a page
+
+The motion is checked from its module (Checking the motion); the commands below play the page in Chromium for what
+numbers cannot show, the looks and the wiring, and for a page whose motion is not in a module.
 
 `npx gerak` drives Chromium through `playwright-core`. Pass the folder and the page's path in it, `index.html`
 with no leading slash. Each command exits 0 when clean, and its check is enough: write no other browser test.

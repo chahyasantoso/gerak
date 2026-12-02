@@ -39,7 +39,7 @@ invariant, single owner and test.
 | D18 | No tool reads poses or takes frames after script steps (motion5's `probe`, `frames`) | `engine.md` (Checking a page) | Built |
 | D19 | No tool lists an element's running moves (motion5's `read`) | plan only | Measure first |
 | D20 | No tool measures dropped frames on the real clock (motion5's `fps`) | plan only | Measure first |
-| D21 | `gerak check` reports jumps the scroll explains when frames are slow or the scroll is fast | `engine.md` (Checking a page) | Build next |
+| D21 | `gerak check` reports jumps the scroll explains when frames are slow or the scroll is fast | `engine.md` (Checking a page) | Built |
 
 ## Build next
 
@@ -73,7 +73,7 @@ neighbouring steps, and `check` takes that rule, so one definition of a jump ser
 
 Status:
 
-- [ ] Built and merged. With it, `check` reports no jump on either `gerak` cookie page, matching the scorer.
+- [x] Built and merged. With it, `check` reports no jump on either `gerak` cookie page, matching the scorer.
 - [ ] The cookie re-run repeated, one arm at a time.
 
 ### D1: 3D transforms on DOM elements

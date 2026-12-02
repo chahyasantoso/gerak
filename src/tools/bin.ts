@@ -9,12 +9,16 @@ import {
   replayPageSizes,
 } from "./commands.ts";
 import { closestNames, docEntries, docEntry } from "./docs.ts";
+import { checkMotion, parseMotionScript } from "./motion.ts";
 import type { Viewport } from "./page.ts";
+
+const MOTION_MODULE = /\.(?:m?js|ts)$/;
 
 const COMMANDS = ["render", "replay", "check", "docs"] as const;
 type Command = (typeof COMMANDS)[number];
 
 const USAGE = `usage: gerak <render | replay | check | docs>
+  gerak check <motion.js|.mjs|.ts> <script.json>   play the motion module on numbers; report jumps, settle and frame rate
   gerak check <folder> <page> <script.json> [--sizes WxH,WxH] [--sheet sheet.png]   play slow and overlapping; report jumps
   gerak replay <folder> <page> <script.json> [--sizes WxH,WxH]   play on virtual time at 60 and 30 fps; compare
   gerak render <folder> <page> --ms <n> [--fps 30] [--out frames] [--size 1280x720] [--verify] [--loop] [--sheet sheet.png]
@@ -113,7 +117,13 @@ async function main(args: readonly string[]): Promise<number> {
       return 1;
     }
     case "check": {
-      if (folder === undefined || page === undefined || scriptFile === undefined) break;
+      if (folder === undefined || page === undefined) break;
+      if (scriptFile === undefined) {
+        if (!MOTION_MODULE.test(folder)) break;
+        const report = await checkMotion(folder, parseMotionScript(await readFile(page, "utf8")));
+        console.log(JSON.stringify(report, null, 2));
+        return report.clean ? 0 : 1;
+      }
       const script = await readScript(scriptFile);
       const sizes = sizesFlag(args);
       const sheet = flag(args, "sheet");

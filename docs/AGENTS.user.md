@@ -6,7 +6,9 @@ This project moves its elements with gerak.
   entry of it again. It is the only document; there is nothing else in the package to read or search.
 - Make every motion with gerak: one engine per page, one `engine.element` per moving node, and a run for each
   movement the app decides on. Never set `transform` or `opacity` yourself on a node the engine moves.
-- Check the page with the one command `engine.md` names for it (`npx gerak check` for a page with clicks or scrolling,
-  with `--sheet sheet.png` when the script has `frame` steps, or `npx gerak render ... --verify --sheet sheet.png` for
-  a reel) and fix what it reports. It runs in Chromium; write no other browser test or verification script, and inspect
-  only `sheet.png` visually unless it shows a defect.
+- Put the motion in one module the page imports and wires its events to (Checking the motion in `engine.md`). Check
+  it with `npx gerak check motion.js script.json` after each change and fix what it reports; it runs in about a
+  second, with no browser.
+- Look at the page once it moves right: `npx gerak check . index.html clicks.json --sheet sheet.png` with `frame`
+  steps, or `npx gerak render ... --verify --sheet sheet.png` for a reel. Write no other browser test or verification
+  script, and inspect only `sheet.png` visually unless it shows a defect.
