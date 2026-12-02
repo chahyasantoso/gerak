@@ -164,12 +164,19 @@ times) and `frames --at` (a PNG per time and one labelled sheet).
 **Spec.** An agent checking its page asks for numbers and pictures at named moments of its own script, and gets them
 from the same run `check` makes.
 
-- **Probe.** A script step `{ "probe": "<label>" }` records, at that moment, every followed DOM element and Three.js
-  object (D15): centre in CSS px, size, opacity, hidden. `check` prints them by label in its JSON, numbers only.
-- **Frames.** A script step `{ "frame": "<label>" }` captures the page at that moment; `check --sheet <file>` writes
-  all of them as one labelled sheet, so a run reads one image.
-- **One session.** Probes and frames ride the virtual session `check` already runs: one server, one browser, the
-  same steps and virtual time; no second loader.
+- **Probe.** A script step `{ "probe": "<label>", "after": ms }` records, at that moment, every followed DOM element
+  and Three.js object, shown or hidden: centre `x`, `y` and `width`, `height` in CSS px, `opacity`, `hidden`. A DOM
+  element's opacity multiplies its ancestors'; a Three.js object's size is its world bounding box projected onto the
+  canvas, and its opacity the last one the writer wrote (1 when none), so D15's reader returns these too. `check`
+  prints `probes` by label in its JSON, numbers rounded to 0.1.
+- **Frame.** A step `{ "frame": "<label>", "after": ms }` takes a viewport screenshot at that moment;
+  `check --sheet <file>` writes all of them as one sheet, each tile labelled with its label (and its size under
+  `--sizes`). `contactSheet` stays the one sheet owner and takes a label and size per tile; `render --sheet` passes
+  `frame-00012 · 400 ms` as before.
+- **One session.** `check`'s two sessions run on real time, so their moments are not exact. When a script has probe
+  or frame steps, `check` adds one `virtualSession` at 60 fps beside them, on the same browser and server, and takes
+  both there, after the frames drawn up to that moment; that session's frames decide nothing else. The real sessions
+  wait out a probe or frame step's `after` (unchanged by `slow`) and do nothing at it. Labels are unique per kind.
 
 | # | Invariant | Owner | Test |
 | --- | --- | --- | --- |
