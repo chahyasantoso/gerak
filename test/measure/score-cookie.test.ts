@@ -30,6 +30,7 @@ interface ScoreReport {
   readonly worstJumps: readonly {
     readonly name: string;
     readonly px: number;
+    readonly prev: readonly [number, number];
     readonly at: number;
   }[];
   readonly checkpoints: readonly CheckpointResult[];
@@ -41,6 +42,7 @@ interface FixtureOptions {
   readonly noPointerSmooth?: boolean;
   readonly randomCrumbs?: boolean;
   readonly halfRoll?: boolean;
+  readonly restartDot?: boolean;
 }
 
 function isRecord(value: unknown): value is Record<string, unknown> {
@@ -72,11 +74,15 @@ function parseReport(raw: string): ScoreReport {
       !isRecord(j) ||
       typeof j.name !== "string" ||
       typeof j.px !== "number" ||
-      typeof j.at !== "number"
+      typeof j.at !== "number" ||
+      !Array.isArray(j.prev) ||
+      j.prev.length !== 2 ||
+      typeof j.prev[0] !== "number" ||
+      typeof j.prev[1] !== "number"
     ) {
       throw new TypeError("invalid jump entry");
     }
-    return { name: j.name, px: j.px, at: j.at };
+    return { name: j.name, px: j.px, prev: [j.prev[0], j.prev[1]] as const, at: j.at };
   });
   const checkpoints = data.checkpoints.map((c) => {
     if (
@@ -266,7 +272,13 @@ function fixtureHtml(options: FixtureOptions): string {
       }
 
       for (let k = 0; k < 4; k += 1) {
-        document.querySelector('[data-part="dot-' + k + '"]').addEventListener("click", () => setSelected(k));
+        document.querySelector('[data-part="dot-' + k + '"]').addEventListener("click", () => {
+          if (OPTIONS.restartDot) {
+            activeA = 0;
+            velA = 0;
+          }
+          setSelected(k);
+        });
       }
 
       const jarCookies = [];
@@ -407,7 +419,7 @@ function fixtureHtml(options: FixtureOptions): string {
           setSelected(zone);
         }
 
-        [activeA, velA] = spring(activeA, velA, selectedFlavour, 4.6, dt);
+        [activeA, velA] = spring(activeA, velA, selectedFlavour, 8.5, dt);
 
         // Jar position & pointer tilt
         const uHand = smoothstep(720, 1440, s);
@@ -482,8 +494,9 @@ function fixtureHtml(options: FixtureOptions): string {
             } else if (OPTIONS.instantAdd) {
               c.mesh.position.copy(c.startPos);
             } else {
-              const arcY = mix(c.startPos.y, targetY, u) + 4 * u * (1 - u) * 1.4;
-              c.mesh.position.set(mix(c.startPos.x, targetX, u), arcY, mix(c.startPos.z, targetZ, u));
+              const e = smoothstep(0, 1, u);
+              const arcY = mix(c.startPos.y, targetY, e) + 4 * e * (1 - e) * 1.8;
+              c.mesh.position.set(mix(c.startPos.x, targetX, e), arcY, mix(c.startPos.z, targetZ, e));
               if (u >= 1) {
                 c.mode = "settled";
                 c.yPos = targetY;
@@ -496,8 +509,9 @@ function fixtureHtml(options: FixtureOptions): string {
             c.mesh.position.set(jar.position.x, c.yPos, jar.position.z);
           } else if (c.mode === "exit") {
             const u = clamp((now - c.startTime) / 560, 0, 1);
-            const arcY = mix(c.startPos.y, c.endPos.y, u) + 4 * u * (1 - u) * 1.0;
-            c.mesh.position.set(mix(c.startPos.x, c.endPos.x, u), arcY, mix(c.startPos.z, c.endPos.z, u));
+            const e = smoothstep(0, 1, u);
+            const arcY = mix(c.startPos.y, c.endPos.y, e) + 4 * e * (1 - e) * 1.2;
+            c.mesh.position.set(mix(c.startPos.x, c.endPos.x, e), arcY, mix(c.startPos.z, c.endPos.z, e));
             c.mesh.material.opacity = 1 - clamp((u - 0.7) / 0.3, 0, 1);
             if (u >= 1) {
               scene.remove(c.mesh);
@@ -638,4 +652,31 @@ describe("measure/score-cookie.mjs", () => {
     expect(report.clean).toBe(false);
     expect(byName.get("roll")?.pass).toBe(false);
   });
+
+  it(
+    "catches (e) a dot click that restarts the row from flavour 0 mid-roll as a jump",
+    { timeout: 60_000 },
+    () => {
+      const { code, report } = runScorer({ restartDot: true });
+      expect(code).toBe(1);
+      expect(report.clean).toBe(false);
+      expect(report.jumps).toBeGreaterThan(0);
+      const rowJump = report.worstJumps.find((j) => j.name.startsWith("cookie-"));
+      expect(rowJump, JSON.stringify(report.worstJumps)).toBeDefined();
+      if (rowJump) {
+        expect(rowJump.px).toBeGreaterThan(3 * Math.max(rowJump.prev[0], rowJump.prev[1]));
+      }
+    },
+  );
+
+  it(
+    "(f) reports 0 jumps when the row moves 9 world units in 720 ms with a smooth spring",
+    { timeout: 60_000 },
+    () => {
+      const { code, report } = runScorer({});
+      expect(report.jumps, JSON.stringify(report.worstJumps)).toBe(0);
+      expect(report.clean).toBe(true);
+      expect(code).toBe(0);
+    },
+  );
 });

@@ -454,16 +454,27 @@ function visibleObjectsOf(frame) {
 
 function findJumps(frames) {
   const found = [];
+  const history = new Map();
   let prev = frames.length > 0 ? visibleObjectsOf(frames[0]) : new Map();
   for (let i = 1; i < frames.length; i += 1) {
     const curr = visibleObjectsOf(frames[i]);
     for (const [id, now] of curr) {
       const was = prev.get(id);
-      if (!was) continue;
-      const px = Math.hypot(now.x - was.x, now.y - was.y);
-      if (px > JUMP_LIMIT) {
-        found.push({ name: now.name, px: Math.round(px), at: Math.round(frames[i].t) });
+      if (!was) {
+        history.delete(id);
+        continue;
       }
+      const [prev2, prev1] = history.get(id) ?? [0, 0];
+      const px = Math.hypot(now.x - was.x, now.y - was.y);
+      if (px > JUMP_LIMIT && px > 3 * Math.max(prev1, prev2)) {
+        found.push({
+          name: now.name,
+          px: Math.round(px),
+          prev: [Math.round(prev1), Math.round(prev2)],
+          at: Math.round(frames[i].t),
+        });
+      }
+      history.set(id, [prev1, px]);
     }
     prev = curr;
   }
