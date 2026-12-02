@@ -919,21 +919,42 @@ describe("E45: virtualSession waits one real browser frame after each scroll ste
         `<!doctype html>
 <html>
 <body style="margin:0;height:2000px">
+  <canvas id="gl" width="1280" height="800" style="position:fixed;top:0;left:0"></canvas>
   <div data-box="a" style="position:fixed;top:10px;left:0;width:20px;height:20px;background:#000"></div>
   <script>
     const box = document.querySelector('[data-box="a"]');
+    const gl = document.getElementById("gl").getContext("webgl");
+    const compile = (type, src) => {
+      const s = gl.createShader(type);
+      gl.shaderSource(s, src);
+      gl.compileShader(s);
+      return s;
+    };
+    const prog = gl.createProgram();
+    gl.attachShader(prog, compile(gl.VERTEX_SHADER, "attribute vec2 p;void main(){gl_Position=vec4(p,0.,1.);}"));
+    gl.attachShader(prog, compile(gl.FRAGMENT_SHADER, "precision mediump float;uniform float u;void main(){float v=u;for(int i=0;i<600;i++)v=sin(v+float(i)*0.01);gl_FragColor=vec4(v,0.2,0.4,1.);}"));
+    gl.linkProgram(prog);
+    gl.useProgram(prog);
+    const buf = gl.createBuffer();
+    gl.bindBuffer(gl.ARRAY_BUFFER, buf);
+    gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1,-1,1,-1,-1,1,1,1]), gl.STATIC_DRAW);
+    const loc = gl.getAttribLocation(prog, "p");
+    gl.enableVertexAttribArray(loc);
+    gl.vertexAttribPointer(loc, 2, gl.FLOAT, false, 0, 0);
+    const uLoc = gl.getUniformLocation(prog, "u");
     let seenScroll = 0;
-    let lastDrawn = -1;
+    let lastScrollY = -1;
     window.addEventListener("scroll", () => {
       const el = document.scrollingElement;
       const range = Math.max(1, el.scrollHeight - el.clientHeight);
       seenScroll = el.scrollTop / range;
     });
     const tick = () => {
-      if (seenScroll !== lastDrawn) {
-        const until = Date.now() + 25;
-        while (Date.now() < until) {}
-        lastDrawn = seenScroll;
+      if (window.scrollY !== lastScrollY) {
+        lastScrollY = window.scrollY;
+        gl.uniform1f(uLoc, seenScroll);
+        gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
+        gl.flush();
       }
       box.style.transform = "translateX(" + (seenScroll * 400) + "px)";
       requestAnimationFrame(tick);
@@ -947,7 +968,7 @@ describe("E45: virtualSession waits one real browser frame after each scroll ste
         JSON.stringify({
           track: "[data-box]",
           name: "data-box",
-          bursts: [[{ scroll: 1, ms: 100 }]],
+          bursts: [[{ scroll: 1, ms: 300 }]],
           settle: 50,
         }),
       );
@@ -958,7 +979,7 @@ describe("E45: virtualSession waits one real browser frame after each scroll ste
           browser,
           new URL("index.html", served.url).href,
           script,
-          30,
+          60,
         );
         expect(session.errors).toEqual([]);
         const scrolled = session.frames.filter((f) => (f.scrollY ?? 0) > 0);
