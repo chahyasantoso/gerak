@@ -23,7 +23,7 @@ describe("E26: scroll, hover and post-scroll clicks in checkPage and replayPage"
       }),
     );
 
-  it("is clean scrolling 0 -> 1 -> 0 over plain, sticky, and scroll-driven elements", async () => {
+  it("is clean scrolling 0 -> 1 -> 0 over plain, scroll-driven, and sticky elements, the sticky one unpinning mid-scroll", async () => {
     const report = await checkPage(ROOT, "test/tools/pages/scroll.html", scrollScript());
 
     expect(report.clean).toBe(true);
