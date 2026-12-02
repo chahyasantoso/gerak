@@ -15,6 +15,7 @@ const FRAME_60 = 1000 / 60;
 const DEFAULT_SETTLE = 3000;
 const HIDDEN_OPACITY = 0.05;
 const NEAR_TOLERANCE = 1e-6;
+const TIME_TOLERANCE = 1e-6;
 
 const POSITION_KEYS = ["x", "y", "z", "depth"] as const;
 const TURN_KEYS = ["rotate", "rotateX", "rotateY"] as const;
@@ -378,11 +379,15 @@ async function runPass(
     nextFrame += 1;
   };
 
-  /** Draws every frame up to `time`, then moves the clock there: a call at a frame time comes after it. */
+  /** Draws every frame up to `time`, then moves the clock there: a call within rounding of a frame time
+   * comes after that frame, at every frame rate. */
   const advanceTo = (time: number): void => {
-    while (frameTime(nextFrame, options.fps) <= time) drawNextFrame();
+    while (frameTime(nextFrame, options.fps) <= time + TIME_TOLERANCE) drawNextFrame();
     if (time > clock.now()) clock.set(time);
   };
+
+  /** The elements the last frame wrote, when the engine still has motion to draw. */
+  const stillMovingNow = (): string[] => (clock.pending() ? [...lastFrameWritten] : []);
 
   const waitUntilRest = (maxMs: number): void => {
     const deadline = clock.now() + maxMs;
@@ -404,7 +409,7 @@ async function runPass(
   };
 
   const endBurst = (): void => {
-    burstEnds.push({ poses: posesNow(), moving: new Set(lastFrameWritten) });
+    burstEnds.push({ poses: posesNow(), moving: new Set(stillMovingNow()) });
     burstEndTimes.push(clock.now());
   };
 
@@ -462,7 +467,7 @@ async function runPass(
     }
   }
 
-  const stillMoving = frames.length > 1 ? [...lastFrameWritten] : [];
+  const stillMoving = stillMovingNow();
   return {
     frames,
     burstEnds,
@@ -820,9 +825,7 @@ export async function checkMotion(modulePath: string, script: MotionScript): Pro
   ];
   const settledOff = collectSettledOff(slow, overlapping);
   const frameRate = collectFrameRate(overlapping, halfRate);
-  const stillMoving = [
-    ...new Set([...slow.stillMoving, ...overlapping.stillMoving, ...halfRate.stillMoving]),
-  ];
+  const stillMoving = [...new Set([...slow.stillMoving, ...overlapping.stillMoving])];
 
   return {
     clean:

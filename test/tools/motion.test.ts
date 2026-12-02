@@ -1,3 +1,4 @@
+import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { describe, expect, it } from "vitest";
 import { checkMotion, type MotionReport, parseMotionScript } from "../../src/tools/index.ts";
@@ -163,5 +164,38 @@ describe("E56: hidden snaps, declared steps, and 3D turn wrapping", () => {
     });
     expect(snapped.clean).toBe(false);
     expect(snapped.jumps.some((line) => line.startsWith("spinner turn jumps"))).toBe(true);
+  });
+});
+
+describe("the cookie motion: the reference is clean and each scorer fault is found", () => {
+  const cookieScript: unknown = JSON.parse(
+    readFileSync(resolve("test/tools/motion/cookie.json"), "utf8"),
+  );
+
+  it("reports nothing on the reference cookie module, with every probe taken", async () => {
+    const report = await run("cookie.mjs", cookieScript);
+    const { probes, ...rest } = report;
+    expect(rest).toEqual({
+      clean: true,
+      jumps: [],
+      settledOff: [],
+      frameRate: [],
+      errors: [],
+      stillMoving: [],
+    });
+    expect(Object.keys(probes)).toEqual(["hand-off", "flavours", "filled", "sealed"]);
+  });
+
+  it.each([
+    ["cookie-snap-add.mjs", "jumps", "jar-cookie position jumps"],
+    ["cookie-raw-pointer.mjs", "jumps", "jar turn jumps"],
+    ["cookie-restart-roll.mjs", "jumps", "cookie-0 position jumps"],
+    ["cookie-hide-on-remove.mjs", "jumps", "opacity jumps"],
+    ["cookie-random-crumbs.mjs", "frameRate", "crumb differs at half rate"],
+    ["cookie-slot-by-landed.mjs", "settledOff", "jar-cookie"],
+  ] as const)("finds %s through %s", async (module, finding, text) => {
+    const report = await run(module, cookieScript);
+    expect(report.clean).toBe(false);
+    expect(report[finding].some((line) => line.includes(text))).toBe(true);
   });
 });

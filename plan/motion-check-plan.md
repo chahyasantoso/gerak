@@ -198,8 +198,9 @@ checking by hand, and cannot be gamed by timing. Each point below is how that is
 
 ## Status
 
-- [ ] E50: the jump rule in `jumps.ts`, called by the browser check.
-- [ ] E51–E54: `motion.ts` with its tests and the fixture modules, the reference cookie module among them.
-- [ ] E55: the CLI form, and the docs.
+- [x] E50: the jump rule in `jumps.ts`, called by the browser check and the motion check.
+- [x] E51–E54, E56: `motion.ts` with its tests and the fixture modules; the reference cookie module
+  (`test/tools/motion/cookie-motion.mjs`) is clean and each broken variant is found by its finding.
+- [x] E55: the CLI form (the reference cookie script runs in about 0.4 s), and the docs.
 - [ ] The cookie re-run, one arm at a time: plain, and `gerak` with the motion check.
 - [ ] Decided from it: whether the browser `check` keeps its real-time sessions.
