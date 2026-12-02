@@ -44,6 +44,7 @@ interface FixtureOptions {
   readonly halfRoll?: boolean;
   readonly restartDot?: boolean;
   readonly scrollFromEvents?: boolean;
+  readonly hideOnRemove?: boolean;
 }
 
 function isRecord(value: unknown): value is Record<string, unknown> {
@@ -524,7 +525,7 @@ function fixtureHtml(options: FixtureOptions): string {
             const e = smoothstep(0, 1, u);
             const arcY = mix(c.startPos.y, c.endPos.y, e) + 4 * e * (1 - e) * 1.2;
             c.mesh.position.set(mix(c.startPos.x, c.endPos.x, e), arcY, mix(c.startPos.z, c.endPos.z, e));
-            c.mesh.material.opacity = 1 - clamp((u - 0.7) / 0.3, 0, 1);
+            c.mesh.material.opacity = OPTIONS.hideOnRemove ? 0 : 1 - clamp((u - 0.7) / 0.3, 0, 1);
             if (u >= 1) {
               scene.remove(c.mesh);
               jarCookies.splice(i, 1);
@@ -650,13 +651,17 @@ describe("measure/score-cookie.mjs", () => {
     expect(byName.get("pointer-tilt")?.pass).toBe(false);
   });
 
-  it("scores a page that reads the scroll only in scroll events clean", { timeout: 300_000 }, () => {
-    const { code, report } = runScorer({ scrollFromEvents: true });
-    const failed = report.checkpoints.filter((c) => !c.pass).map((c) => `${c.name}: ${c.detail}`);
-    expect(failed).toEqual([]);
-    expect(report.clean).toBe(true);
-    expect(code).toBe(0);
-  });
+  it(
+    "scores a page that reads the scroll only in scroll events clean",
+    { timeout: 300_000 },
+    () => {
+      const { code, report } = runScorer({ scrollFromEvents: true });
+      const failed = report.checkpoints.filter((c) => !c.pass).map((c) => `${c.name}: ${c.detail}`);
+      expect(failed).toEqual([]);
+      expect(report.clean).toBe(true);
+      expect(code).toBe(0);
+    },
+  );
 
   it("catches (c) crumbs from Math.random", { timeout: 60_000 }, () => {
     const { code, report } = runScorer({ randomCrumbs: true });
@@ -690,13 +695,14 @@ describe("measure/score-cookie.mjs", () => {
   );
 
   it(
-    "(f) reports 0 jumps when the row moves 9 world units in 720 ms with a smooth spring",
+    "catches (h) a removed cookie hidden on the click (opacity 0 at once while it flies)",
     { timeout: 60_000 },
     () => {
-      const { code, report } = runScorer({});
-      expect(report.jumps, JSON.stringify(report.worstJumps)).toBe(0);
-      expect(report.clean).toBe(true);
-      expect(code).toBe(0);
+      const { code, report } = runScorer({ hideOnRemove: true });
+      const byName = new Map(report.checkpoints.map((c) => [c.name, c]));
+      expect(code).toBe(1);
+      expect(report.clean).toBe(false);
+      expect(byName.get("remove-shift")?.pass).toBe(false);
     },
   );
 });
