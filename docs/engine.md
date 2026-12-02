@@ -215,8 +215,8 @@ scroll.cross(0.5, (direction) => (direction === "forward" ? openPanel() : closeP
 
 ## 3D
 
-- `createThreeWriter({ render, view? })` from `gerak/three` writes `Object3D` poses (`three` is an optional peer dependency;
-  `gerak/browser` leaves it out):
+- `createThreeWriter({ render, view? })` from `gerak/three` writes `Object3D` poses (`three` is an optional peer
+  dependency; `gerak/browser` leaves it out):
   - **Rest:** the first write captures `position`, `quaternion`, `scale` and `visible`; poses are offsets from rest,
     so `engine.element(object, {})` leaves the object where the app put it.
   - **Transform:** every write sets from rest (dropped keys return to rest). `x`, `y`, `z` add to position in the
@@ -335,8 +335,8 @@ with no leading slash. Each command exits 0 when clean, and its check is enough:
   `track` selects the elements followed, by their bounding-box centres, while they have a size and opacity of 0.05
   or more; `name` is the attribute naming each one; an element with the `leaving` attribute may jump. `three` is a
   list of Three.js object names to follow (written by `createThreeWriter` with `view`), which jump and settle by the
-  same rules; `track` and `name` are optional as a pair when `three` is given. A burst is a
-  list of steps, then `settle` ms (default 2500). A step is `[selector, ms]` (a click `ms` after the step before),
+  same rules; `track` and `name` are optional as a pair when `three` is given. A burst is a list of steps, then
+  `settle` ms (default 2500). A step is `[selector, ms]` (a click `ms` after the step before),
   `{ "click": selector, "after": ms }`, `{ "hover": selector, "after": ms }` or
   `{ "scroll": share, "after": ms, "ms": ms }`, which scrolls the page evenly to `share` (0 to 1) of its scroll range
   over `ms` (default 1000) before the next step; `after` defaults to 0. A scrolled page is checked by scrolling it
