@@ -33,10 +33,10 @@ invariant, single owner and test.
 | D12 | Ticks compose every live element, settled ones too | nowhere | Measure first |
 | D13 | A removed element's entry waits in the start-time queue | nowhere | Measure first |
 | D14 | `createTimeline` and `replay` sit in `core` and `tools`, not a player layer | nowhere | Out |
-| D15 | `gerak check` cannot follow Three.js objects | plan only | Build next |
+| D15 | `gerak check` cannot follow Three.js objects | `engine.md` (3D, Checking a page) | Built |
 | D16 | Agents hand-write 3D and input plumbing that gerak exports | plan only | Build next |
 | D17 | `gerak check` may report a jump when a sticky element unpins | plan only | Measure first |
-| D18 | No tool reads poses or takes frames after script steps (motion5's `probe`, `frames`) | plan only | Build next |
+| D18 | No tool reads poses or takes frames after script steps (motion5's `probe`, `frames`) | `engine.md` (Checking a page) | Built |
 | D19 | No tool lists an element's running moves (motion5's `read`) | plan only | Measure first |
 | D20 | No tool measures dropped frames on the real clock (motion5's `fps`) | plan only | Measure first |
 
@@ -117,7 +117,7 @@ and `gerak check` reports their jumps and settling the same way.
 Status:
 
 - [x] Spec: reader, script field, invariant, owner, test.
-- [ ] Built and merged.
+- [x] Built and merged.
 
 ### D16: agents hand-write 3D and input plumbing that `gerak` exports
 
@@ -184,7 +184,7 @@ from the same run `check` makes.
 
 Status:
 
-- [ ] Built after D15 and merged.
+- [x] Built after D15 and merged.
 - [ ] Shown in the D16 cookie re-run: fewer probe scripts and image reads.
 
 ## On a brief
