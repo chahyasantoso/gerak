@@ -44,4 +44,4 @@ scorer changed after their scores were seen.
 
 - [x] Scorer rules built and its tests pass; frozen.
 - [x] E44 and E45 built with their tests.
-- [ ] Fresh arms (2 plain, 2 gerak) run, scored and recorded; one PR merged.
+- [x] Fresh arms (2 plain, 2 gerak) run, scored and recorded; one PR merged.
