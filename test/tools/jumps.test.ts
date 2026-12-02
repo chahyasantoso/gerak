@@ -1,4 +1,6 @@
 import { describe, expect, it } from "vitest";
+import { jumpsIn } from "../../src/tools/jumps.ts";
+import { buildMotionJumpSteps } from "../../src/tools/motion.ts";
 import { type Frame, jumps } from "../../src/tools/page.ts";
 
 const FRAME = 1000 / 60;
@@ -68,5 +70,15 @@ describe("E49: a jump is a step over the limit and over 3 times its neighbours' 
   it("allows the scroll between the two frames on top of the limit", () => {
     const scrolls = [0, 0, 300, 300];
     expect(jumps(framesOf([0, 0, 300, 300], { scrolls }), 40)).toEqual([]);
+  });
+
+  it("E50: runs the motion check's step builder through jumpsIn on a snap from rest and a smooth fast run", () => {
+    const snapPoses = walk([0, 0, 200, 0, 0]).map((x) => ({ x }));
+    const snapSteps = buildMotionJumpSteps(snapPoses, "position");
+    expect(jumpsIn(snapSteps)).toEqual([2]);
+
+    const smoothPoses = walk([0, 30, 60, 90, 90, 60, 30, 0]).map((x) => ({ x }));
+    const smoothSteps = buildMotionJumpSteps(smoothPoses, "position");
+    expect(jumpsIn(smoothSteps)).toEqual([]);
   });
 });

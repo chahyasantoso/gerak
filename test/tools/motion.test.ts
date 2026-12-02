@@ -1,0 +1,167 @@
+import { resolve } from "node:path";
+import { describe, expect, it } from "vitest";
+import { checkMotion, type MotionReport, parseMotionScript } from "../../src/tools/index.ts";
+
+const run = (name: string, script: unknown): Promise<MotionReport> =>
+  checkMotion(resolve("test/tools/motion", name), parseMotionScript(JSON.stringify(script)));
+
+describe("parseMotionScript", () => {
+  it("parses valid scripts with defaults and rejects invalid ones with TypeError", () => {
+    const parsed = parseMotionScript(
+      JSON.stringify({
+        bursts: [
+          [
+            { call: "go" },
+            { sweep: "scroll", from: 0, to: 100, ms: 500 },
+            { probe: "mid", after: 50 },
+          ],
+        ],
+        limits: { box: { position: 10, steps: ["z"] } },
+      }),
+    );
+    expect(parsed.settle).toBe(3000);
+    expect(parsed.bursts[0]).toHaveLength(3);
+    expect(() => parseMotionScript("{")).toThrow(TypeError);
+    expect(() => parseMotionScript(JSON.stringify({ bursts: [[{}]] }))).toThrow(TypeError);
+    expect(() =>
+      parseMotionScript(JSON.stringify({ bursts: [[{ call: "a", probe: "b" }]] })),
+    ).toThrow(TypeError);
+    expect(() =>
+      parseMotionScript(JSON.stringify({ bursts: [], limits: { box: { steps: [1] } } })),
+    ).toThrow(TypeError);
+  });
+});
+
+describe("E51: manual clock, collecting writer, probes and node naming", () => {
+  it("matches closed-form poses at a probe and numbers repeated node names", async () => {
+    const report = await run("closed-form.mjs", {
+      bursts: [[{ call: "go" }, { probe: "halfway", after: 500 }]],
+    });
+    expect(report.clean).toBe(true);
+    expect(report.probes["halfway"]?.["box"]?.["x"]).toBeCloseTo(50, 6);
+    expect(report.probes["halfway"]?.["box#2"]?.["x"]).toBe(10);
+  });
+});
+
+describe("E52: slow reference vs overlapping pass (settledOff)", () => {
+  it("is clean when slots are assigned by click order and settledOff when assigned on landing", async () => {
+    const script = {
+      bursts: [
+        [
+          { call: "add", args: [400] },
+          { call: "add", args: [100], after: 50 },
+        ],
+      ],
+    };
+    const clean = await run("slot-clean.mjs", script);
+    expect(clean.clean).toBe(true);
+    expect(clean.settledOff).toEqual([]);
+
+    const broken = await run("slot-landing.mjs", script);
+    expect(broken.clean).toBe(false);
+    expect(broken.settledOff.length).toBeGreaterThan(0);
+  });
+});
+
+describe("E53: frame-rate independence and fresh module import per pass", () => {
+  it("reports Math.random(), performance.now(), and frame-counting modules", async () => {
+    const script = { bursts: [[{ call: "go" }]] };
+
+    const randomReport = await run("random-bug.mjs", script);
+    expect(randomReport.clean).toBe(false);
+    expect(randomReport.frameRate.length).toBeGreaterThan(0);
+
+    const perfReport = await run("perf-now-bug.mjs", script);
+    expect(perfReport.clean).toBe(false);
+    expect(perfReport.frameRate.length).toBeGreaterThan(0);
+
+    const counterReport = await run("frame-counter-bug.mjs", script);
+    expect(counterReport.clean).toBe(false);
+    expect(counterReport.frameRate.length).toBeGreaterThan(0);
+  });
+
+  it("imports the module fresh for each pass so top-level state does not carry over", async () => {
+    const report = await run("top-level-state.mjs", {
+      bursts: [[{ probe: "start" }]],
+    });
+    expect(report.clean).toBe(true);
+    expect(report.probes["start"]?.["box"]?.["x"]).toBe(100);
+  });
+});
+
+describe("E54: browser globals, throwing inputs, missing inputs/limits, and settle cap", () => {
+  it("reports a browser global ReferenceError with a clear message", async () => {
+    const report = await run("browser-global.mjs", { bursts: [[]] });
+    expect(report.clean).toBe(false);
+    expect(report.errors).toContain(
+      "browser-global.mjs reads `document`, a browser global: keep the page out of the motion module",
+    );
+  });
+
+  it("reports an input that throws and an unknown input name", async () => {
+    const report = await run("throwing-input.mjs", {
+      bursts: [[{ call: "boom" }, { call: "missing" }]],
+      limits: { ghost: { position: 5 } },
+    });
+    expect(report.clean).toBe(false);
+    expect(report.errors.some((line) => line.includes("kaboom"))).toBe(true);
+    expect(report.errors.some((line) => line.includes("missing"))).toBe(true);
+  });
+
+  it("caps waits at settle for endless motion and reports stillMoving without failing clean", async () => {
+    const report = await run("endless.mjs", {
+      bursts: [[{ call: "start" }]],
+      settle: 200,
+    });
+    expect(report.clean).toBe(true);
+    expect(report.stillMoving).toContain("box");
+  });
+
+  it("does not compare an element still moving at a burst's end between the passes", async () => {
+    const report = await run("endless.mjs", {
+      bursts: [[{ call: "start" }, { call: "nudge", after: 50 }]],
+      settle: 200,
+    });
+    expect(report.settledOff).toEqual([]);
+    expect(report.stillMoving).toContain("box");
+  });
+});
+
+describe("E56: hidden snaps, declared steps, and 3D turn wrapping", () => {
+  it("ignores hidden snaps, flags visible snaps, and respects declared steps", async () => {
+    const hidden = await run("snaps.mjs", {
+      bursts: [[{ call: "hiddenSnap", after: 50 }]],
+    });
+    expect(hidden.jumps).toEqual([]);
+
+    const visible = await run("snaps.mjs", {
+      bursts: [[{ call: "visibleSnap", after: 50 }]],
+    });
+    expect(visible.clean).toBe(false);
+    expect(visible.jumps.some((line) => line.startsWith("visible position jumps"))).toBe(true);
+
+    const stepped = await run("snaps.mjs", {
+      bursts: [[{ call: "stepSnap", after: 50 }]],
+      limits: { stepped: { steps: ["z"] } },
+    });
+    expect(stepped.jumps).toEqual([]);
+  });
+
+  it("treats a smooth 175-to-185 rotate across the seam as smooth, and a 90-degree snap as a jump", async () => {
+    const smooth = await run("snaps.mjs", {
+      bursts: [[{ call: "wrapRotate", after: 50 }]],
+    });
+    expect(smooth.jumps).toEqual([]);
+
+    const snapped = await run("snaps.mjs", {
+      bursts: [
+        [
+          { call: "wrapRotate", after: 50 },
+          { call: "snapRotate", after: 250 },
+        ],
+      ],
+    });
+    expect(snapped.clean).toBe(false);
+    expect(snapped.jumps.some((line) => line.startsWith("spinner turn jumps"))).toBe(true);
+  });
+});

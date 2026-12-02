@@ -6,6 +6,7 @@ export { createManualClock } from "./manual-clock.ts";
 export type { ManualClock } from "./manual-clock.ts";
 export { createCollectingWriter } from "./collecting-writer.ts";
 export type { CollectingWriter, Detached, Written } from "./collecting-writer.ts";
+export type { Motion, MotionInputs, MotionScene } from "./motion.ts";
 export type {
   Bound,
   Call,
