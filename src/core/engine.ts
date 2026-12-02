@@ -400,14 +400,7 @@ export function createEngine<N>(options: EngineOptions<N>): Engine<N> {
         if (!live()) return;
         const now = settleBefore();
         declare(state, name, lane.mode, lane.order, weight);
-        if (weight !== undefined)
-          switch (weight.kind) {
-            case "fixed":
-              break;
-            case "value":
-              use(state, weight.value);
-              break;
-          }
+        if (weight?.kind === "value") use(state, weight.value);
         relearn(now, around(state));
         schedule();
       },
@@ -593,12 +586,8 @@ export function createEngine<N>(options: EngineOptions<N>): Engine<N> {
 
   const smooth = (source: Value, smoothOptions: SmoothOptions = {}): Signal => {
     const sourceState = stateOf(source);
-    switch (sourceState.kind) {
-      case "set":
-        break;
-      case "smooth":
-        throw new TypeError("gerak: smooth source must be a value, not a smoothed value");
-    }
+    if (sourceState.kind !== "set")
+      throw new TypeError("gerak: smooth source must be a value, not a smoothed value");
     const stiffness = smoothOptions.stiffness ?? SPRING_STIFFNESS;
     const damping = smoothOptions.damping ?? SPRING_DAMPING;
     if (
