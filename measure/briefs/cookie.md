@@ -53,7 +53,7 @@ A script checks the page through these:
   - `cookie-0` to `cookie-3`: the flavour cookies; `cookie-0` is also the hero cookie.
   - `jar-cookie`: each builder cookie, with `userData.flavour` (`0–3`) and `userData.slot` (its target slot `0–5`, or `-1` while it leaves).
   - `crumb`: each crumb.
-- An object counts as hidden when its `visible` is `false`, or when every material on it has `opacity` below `0.05`.
+- An object counts as hidden when its `visible` or an ancestor's is `false`, or when every material on it and its descendants has `opacity` below `0.05`.
 - Buttons: `<button data-part="dot-N">`, `<button data-part="add-N">`, `<button data-part="remove-N">` and `<button data-part="seal">`, with `N` from `0` to `3`. Text: `data-part="counter"` (`01 / 04`), `data-part="title"`, `data-part="tally"` (`Your Jar (N)`). The tilting card is `data-part="note"`.
 - All timing comes from `requestAnimationFrame` and `performance.now()` in the page's JavaScript: no CSS animations or transitions for motion, no `setTimeout` timing, no `Math.random`. This lets a script step time frame by frame and scroll, point and click between frames.
 
