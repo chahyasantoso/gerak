@@ -1,4 +1,5 @@
 #!/usr/bin/env node
+import { readFile } from "node:fs/promises";
 import {
   checkPage,
   checkPageSizes,
@@ -7,15 +8,19 @@ import {
   replayPage,
   replayPageSizes,
 } from "./commands.ts";
+import { closestNames, docEntries, docEntry } from "./docs.ts";
 import type { Viewport } from "./page.ts";
 
-const COMMANDS = ["render", "replay", "check"] as const;
+const COMMANDS = ["render", "replay", "check", "docs"] as const;
 type Command = (typeof COMMANDS)[number];
 
-const USAGE = `usage: gerak <render | replay | check>
+const USAGE = `usage: gerak <render | replay | check | docs>
   gerak check <folder> <page> <script.json> [--sizes WxH,WxH] [--sheet sheet.png]   play slow and overlapping; report jumps
   gerak replay <folder> <page> <script.json> [--sizes WxH,WxH]   play on virtual time at 60 and 30 fps; compare
-  gerak render <folder> <page> --ms <n> [--fps 30] [--out frames] [--size 1280x720] [--verify] [--loop] [--sheet sheet.png]`;
+  gerak render <folder> <page> --ms <n> [--fps 30] [--out frames] [--size 1280x720] [--verify] [--loop] [--sheet sheet.png]
+  gerak docs [name]    print the engine.md entry that defines name, or list the names`;
+
+const ENGINE_DOC = new URL("../../docs/engine.md", import.meta.url);
 
 const BOOLEAN_FLAGS: ReadonlySet<string> = new Set(["--verify", "--loop"]);
 
@@ -83,13 +88,32 @@ function sizesFlag(args: readonly string[]): Viewport[] | undefined {
 
 async function main(args: readonly string[]): Promise<number> {
   const [word, folder, page, scriptFile] = positionals(args);
-  if (!isCommand(word) || folder === undefined || page === undefined) {
+  if (!isCommand(word)) {
     console.error(USAGE);
     return 2;
   }
   switch (word) {
+    case "docs": {
+      if (page !== undefined) break;
+      const markdown = await readFile(ENGINE_DOC, "utf8");
+      if (folder === undefined) {
+        for (const entry of docEntries(markdown)) console.log(entry.name);
+        return 0;
+      }
+      const entry = docEntry(markdown, folder);
+      if (entry !== undefined) {
+        console.log(entry);
+        return 0;
+      }
+      const closest = closestNames(
+        docEntries(markdown).map((item) => item.name),
+        folder,
+      );
+      console.error(`gerak: no entry for ${folder}; closest: ${closest.join(", ")}`);
+      return 1;
+    }
     case "check": {
-      if (scriptFile === undefined) break;
+      if (folder === undefined || page === undefined || scriptFile === undefined) break;
       const script = await readScript(scriptFile);
       const sizes = sizesFlag(args);
       const sheet = flag(args, "sheet");
@@ -104,7 +128,7 @@ async function main(args: readonly string[]): Promise<number> {
       return report.clean ? 0 : 1;
     }
     case "replay": {
-      if (scriptFile === undefined) break;
+      if (folder === undefined || page === undefined || scriptFile === undefined) break;
       const script = await readScript(scriptFile);
       const sizes = sizesFlag(args);
       if (sizes !== undefined) {
@@ -117,6 +141,7 @@ async function main(args: readonly string[]): Promise<number> {
       return report.same ? 0 : 1;
     }
     case "render": {
+      if (folder === undefined || page === undefined) break;
       const [width, height] = size(args);
       const sheet = flag(args, "sheet");
       const options: Parameters<typeof renderPage>[2] = {

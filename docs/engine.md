@@ -17,6 +17,10 @@ It is JavaScript with types, for a `<script type="module">` under a dev server t
 
 **Without a bundler:** map `"gerak"`, `"gerak/moves"` and `"gerak/dom"` to `dist/gerak.browser.js` (exported as `gerak/browser`) in a `<script type="importmap">`.
 
+- `createEngine({ clock, writer })` from `gerak` creates an engine (one per page) with `element`, `value`, `smooth`,
+  `draw` and `onCall`.
+- `createFrameClock()` from `gerak/dom` returns a `Clock` backed by `performance.now()` and `requestAnimationFrame`.
+
 ## Pose
 
 A pose is numbers by name, as an offset from where the page's layout puts the element: `x` and `y` in px, `depth`
@@ -36,6 +40,10 @@ vanishing point; back faces, `transform-style` and `transform-origin` stay the p
 - `composeWriters(...writers)` combines writers across `write`, `detach` and optional `flush`; `routeWriters(is, a, b)`
   routes each node's `write` and `detach` to `a` when `is(node)` holds or `b` otherwise, and flushes `a` then `b`.
   Custom `Writer`s may implement `flush()` to run once at the end of dirty ticks after all writes and detaches.
+- `cssTransform(pose)` from `gerak/dom` formats a pose as one CSS `transform` string (`perspective`,
+  `translate`/`translate3d`, `EULER_ORDER_3D` turns, scales), empty when the pose carries none.
+- `identity(name)` from `gerak` returns the neutral value for a pose property: `1` for `scale`, `scaleX`, `scaleY`,
+  `scaleZ` and `opacity`, `0` for any other name.
 
 ## Elements and runs
 
@@ -122,7 +130,7 @@ const nudge = (t, start, { by, ms }) => (t > ms ? null : { x: start.pose.x + by 
 
 Spring moves: A unit-mass spring. It rings when damping is below `2 * sqrt(stiffness)`; the defaults, 170 and 26, sit just under that: no visible ring, settled to the eye in about half a second.
 
-Curves, each `(u) => number`: `ease.` `linear`, `sineIn`, `sineOut`, `sineInOut`, `quadIn`, `quadOut`, `quadInOut`, `cubicIn`, `cubicOut`, `cubicInOut`, `quartIn`, `quartOut`, `quartInOut`, `expoIn`, `expoOut`, `expoInOut`, `backIn`, `backOut`, `backInOut`, `elasticOut`, `bounceOut`, `bounceIn`.
+- `ease`: Curves, each `(u) => number`: `linear`, `sineIn`, `sineOut`, `sineInOut`, `quadIn`, `quadOut`, `quadInOut`, `cubicIn`, `cubicOut`, `cubicInOut`, `quartIn`, `quartOut`, `quartInOut`, `expoIn`, `expoOut`, `expoInOut`, `backIn`, `backOut`, `backInOut`, `elasticOut`, `bounceOut`, `bounceIn`.
 - `loop(move, options)`: Repeats `move` every `options.ms` (`{ ms }`, in the run's time units) from the run's start; never ends, and throws if `move` ends before `ms`.
 - `scrub(move, options)`: Clamps `t` to `[0, options.ms]` (`{ ms }`) so a value-driven run never ends and plays backwards when the value falls; throws if `move` returns null inside `[0, ms]`.
 - `path(data)`: Reads SVG path data or cubic Béziers and builds the arc-length table once for `along`. Throws a `RangeError` for malformed data, an empty path, or more than one subpath.
@@ -138,6 +146,7 @@ Curves, each `(u) => number`: `ease.` `linear`, `sineIn`, `sineOut`, `sineInOut`
 - `project3d(point, lens, stage)`: Where a world point lands on `stage`, in px from its top left; `visible` is false behind `lens`.
 - `unproject3d(point, lens, stage, depth)`: The world point that `project3d` draws at `point` on `stage`, `depth` along the view from `lens`.
 - `viewSize3d(lens, stage, depth)`: Visible world-unit width, height, and units per CSS px at `depth` in front of `lens`.
+- `EULER_ORDER_3D`: `"ZXY"`. Three.js Euler order matching `Rz(rotate) * Rx(rotateX) * Ry(rotateY)`.
 
 <!-- end of moves -->
 
@@ -208,8 +217,8 @@ scroll.cross(0.5, (direction) => (direction === "forward" ? openPanel() : closeP
   connected element's node before and after `change()`, subtracts the move of each node's nearest ancestor in
   `elements`, runs `shift` with `by` the opposite on `lane` (default `"layout"`, an `add` lane when new) for every
   element that moved at least 0.01 px in `x` or `y`, and calls `engine.draw()`.
-- `shift` from `gerak/moves` adds `by` (`{ x?, y? }`) to the lane's pose at the start and springs each axis back to 0
-  with the speed it had; a second `relayout` mid-travel adds to what is left.
+- A second `relayout` mid-travel adds to what is left because `shift` adds `by` (`{ x?, y? }`) to the lane's pose at
+  the start and springs each axis back to 0 with the speed it had.
 - `engine.draw()` composes and writes every element at `clock.now()` (with the tick's guard and flush) without
   clearing a scheduled tick and without emitting a `Call`.
 - **Ancestor limit:** `place` and `relayout` measure page px, so `place(b) - place(a)` and `relayout` match local
@@ -241,10 +250,13 @@ scroll.cross(0.5, (direction) => (direction === "forward" ? openPanel() : closeP
   `rotateX`, `rotateY` in `EULER_ORDER_3D` degrees, `fov: camera.getEffectiveFOV()`, `aspect: camera.aspect`) for
   `project3d`, `unproject3d` and `viewSize3d` from `gerak/moves`. It reads those and nothing else, so a camera with a
   view offset (`setViewOffset`) or a film offset is not matched.
-- **DOM and 3D in one engine:** `routeWriters(isDomNode, createDomWriter(), createThreeWriter({ render }))` from
-  `gerak/dom` routes each node to its writer and flushes DOM then Three.js. DOM poses are px with `y` down and
+- `routeWriters(is, a, b)` from `gerak/dom` routes each node's `write` and `detach` to `a` when `is(node)` holds or `b`
+  otherwise, and flushes `a` then `b`. For DOM and 3D in one engine:
+  `routeWriters(isDomNode, createDomWriter(), createThreeWriter({ render }))`. DOM poses are px with `y` down and
   `rotate` clockwise; Three.js poses are world units with `y` up and `rotate` counter-clockwise, so convert when
   reading one for the other (`x * unitsPerPx`, `-y * unitsPerPx`, `-rotate`).
+- `isDomNode(node)` from `gerak/dom` returns whether `node` is an HTML or SVG `Element` with inline `style` (a type
+  guard for `routeWriters`).
 - **A DOM node's centre in the scene** (a slot to land on, a button to fly from or to): with
   `stage = { width: canvas.clientWidth, height: canvas.clientHeight }` (CSS px, not the drawing buffer),
   `unproject3d(place(node, canvas), lensOf(camera), stage, depth)` is the world point drawn at the node's centre,
@@ -279,8 +291,8 @@ its frames.
   `aria-hidden="true"` spans separated by spaces (`"letters"` wraps each word in `display: inline-block; white-space: nowrap`
   holding one `display: inline-block` span per `Intl.Segmenter` grapheme). Returns the word or letter spans in reading
   order; a later call re-splits the original text.
-- `stagger(i, count, { each, from? })` from `gerak/moves` returns `each` times item `i`'s distance from `from`
-  (`"start"` default, `"end"`, `"center"` with both middle items at 0 for an even `count`, or a numeric index).
+- Offset letter or word runs with `stagger(i, count, { each, from? })` from `gerak/moves`, where `from` is `"start"`
+  (default), `"end"`, `"center"` (both middle items at 0 for an even `count`), or a numeric index.
 
 ## Timeline
 
@@ -317,9 +329,14 @@ const removeBar = scrubber(timeline);
 ## Same calls, same frames
 
 A pose depends only on the calls and the times they were made, never on which frames were drawn: a page draws the
-same motion at 60 Hz, 144 Hz or on a slow machine. `engine.onCall(fn)` sees every call with its time. Without a
-browser, `createManualClock()` from `gerak` is the clock: `to(ms)` and `step(ms)` move time and draw, `set(ms)`
-moves it without drawing.
+same motion at 60 Hz, 144 Hz or on a slow machine. `engine.onCall(fn)` sees every call with its time.
+
+- `createManualClock(start?)` from `gerak` returns a `ManualClock` starting at `start` (default 0): `to(ms)` and
+  `step(ms)` move time and run scheduled ticks, `set(ms)` moves time without drawing, and `pending()` reports whether
+  a tick is waiting.
+- `createCollectingWriter(clock)` from `gerak` returns a `Writer` that records every `write` (`writes`), `detach`
+  (`detached`) and `flush` (`flushes`) with `clock.now()`, plus `poseAt(node, time)` for the latest pose written at
+  or before `time`.
 
 ## Checking a page
 
@@ -365,6 +382,7 @@ with no leading slash. Each command exits 0 when clean, and its check is enough:
 - **WebGL:** every command draws WebGL (a Three.js canvas) in software (SwiftShader), with or without a GPU.
 - `npx gerak replay . index.html clicks.json` plays the script on virtual time at 60 and 30 fps and compares every
   shared frame; it takes `--sizes` too.
+- `npx gerak docs <name>` prints the entry that defines `name` again; `npx gerak docs` lists the names.
 
 Virtual time covers `performance.now()` and animation frames, which is all gerak reads; timers, `Date.now()` and CSS
 animations stay on real time.
