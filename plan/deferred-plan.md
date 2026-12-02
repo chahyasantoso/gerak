@@ -36,6 +36,9 @@ invariant, single owner and test.
 | D15 | `gerak check` cannot follow Three.js objects | plan only | Build next |
 | D16 | Agents hand-write 3D and input plumbing that gerak exports | plan only | Build next |
 | D17 | `gerak check` may report a jump when a sticky element unpins | plan only | Measure first |
+| D18 | No tool reads poses or takes frames after script steps (motion5's `probe`, `frames`) | plan only | Build next |
+| D19 | No tool lists an element's running moves (motion5's `read`) | plan only | Measure first |
+| D20 | No tool measures dropped frames on the real clock (motion5's `fps`) | plan only | Measure first |
 
 ## Build next
 
@@ -129,14 +132,50 @@ still wrote these themselves, and one read `gerak`'s compiled source to learn ho
 `C:\Data\dev\gerak-arms\run2\cookie-gerak-*`) and list each piece of plumbing written by hand that a `gerak` export
 already does, and each place an arm read `gerak`'s source or docs twice. Each listed piece gets one of: a fact in
 `engine.md` where an agent looks for it (no recipes), or, when no export fits the case, a library item of its own in
-this plan. Then the cookie measure runs again on the frozen scorer (2 plain, 2 `gerak`) to show whether D15 and D16
-moved the cost.
+this plan. Then the cookie measure runs again on the frozen scorer (2 plain, 2 `gerak`) to show whether D15, D16 and
+D18 moved the cost.
+
+- **`gerak docs <name>`.** As motion5's `docs`: prints the reference entry of one export, from the same source
+  `npm run reference` writes into `engine.md`. `engine.md` keeps how things work and links each name's entry; an
+  agent reads the page whole and looks up entries when it needs them.
 
 Status:
 
 - [ ] The list, from the arms' code, with a decision per piece.
 - [ ] `engine.md` facts written; any library items added to this plan.
+- [ ] `gerak docs <name>` built, with a test that each export's entry equals its `engine.md` entry.
 - [ ] Cookie measure re-run and recorded.
+
+### D18: poses and frames after script steps (motion5's `probe` and `frames`)
+
+Every cookie run, `gerak` and plain, wrote its own Playwright script to read positions and took screenshots at chosen
+scroll positions (4 to 9 images a run). `gerak render --sheet` samples time only, so it cannot show the page after a
+scroll or a click. motion5 had both as commands: `probe` (each match's box, centre, transform, opacity at given
+times) and `frames --at` (a PNG per time and one labelled sheet).
+
+- **Case for.** It replaces the probe script and most image reads every run paid for.
+- **Case against.** More tool surface; held down by building it on the existing script runner, not as new commands
+  with their own loaders (motion5's tools grew to ~9k lines across 20 commands).
+- **Trigger.** Now, after D15, whose Three.js reader it reuses.
+
+**Spec.** An agent checking its page asks for numbers and pictures at named moments of its own script, and gets them
+from the same run `check` makes.
+
+- **Probe.** A script step `{ "probe": "<label>" }` records, at that moment, every followed DOM element and Three.js
+  object (D15): centre in CSS px, size, opacity, hidden. `check` prints them by label in its JSON, numbers only.
+- **Frames.** A script step `{ "frame": "<label>" }` captures the page at that moment; `check --sheet <file>` writes
+  all of them as one labelled sheet, so a run reads one image.
+- **One session.** Probes and frames ride the virtual session `check` already runs: one server, one browser, the
+  same steps and virtual time; no second loader.
+
+| # | Invariant | Owner | Test |
+| --- | --- | --- | --- |
+| E47 | A script's `probe` step reports each followed element and Three.js object at that moment (equal to `__gerakRead` and the D15 reader at that frame), a `frame` step adds one labelled tile to `--sheet`, both after earlier scroll and click steps, and a script without them gives the same `check` result as before. | `tools` | `page-tools.test.ts`: a page moved by scroll and click, probed and framed at labels |
+
+Status:
+
+- [ ] Built after D15 and merged.
+- [ ] Shown in the D16 cookie re-run: fewer probe scripts and image reads.
 
 ## On a brief
 
@@ -319,3 +358,29 @@ the scroll itself makes.
 Status:
 
 - [ ] Reproduced, or shown to be the page's own step.
+
+### D19: a tool that lists an element's running moves (motion5's `read`)
+
+motion5's `read` printed each element's moves, one line per property. In the cookie measure, one `gerak` agent read
+`gerak`'s compiled source to learn how a run starts and what it replaces.
+
+- **Case for.** Answers "what is moving this, and from where" from the live page instead of the source.
+- **Case against.** D16's `engine.md` facts may answer the same question for less.
+- **Trigger.** The D16 cookie re-run shows an agent still reading `gerak`'s source or probing why a pose moves.
+
+Status:
+
+- [ ] Decided by the D16 re-run.
+
+### D20: dropped frames on the real clock (motion5's `fps`)
+
+motion5's `fps` ran a page on the machine's clock and reported dropped frames. `gerak`'s tools run virtual time, so
+none measures real frame cost.
+
+- **Case for.** D10 (compositor hand-off) and D12 (composing idle elements) both wait for exactly this measure.
+- **Case against.** No brief has shown a dropped frame yet.
+- **Trigger.** When D10 or D12 is taken up.
+
+Status:
+
+- [ ] Built when D10 or D12 needs its measure.

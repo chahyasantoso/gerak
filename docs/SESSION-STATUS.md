@@ -38,4 +38,4 @@ Current project state only. Replace stale entries rather than append history.
 
 ## Next in line
 
-- **Next session:** build D15 of `plan/deferred-plan.md` (`gerak check` follows Three.js objects, `E46`), then D16 (the plumbing list from the cookie arms, `engine.md` facts, a cookie re-run); D17 waits to be reproduced.
+- **Next session:** build D15 of `plan/deferred-plan.md` (`gerak check` follows Three.js objects, `E46`), then D18 (`probe` and `frame` script steps, `E47`) and D16 (the plumbing list, `engine.md` facts, `gerak docs <name>`, a cookie re-run); D17, D19 and D20 wait for their triggers.
