@@ -33,6 +33,12 @@ invariant, single owner and test.
 | D12 | Ticks compose every live element, settled ones too | nowhere | Measure first |
 | D13 | A removed element's entry waits in the start-time queue | nowhere | Measure first |
 | D14 | `createTimeline` and `replay` sit in `core` and `tools`, not a player layer | nowhere | Out |
+| D15 | `gerak check` cannot follow Three.js objects | plan only | Build next |
+| D16 | Agents hand-write 3D and input plumbing that gerak exports | plan only | Build next |
+| D17 | `gerak check` may report a jump when a sticky element unpins | plan only | Measure first |
+| D18 | No tool reads poses or takes frames after script steps (motion5's `probe`, `frames`) | plan only | Build next |
+| D19 | No tool lists an element's running moves (motion5's `read`) | plan only | Measure first |
+| D20 | No tool measures dropped frames on the real clock (motion5's `fps`) | plan only | Measure first |
 
 ## Build next
 
@@ -78,6 +84,99 @@ Status:
 - [x] A batch spec: keys, transform order, perspective, invariant, owner, test.
 - [x] Built and merged.
 
+### D15: `gerak check` follows Three.js objects
+
+`gerak check` and `replay` follow DOM elements by a CSS selector and an attribute, so they cannot see a Three.js
+object. In the cookie measure, a `gerak` agent had no tool to check its 3D motion and fell back on screenshots and
+its own Playwright probes, the same as the plain agents, which cancels what `gerak` saves.
+
+- **Case for.** The cookie measure's two `gerak` runs cost 16–23% more than plain; checking 3D by hand was the
+  largest step neither arm could hand to a `gerak` tool.
+- **Case against.** It adds a page-side reader to `gerak/three`; the projection already exists (`lensOf`,
+  `project3d`), so the cost is the reader and the script field.
+- **Trigger.** Now.
+
+**Spec.** An agent checking a page that moves Three.js objects names them in its script, as it names DOM elements,
+and `gerak check` reports their jumps and settling the same way.
+
+- **Page side.** `createThreeWriter({ render, camera? })`: given a `PerspectiveCamera`, the writer gives the page a
+  reader of every object it writes whose `name` is not empty: the object's world centre projected to CSS px through
+  `lensOf(camera)` and `project3d` (the one projection owner), keyed `name#id` with Three's `object.id`, and hidden
+  when the writer last wrote it with opacity 0 or its `visible` is false.
+- **Script.** `Script` gains `three?: readonly string[]`, the object names to follow. The followed entries join the
+  DOM ones in every frame and go through the same jump allowance, settle and overlap comparison.
+- **Docs.** `engine.md`'s 3D section and the `check` section name the option and the field.
+
+| # | Invariant | Owner | Test |
+| --- | --- | --- | --- |
+| E46 | With `createThreeWriter({ render, camera })` and a script naming objects in `three`, `check` and `replay` follow each written object with one of those names at its projected centre in CSS px (equal to `lensOf` + `project3d` within 0.5 px), skip it while hidden, and apply the DOM rules to it: a page whose object snaps 200 px in one frame reports a jump, the same page easing it reports none, and a page without `camera` or without `three` behaves as before. | `three` (reader), `tools` (follow) | `page-tools.test.ts` with the Three.js fixture page |
+
+Status:
+
+- [x] Spec: reader, script field, invariant, owner, test.
+- [ ] Built and merged.
+
+### D16: agents hand-write 3D and input plumbing that `gerak` exports
+
+Every cookie run, `gerak` and plain, wrote by hand: scroll and pointer fed into values and smoothed, a DOM button's
+centre placed in the scene, and their own probes. `gerak` exports `scrollValue`, `engine.smooth`, `unproject3d` and
+`lensOf`, but its agents read the whole of `engine.md` (~30k characters, ~8k tokens carried through every turn) and
+still wrote these themselves, and one read `gerak`'s compiled source to learn how moves start and replace.
+
+- **Case for.** The docs are a fixed cost on every `gerak` run that plain never pays; they pay for themselves only
+  when they answer what an agent would otherwise work out or probe.
+- **Case against.** None, once the list comes from the arms' own code rather than a guess.
+- **Trigger.** Now, after D15 (its docs name what `check` follows in 3D).
+
+**Spec.** First, read the six `gerak` cookie pages (`C:\Data\dev\gerak-arms\cookie-gerak-*` and
+`C:\Data\dev\gerak-arms\run2\cookie-gerak-*`) and list each piece of plumbing written by hand that a `gerak` export
+already does, and each place an arm read `gerak`'s source or docs twice. Each listed piece gets one of: a fact in
+`engine.md` where an agent looks for it (no recipes), or, when no export fits the case, a library item of its own in
+this plan. Then the cookie measure runs again on the frozen scorer (2 plain, 2 `gerak`) to show whether D15, D16 and
+D18 moved the cost.
+
+- **`gerak docs <name>`.** As motion5's `docs`: prints the reference entry of one export, from the same source
+  `npm run reference` writes into `engine.md`. `engine.md` keeps how things work and links each name's entry; an
+  agent reads the page whole and looks up entries when it needs them.
+
+Status:
+
+- [ ] The list, from the arms' code, with a decision per piece.
+- [ ] `engine.md` facts written; any library items added to this plan.
+- [ ] `gerak docs <name>` built, with a test that each export's entry equals its `engine.md` entry.
+- [ ] Cookie measure re-run and recorded.
+
+### D18: poses and frames after script steps (motion5's `probe` and `frames`)
+
+Every cookie run, `gerak` and plain, wrote its own Playwright script to read positions and took screenshots at chosen
+scroll positions (4 to 9 images a run). `gerak render --sheet` samples time only, so it cannot show the page after a
+scroll or a click. motion5 had both as commands: `probe` (each match's box, centre, transform, opacity at given
+times) and `frames --at` (a PNG per time and one labelled sheet).
+
+- **Case for.** It replaces the probe script and most image reads every run paid for.
+- **Case against.** More tool surface; held down by building it on the existing script runner, not as new commands
+  with their own loaders (motion5's tools grew to ~9k lines across 20 commands).
+- **Trigger.** Now, after D15, whose Three.js reader it reuses.
+
+**Spec.** An agent checking its page asks for numbers and pictures at named moments of its own script, and gets them
+from the same run `check` makes.
+
+- **Probe.** A script step `{ "probe": "<label>" }` records, at that moment, every followed DOM element and Three.js
+  object (D15): centre in CSS px, size, opacity, hidden. `check` prints them by label in its JSON, numbers only.
+- **Frames.** A script step `{ "frame": "<label>" }` captures the page at that moment; `check --sheet <file>` writes
+  all of them as one labelled sheet, so a run reads one image.
+- **One session.** Probes and frames ride the virtual session `check` already runs: one server, one browser, the
+  same steps and virtual time; no second loader.
+
+| # | Invariant | Owner | Test |
+| --- | --- | --- | --- |
+| E47 | A script's `probe` step reports each followed element and Three.js object at that moment (equal to `__gerakRead` and the D15 reader at that frame), a `frame` step adds one labelled tile to `--sheet`, both after earlier scroll and click steps, and a script without them gives the same `check` result as before. | `tools` | `page-tools.test.ts`: a page moved by scroll and click, probed and framed at labels |
+
+Status:
+
+- [ ] Built after D15 and merged.
+- [ ] Shown in the D16 cookie re-run: fewer probe scripts and image reads.
+
 ## On a brief
 
 ### D2: physics between elements (Gap 8)
@@ -95,7 +194,8 @@ Collisions and springs between parts. Gap 8's row says it gets its own plan when
 Status:
 
 - [ ] `engine.md` says physics between elements is not covered and how a move covers bursts and bounces.
-- [ ] Decided by the cookie brief: a move is enough, or a plan of its own.
+- [x] Decided by the cookie brief: a move is enough. All four scored cookie runs (`measure/results.md`) built crumbs
+  that burst, bounce and rest without a physics engine, deterministic in two runs.
 
 ### D3: horizontal scroll in `scrollValue`
 
@@ -243,3 +343,44 @@ An element removed before its scheduled start keeps its entry until the clock pa
 Status:
 
 - [ ] Measured or fixed when such a page appears.
+
+### D17: `gerak check` may report a jump when a sticky element unpins
+
+In the first cookie runs, a `gerak` agent raised its script's `jump` to 120 px because `check` reported 59 px steps on
+pinned dots and a note card as the page scrolled past their unpin; the scroll-aware allowance is meant to cover a step
+the scroll itself makes.
+
+- **Case for.** An agent that loosens `jump` to silence a false report also stops `check` from catching real jumps.
+- **Case against.** Seen once, on a run later discarded; it may be a real step on that page.
+- **Trigger.** Reproduce first: a page with a `position: sticky` element, scrolled past its unpin by a `check` scroll
+  step. If `check` reports a jump the scroll explains, fix the allowance with a test that fails without the fix.
+
+Status:
+
+- [ ] Reproduced, or shown to be the page's own step.
+
+### D19: a tool that lists an element's running moves (motion5's `read`)
+
+motion5's `read` printed each element's moves, one line per property. In the cookie measure, one `gerak` agent read
+`gerak`'s compiled source to learn how a run starts and what it replaces.
+
+- **Case for.** Answers "what is moving this, and from where" from the live page instead of the source.
+- **Case against.** D16's `engine.md` facts may answer the same question for less.
+- **Trigger.** The D16 cookie re-run shows an agent still reading `gerak`'s source or probing why a pose moves.
+
+Status:
+
+- [ ] Decided by the D16 re-run.
+
+### D20: dropped frames on the real clock (motion5's `fps`)
+
+motion5's `fps` ran a page on the machine's clock and reported dropped frames. `gerak`'s tools run virtual time, so
+none measures real frame cost.
+
+- **Case for.** D10 (compositor hand-off) and D12 (composing idle elements) both wait for exactly this measure.
+- **Case against.** No brief has shown a dropped frame yet.
+- **Trigger.** When D10 or D12 is taken up.
+
+Status:
+
+- [ ] Built when D10 or D12 needs its measure.
