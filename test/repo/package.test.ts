@@ -7,7 +7,7 @@ import { describe, expect, it } from "vitest";
 const ROOT = fileURLToPath(new URL("../../", import.meta.url));
 
 function node(args: readonly string[]): { code: number | null; out: string } {
-  const run = spawnSync(process.execPath, args, { cwd: ROOT, encoding: "utf8" });
+  const run = spawnSync(process.execPath, args, { cwd: ROOT, encoding: "utf8", timeout: 120_000 });
   return { code: run.status, out: `${run.stdout}${run.stderr}` };
 }
 

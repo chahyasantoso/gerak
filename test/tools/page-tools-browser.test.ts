@@ -289,7 +289,7 @@ describe("gerak render: a page drawn on virtual time", () => {
           "--sheet",
           sheetPath,
         ],
-        { cwd: ROOT, encoding: "utf8" },
+        { cwd: ROOT, encoding: "utf8", timeout: 120_000 },
       );
 
       expect(run.status, run.stderr).toBe(0);
@@ -483,7 +483,7 @@ describe("gerak render: a page drawn on virtual time", () => {
           "--verify",
           "--loop",
         ],
-        { cwd: ROOT, encoding: "utf8" },
+        { cwd: ROOT, encoding: "utf8", timeout: 120_000 },
       );
 
       expect(passRun.status, passRun.stderr).toBe(0);
@@ -515,7 +515,7 @@ describe("gerak render: a page drawn on virtual time", () => {
           "--verify",
           "--loop",
         ],
-        { cwd: ROOT, encoding: "utf8" },
+        { cwd: ROOT, encoding: "utf8", timeout: 120_000 },
       );
 
       expect(failRun.status).toBe(1);
@@ -834,7 +834,7 @@ describe("E26: scroll, hover and post-scroll clicks in checkPage and replayPage"
           "--sizes",
           "1000x700,800x600",
         ],
-        { cwd: ROOT, encoding: "utf8" },
+        { cwd: ROOT, encoding: "utf8", timeout: 120_000 },
       );
       expect(checkRun.status, checkRun.stderr).toBe(0);
       const checkData: unknown = JSON.parse(checkRun.stdout.trim());
@@ -857,7 +857,7 @@ describe("E26: scroll, hover and post-scroll clicks in checkPage and replayPage"
           "--sizes",
           "1000x700,800x600",
         ],
-        { cwd: ROOT, encoding: "utf8" },
+        { cwd: ROOT, encoding: "utf8", timeout: 120_000 },
       );
       expect(replayRun.status, replayRun.stderr).toBe(0);
       const replayData: unknown = JSON.parse(replayRun.stdout.trim());

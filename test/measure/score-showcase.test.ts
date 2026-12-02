@@ -336,6 +336,7 @@ function runScorer(options: {
     const run = spawnSync(process.execPath, args, {
       cwd: ROOT,
       encoding: "utf8",
+      timeout: 240_000,
     });
     return { code: run.status, report: parseReport(run.stdout.trim()) };
   } finally {
