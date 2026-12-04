@@ -257,8 +257,8 @@ scroll.cross(0.5, (direction) => (direction === "forward" ? openPanel() : closeP
 
 ## 3D
 
-- `createThreeWriter({ render, view?, custom? })` from `gerak/three` writes `Object3D` poses (`three` is an optional peer
-  dependency; `gerak/browser` leaves it out):
+- `createThreeWriter({ render, view?, custom? })` from `gerak/three` writes `Object3D` poses (`three` is an optional
+  peer dependency; `gerak/browser` leaves it out):
   - **Custom keys:** `custom: { [key]: (object, value) => void }` (`ThreePropertyWriter`). A custom key goes to its
     function only, never read as a transform or opacity; one named like a built-in (`x`, `opacity`) replaces it, so
     that built-in reads as absent and a custom `opacity` leaves materials and `visible` untouched. The function is
@@ -272,12 +272,12 @@ scroll.cross(0.5, (direction) => (direction === "forward" ? openPanel() : closeP
     parent's units and axes (`y` up, `z` toward the viewer). `rotateX`, `rotateY`, `rotate` (degrees, order
     `EULER_ORDER_3D` = `"ZXY"`) multiply after rest in the object's own axes (`rotate` counter-clockwise from `+z`).
     `scale` × (`scaleX`, `scaleY`, `scaleZ`) multiplies rest scale. Other keys are ignored.
-  - **Opacity:** a non-finite `opacity` counts as dropped, and a custom key never reaches the reader's opacity.
-    Clamps `opacity` to `[0, 1]`. The first write carrying `opacity` clones every material of the
-    object's meshes (`Material[]` element by element), skipping any descendant this writer also writes. Only `Mesh` materials fade; `Points`, `Line` and `Sprite` only hide
-    at 0. Each clone
-    gets `opacity = captured * u` and `transparent = captured || u < 1` (setting `needsUpdate` when `transparent`
-    changes); dropping `opacity` restores both. A mesh whose material the app replaced is captured again. `detach`
+  - **Opacity:** clamps `opacity` to `[0, 1]`; a non-finite `opacity` counts as dropped, and a custom key never
+    reaches the reader's opacity. The first write carrying `opacity` clones every material of the object's meshes
+    (`Material[]` element by element), skipping any descendant this writer also writes. Only `Mesh` materials fade;
+    `Points`, `Line` and `Sprite` only hide at 0. Each clone gets `opacity = captured * u` and
+    `transparent = captured || u < 1` (setting `needsUpdate` when `transparent` changes); dropping `opacity` restores
+    both. A mesh whose material the app replaced is captured again. `detach`
     removes the object from its parent and disposes its clones.
   - **Visible:** the writer writes `visible` only when an object crosses opacity 0: at `u === 0` it remembers
     `visible` and sets it `false`; once `u > 0` or `opacity` is dropped, it puts the remembered value back, unless
@@ -526,8 +526,7 @@ with no leading slash. Each command exits 0 when clean, and its check is enough:
   - The tools freeze `performance.now()` between the frames they draw, so a page must never wait on it in a loop
     (`while (performance.now() < t) {}` never returns). A call into the page (a step, a frame batch, a read, a
     capture) that takes over `stall` ms, or a load that takes over the longer of `stall` and 30 s, closes the tab and
-    ends the command with an error naming the pass, the burst,
-    the step and the time (`... in the overlapping pass, at burst 0, step 1 (click), time 250 ms`). `check` is not
+    ends the command with an error naming the pass, the burst, the step and the time (`... in the overlapping pass, at burst 0, step 1 (click), time 250 ms`). `check` is not
     clean (the error is in `errors`), `replay` is not the same (the error is in `differences`), and `render`
     exits 1, naming the frame; `render` takes `--stall ms`.
   - The page is 1280 by 800. `--sizes 1280x800,390x844` checks at each size and reports
