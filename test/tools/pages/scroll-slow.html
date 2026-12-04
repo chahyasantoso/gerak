@@ -22,7 +22,8 @@
     <div id="lead" data-item="lead"></div>
     <script>
       // Moves 1.5 px per px scrolled, read in scroll events. ?stall=1 makes every 10th frame take 500 ms;
-      // otherwise frames take about 60 ms, or run at full speed with ?busy=0.
+      // otherwise frames take about 60 ms, or run at full speed with ?busy=0. The wait reads Date.now, which
+      // virtual time leaves running.
       const lead = document.getElementById("lead");
       const query = new URLSearchParams(location.search);
       const jump = query.get("jump") === "1";
@@ -36,8 +37,8 @@
       update();
       const busy = () => {
         frame += 1;
-        const end = performance.now() + (stall ? (frame % 10 === 0 ? 500 : 0) : 60);
-        while (performance.now() < end);
+        const end = Date.now() + (stall ? (frame % 10 === 0 ? 500 : 0) : 60);
+        while (Date.now() < end);
         requestAnimationFrame(busy);
       };
       if (query.get("busy") !== "0") requestAnimationFrame(busy);

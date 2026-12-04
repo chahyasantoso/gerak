@@ -37,13 +37,28 @@ export interface Place {
   readonly leaving: boolean;
 }
 
+/** How one followed element or node is drawn at one read: centre, box size, opacity and state. */
+export interface Drawn extends Place {
+  readonly width: number;
+  readonly height: number;
+  readonly opacity: number;
+  readonly hidden: boolean;
+  /** Whether a `track` selector or a `follow` name matched it. */
+  readonly from: "track" | "follow";
+  /** Why its drawn state is not its written pose, when its reader says so. */
+  readonly differs?: string;
+}
+
 /** Where each followed element's centre is, by its name. */
 export type Seen = Record<string, Place>;
 
 export interface Frame {
   readonly t: number;
+  /** The shown followed centres; jumps read these only. */
   readonly seen: Seen;
   readonly scrollY?: number;
+  /** Every followed element and node, shown or not; virtual sessions read it. */
+  readonly drawn?: Readonly<Record<string, Drawn>>;
 }
 
 /** The page size every session opens at unless given one. */
@@ -82,6 +97,8 @@ export interface Session {
   readonly idleFrames?: number;
   readonly probes?: readonly Probe[];
   readonly shots?: readonly Shot[];
+  /** The WebGL unmasked renderer, or "none" without WebGL; virtual sessions read it. */
+  readonly renderer?: string;
 }
 
 const WEBGL_ARGS = [
@@ -92,12 +109,25 @@ const WEBGL_ARGS = [
 
 const DETERMINISTIC_ARGS = ["--deterministic-mode", "--enable-begin-frame-control"] as const;
 
-/** The Chromium arguments every launch passes; the deterministic launch adds frame control. */
-export function launchArgs(deterministic: boolean): readonly string[] {
-  return deterministic ? [...WEBGL_ARGS, ...DETERMINISTIC_ARGS] : [...WEBGL_ARGS];
+const GPU_ARGS = ["--use-gl=angle", "--use-angle=default", "--enable-unsafe-swiftshader"] as const;
+
+/** software draws WebGL on SwiftShader; deterministic adds frame control; gpu draws on the GPU and
+ * falls back to SwiftShader where none is present. */
+export type LaunchMode = "software" | "gpu" | "deterministic";
+
+/** The Chromium arguments a launch in `mode` passes. */
+export function launchArgs(mode: LaunchMode): readonly string[] {
+  switch (mode) {
+    case "software":
+      return [...WEBGL_ARGS];
+    case "deterministic":
+      return [...WEBGL_ARGS, ...DETERMINISTIC_ARGS];
+    case "gpu":
+      return [...GPU_ARGS];
+  }
 }
 
-export async function launch(deterministic = false): Promise<Browser> {
+export async function launch(mode: LaunchMode = "software"): Promise<Browser> {
   let loaded: typeof import("playwright-core");
   try {
     loaded = await import("playwright-core");
@@ -106,7 +136,7 @@ export async function launch(deterministic = false): Promise<Browser> {
       "gerak: the tools need playwright-core; install it with `npm i -D playwright-core`",
     );
   }
-  return loaded.chromium.launch({ args: [...launchArgs(deterministic)] });
+  return loaded.chromium.launch({ args: [...launchArgs(mode)] });
 }
 
 /** Replaces the page's clock: `performance.now()` reads a time the tool sets, and an animation
@@ -155,10 +185,10 @@ export const READ = `(() => {
     surface instanceof Element
       ? surface.tagName.toLowerCase() + (surface.id ? "#" + surface.id : "")
       : String(surface);
-  const full = (entry, leaving) => {
+  const full = (entry, leaving, from) => {
     const out = {
       x: entry.x, y: entry.y, width: entry.width, height: entry.height,
-      opacity: entry.opacity, hidden: Boolean(entry.hidden), leaving,
+      opacity: entry.opacity, hidden: Boolean(entry.hidden), leaving, from,
     };
     if (entry.pose && typeof entry.pose === "object") out.pose = { ...entry.pose };
     if (entry.surface !== undefined) out.surface = surfaceOf(entry.surface);
@@ -169,13 +199,13 @@ export const READ = `(() => {
     for (const reader of readers()) {
       if (!reader || typeof reader.node !== "function") continue;
       const entry = reader.node(element);
-      if (entry && typeof entry === "object") return full(entry, leaving);
+      if (entry && typeof entry === "object") return full(entry, leaving, "track");
     }
     const box = element.getBoundingClientRect();
     const { shown, opacity } = domState(element, box);
     return {
       x: box.x + box.width / 2, y: box.y + box.height / 2, width: box.width, height: box.height,
-      opacity, hidden: !shown, leaving,
+      opacity, hidden: !shown, leaving, from: "track",
     };
   };
   const readFull = (track, name, leaving, follow) => {
@@ -193,7 +223,7 @@ export const READ = `(() => {
         const entries = reader.read(follow);
         if (typeof entries !== "object" || entries === null) continue;
         for (const [key, entry] of Object.entries(entries))
-          if (entry && typeof entry === "object") seen[key] = full(entry, false);
+          if (entry && typeof entry === "object") seen[key] = full(entry, false, "follow");
       }
     }
     return seen;
@@ -250,7 +280,8 @@ export const READ = `(() => {
   };
 })();`;
 
-/** The names a script follows through readers: `follow` and its alias `three`, once each. */
+/** The names a script follows through readers: `follow` and its alias `three`, once each; the one
+ * place the alias is merged. */
 export function followOf(script: Script): readonly string[] {
   return [...new Set([...(script.follow ?? []), ...(script.three ?? [])])];
 }
@@ -269,6 +300,57 @@ function toSeen(value: unknown): Seen {
       seen[name] = { x, y, leaving: leaving === true };
   }
   return seen;
+}
+
+function toDrawn(value: unknown): Record<string, Drawn> {
+  const drawn: Record<string, Drawn> = {};
+  if (!isRecord(value)) return drawn;
+  for (const [name, entry] of Object.entries(value)) {
+    if (!isRecord(entry)) continue;
+    const { x, y, width, height, opacity, hidden, leaving, from, differs } = entry;
+    if (
+      typeof x !== "number" ||
+      typeof y !== "number" ||
+      typeof width !== "number" ||
+      typeof height !== "number" ||
+      typeof opacity !== "number" ||
+      typeof hidden !== "boolean"
+    )
+      continue;
+    const place: Drawn = {
+      x,
+      y,
+      width,
+      height,
+      opacity,
+      hidden,
+      leaving: leaving === true,
+      from: from === "follow" ? "follow" : "track",
+    };
+    drawn[name] = typeof differs === "string" ? { ...place, differs } : place;
+  }
+  return drawn;
+}
+
+/** The shown centres of a full read, as `__gerakRead` gives them. */
+function shownOf(drawn: Readonly<Record<string, Drawn>>): Seen {
+  const seen: Seen = {};
+  for (const [name, entry] of Object.entries(drawn))
+    if (!entry.hidden) seen[name] = { x: entry.x, y: entry.y, leaving: entry.leaving };
+  return seen;
+}
+
+/** Frames read with `__gerakReadFull`: each carries its full read and the shown centres of it. */
+function toDrawnFrames(value: unknown): Frame[] {
+  if (!Array.isArray(value)) return [];
+  const frames: Frame[] = [];
+  for (const entry of value)
+    if (isRecord(entry) && typeof entry.t === "number") {
+      const scrollY = typeof entry.scrollY === "number" ? entry.scrollY : 0;
+      const drawn = toDrawn(entry.seen);
+      frames.push({ t: entry.t, seen: shownOf(drawn), scrollY, drawn });
+    }
+  return frames;
 }
 
 function toProbeSeen(value: unknown): Record<string, ProbeEntry> {
@@ -328,11 +410,21 @@ export interface Jump {
   readonly px: number;
   readonly at: number;
   readonly leaving: boolean;
+  /** The scroll and the drawn box at the frame the jump lands on; the box is 0 by 0 when unread. */
+  readonly scrollY: number;
+  readonly box: {
+    readonly x: number;
+    readonly y: number;
+    readonly width: number;
+    readonly height: number;
+  };
 }
 
 interface FrameStep extends JumpStep {
   readonly at: number;
   readonly leaving: boolean;
+  readonly scrollY: number;
+  readonly box: Jump["box"];
 }
 
 /** The jumps of followed elements by `jumpsIn`, each step allowed `limit` px per 1/60 s plus the scroll
@@ -358,7 +450,20 @@ export function jumps(frames: readonly Frame[], limit: number): Jump[] {
         open.set(name, steps);
         runs.push({ name, steps });
       }
-      steps.push({ size: px, frameLength, allowed, at: after.t, leaving: now.leaving });
+      const drawn = after.drawn?.[name];
+      const width = drawn?.width ?? 0;
+      const height = drawn?.height ?? 0;
+      const box = { x: now.x - width / 2, y: now.y - height / 2, width, height };
+      const scrollY = after.scrollY ?? 0;
+      steps.push({
+        size: px,
+        frameLength,
+        allowed,
+        at: after.t,
+        leaving: now.leaving,
+        scrollY,
+        box,
+      });
       stepped.add(name);
     }
     for (const name of [...open.keys()]) if (!stepped.has(name)) open.delete(name);
@@ -373,6 +478,8 @@ export function jumps(frames: readonly Frame[], limit: number): Jump[] {
           px: Math.round(step.size),
           at: Math.round(step.at),
           leaving: step.leaving,
+          scrollY: Math.round(step.scrollY),
+          box: step.box,
         });
     }
   return found.sort((a, b) => a.at - b.at);
@@ -531,6 +638,23 @@ async function setScrollAndWait(page: Page, targetY: number): Promise<void> {
   );
 }
 
+/** Whether a step waits the settle time in a slow pass: a click, hover or scroll with `after` above 0. */
+export function waitsInSlow(step: Step): boolean {
+  switch (step.kind) {
+    case "click":
+    case "hover":
+    case "scroll":
+      return step.after > 0;
+    case "probe":
+    case "frame":
+      return false;
+  }
+}
+
+function slowWait(step: Step, settle: number): number {
+  return waitsInSlow(step) ? settle : step.after;
+}
+
 /** Plays the script in real time, reading the followed elements on every animation frame; `slow`
  * spaces every step by the settle time, so nothing overlaps. */
 export async function realSession(
@@ -554,11 +678,7 @@ export async function realSession(
     let settleStart = 0;
     for (const burst of script.bursts) {
       for (const step of burst) {
-        const wait =
-          slow && step.after > 0 && step.kind !== "probe" && step.kind !== "frame"
-            ? settle
-            : step.after;
-        await page.waitForTimeout(wait);
+        await page.waitForTimeout(slow ? slowWait(step, settle) : step.after);
         switch (step.kind) {
           case "click": {
             const [x, y] = await targetCentre(page, step.selector);
@@ -598,16 +718,26 @@ export async function realSession(
 }
 
 /** Plays the script on virtual time: a frame every `1000 / fps` ms, each step at its own time,
- * and the followed elements read after every frame. */
+ * and the followed elements read after every frame; `slow` spaces the steps as `waitsInSlow` says. */
 export async function virtualSession(
   browser: Browser,
   url: string,
   script: Script,
   fps: number,
   viewport?: Viewport,
+  slow = false,
 ): Promise<Session> {
   const [page, errors] = await open(browser, url, true, viewport);
   try {
+    const renderer = await page.evaluate(() => {
+      const gl = document.createElement("canvas").getContext("webgl");
+      if (gl === null) return "none";
+      const info = gl.getExtension("WEBGL_debug_renderer_info");
+      const name: unknown = gl.getParameter(
+        info === null ? gl.RENDERER : info.UNMASKED_RENDERER_WEBGL,
+      );
+      return typeof name === "string" ? name : "none";
+    });
     const frames: Frame[] = [];
     const settled: Seen[] = [];
     const probes: Probe[] = [];
@@ -623,7 +753,7 @@ export async function virtualSession(
       const raw: unknown = await page.evaluate(
         ({ start, end, frameStep, track, name, leaving, follow }) => {
           const timeFn: unknown = Reflect.get(window, "__gerakTime");
-          const readFn: unknown = Reflect.get(window, "__gerakRead");
+          const readFn: unknown = Reflect.get(window, "__gerakReadFull");
           if (typeof timeFn !== "function" || typeof readFn !== "function") return [];
           const batch: { t: number; seen: unknown; scrollY: number }[] = [];
           for (let i = start; i <= end; i += 1) {
@@ -647,13 +777,29 @@ export async function virtualSession(
           follow: followOf(script),
         },
       );
-      frames.push(...toFrames(raw));
+      frames.push(...toDrawnFrames(raw));
     };
+    // Frame 0 is drawn and read before any step, so a step at time 0 is seen moving.
+    await callPage(page, "__gerakTime", [0, true]);
+    frames.push(
+      ...toDrawnFrames([
+        {
+          t: 0,
+          seen: await callPage(page, "__gerakReadFull", [
+            script.track,
+            script.name,
+            script.leaving,
+            followOf(script),
+          ]),
+          scrollY: await page.evaluate(() => window.scrollY),
+        },
+      ]),
+    );
     const settle = script.settle ?? 2500;
     let at = 0;
     for (const burst of script.bursts) {
       for (const step of burst) {
-        at += step.after;
+        at += slow ? slowWait(step, settle) : step.after;
         await drawUntil(at);
         await callPage(page, "__gerakTime", [at, false]);
         switch (step.kind) {
@@ -689,7 +835,7 @@ export async function virtualSession(
                 const raw: unknown = await page.evaluate(
                   ({ t, track, name, leaving, follow }) => {
                     const timeFn: unknown = Reflect.get(window, "__gerakTime");
-                    const readFn: unknown = Reflect.get(window, "__gerakRead");
+                    const readFn: unknown = Reflect.get(window, "__gerakReadFull");
                     if (typeof timeFn !== "function" || typeof readFn !== "function") return null;
                     Reflect.apply(timeFn, window, [t, true]);
                     return {
@@ -706,7 +852,7 @@ export async function virtualSession(
                     follow: followOf(script),
                   },
                 );
-                if (raw !== null) frames.push(...toFrames([raw]));
+                if (raw !== null) frames.push(...toDrawnFrames([raw]));
               }
             }
             at = scrollEnd;
@@ -733,7 +879,12 @@ export async function virtualSession(
       settled.push(await readSeen(page, script));
     }
     await page.evaluate(() => new Promise((resolve) => setTimeout(resolve, 0)));
-    const session: { -readonly [K in keyof Session]: Session[K] } = { frames, settled, errors };
+    const session: { -readonly [K in keyof Session]: Session[K] } = {
+      frames,
+      settled,
+      errors,
+      renderer,
+    };
     if (probes.length > 0) session.probes = probes;
     if (shots.length > 0) session.shots = shots;
     return session;

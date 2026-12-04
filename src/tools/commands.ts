@@ -11,7 +11,9 @@ import {
   realSession,
   render,
   virtualSession,
+  waitsInSlow,
   type Jump,
+  type LaunchMode,
   followOf,
   type ProbeEntry,
   type Script,
@@ -111,8 +113,8 @@ export function parseScript(text: string): Script {
     throw new TypeError("gerak: the script's `leaving` is a string");
   const parsedFollow = nameList(follow, "follow");
   const parsedThree = nameList(three, "three");
-  const merged = [...new Set([...(parsedFollow ?? []), ...(parsedThree ?? [])])];
-  if (!hasDom && merged.length === 0)
+  const named = (parsedFollow?.length ?? 0) + (parsedThree?.length ?? 0);
+  if (!hasDom && named === 0)
     throw new TypeError("gerak: a script names `track` and `name`, or a non-empty `follow` list");
   if (!Array.isArray(bursts)) throw new TypeError("gerak: the script's `bursts` is a list");
   const parsed: Step[][] = bursts.map((burst: unknown) => {
@@ -141,7 +143,7 @@ export function parseScript(text: string): Script {
   }
   if (leaving !== undefined) script.leaving = leaving;
   if (parsedThree !== undefined) script.three = parsedThree;
-  if (parsedFollow !== undefined || parsedThree !== undefined) script.follow = merged;
+  if (parsedFollow !== undefined) script.follow = parsedFollow;
   const settle = optionalNumber(value.settle, "settle");
   const jump = optionalNumber(value.jump, "jump");
   const near = optionalNumber(value.near, "near");
@@ -151,26 +153,56 @@ export function parseScript(text: string): Script {
   return script;
 }
 
-export interface SessionReport {
+/** A pass `check` plays: slow and overlapping on virtual time decide `clean`; real is info only. */
+export type Pass = "slow" | "overlapping" | "real";
+
+export interface Finding {
+  readonly kind: "jump" | "drawnDiffers" | "heldOverText";
+  readonly pass: Pass;
+  readonly node: string;
+  /** The node's drawn box, top-left and size, in viewport CSS px. */
+  readonly box: {
+    readonly x: number;
+    readonly y: number;
+    readonly width: number;
+    readonly height: number;
+  };
+  readonly at: number;
+  readonly scrollY: number;
+  readonly detail: string;
+}
+
+export interface PassDiagnostics {
   readonly frames: number;
-  /** The most followed elements any frame showed; a check that followed none is not clean. */
-  readonly followed: number;
-  readonly pageErrors: readonly string[];
-  readonly jumps: number;
-  readonly jumpsStaying: number;
-  readonly worst: readonly Jump[];
-  readonly settledOff: readonly string[];
   readonly longestGap: number;
-  readonly idleFrames: number;
+  readonly idleFrames?: number;
 }
 
 export interface CheckReport {
   readonly clean: boolean;
-  readonly slow: SessionReport;
-  readonly overlapping: SessionReport;
+  /** The most `track` elements and `follow` nodes any frame matched; `moved` is not counted yet. */
+  readonly followed: { readonly elements: number; readonly nodes: number; readonly moved: number };
+  readonly passes: readonly Pass[];
+  readonly renderer: string;
+  /** Staying jumps of the virtual passes, worst first, at most 20. */
+  readonly jumps: readonly Finding[];
+  readonly settledOff: readonly string[];
+  readonly findings: readonly Finding[];
+  /** Leaving jumps, and what the real-time session finds; never decides `clean`. */
+  readonly info: readonly Finding[];
+  /** Page, probe and frame errors, each prefixed by its pass. */
+  readonly errors: readonly string[];
   readonly probes?: Readonly<Record<string, Readonly<Record<string, ProbeEntry>>>>;
-  readonly probeErrors?: readonly string[];
   readonly sheet?: string;
+  readonly diagnostics?: Partial<Record<Pass, PassDiagnostics>>;
+}
+
+export interface CheckOptions {
+  readonly sheet?: string;
+  /** Adds a real-time session with the overlapping timing; its findings go to `info`. */
+  readonly real?: boolean;
+  /** Adds frame counts, `longestGap` and `idleFrames` per pass. */
+  readonly diagnostics?: boolean;
 }
 
 export interface SizedReport<R> {
@@ -178,6 +210,8 @@ export interface SizedReport<R> {
   readonly sizes: Readonly<Record<string, R>>;
   readonly sheet?: string;
 }
+
+const LISTED_JUMPS = 20;
 
 function longestFrameGap(frames: readonly { readonly t: number }[]): number {
   let longest = 0;
@@ -192,49 +226,55 @@ function longestFrameGap(frames: readonly { readonly t: number }[]): number {
   return Math.round(longest);
 }
 
-function summary(session: Session, script: Script, reference?: Session): SessionReport {
-  const found = jumps(session.frames, script.jump ?? 40);
-  const near = script.near ?? 8;
-  const settledOff =
-    reference === undefined
-      ? []
-      : session.settled.flatMap((seen, burst) =>
-          differences(seen, reference.settled[burst] ?? {}, near).map(
-            (d) => `burst ${burst}: ${d}`,
-          ),
-        );
+function rounded(value: number, step: number): number {
+  const result = Math.round(value / step) * step;
+  const fixed = Number(result.toFixed(2));
+  return Object.is(fixed, -0) ? 0 : fixed;
+}
+
+function jumpFinding(jump: Jump, pass: Pass): Finding {
   return {
-    frames: session.frames.length,
-    followed: Math.max(0, ...session.frames.map((frame) => Object.keys(frame.seen).length)),
-    pageErrors: session.errors,
-    jumps: found.length,
-    jumpsStaying: found.filter((jump) => !jump.leaving).length,
-    worst: [...found].sort((a, b) => b.px - a.px).slice(0, 8),
-    settledOff,
-    longestGap: longestFrameGap(session.frames),
-    idleFrames: session.idleFrames ?? 0,
+    kind: "jump",
+    pass,
+    node: jump.name,
+    box: {
+      x: rounded(jump.box.x, 0.1),
+      y: rounded(jump.box.y, 0.1),
+      width: rounded(jump.box.width, 0.1),
+      height: rounded(jump.box.height, 0.1),
+    },
+    at: jump.at,
+    scrollY: jump.scrollY,
+    detail: `moved ${jump.px} px in one frame${jump.leaving ? " while leaving" : ""}`,
   };
 }
 
-function cleanOf(report: SessionReport): boolean {
-  return (
-    report.followed > 0 &&
-    report.pageErrors.length === 0 &&
-    report.jumpsStaying === 0 &&
-    report.settledOff.length === 0
+function settledOffOf(session: Session, reference: Session, near: number): string[] {
+  return session.settled.flatMap((seen, burst) =>
+    differences(seen, reference.settled[burst] ?? {}, near).map((d) => `burst ${burst}: ${d}`),
   );
 }
 
-/** Serves `root`, opens Chromium, and hands both to `use`; closes them however `use` ends. */
+/** Whether the slow pass would differ from the overlapping one: some step waits in it. */
+function needsSlow(script: Script): boolean {
+  return script.bursts.some((burst) => burst.some(waitsInSlow));
+}
+
+function diagnosticsOf(session: Session): PassDiagnostics {
+  const base = { frames: session.frames.length, longestGap: longestFrameGap(session.frames) };
+  return session.idleFrames === undefined ? base : { ...base, idleFrames: session.idleFrames };
+}
+
+/** Serves `root`, opens Chromium in `mode`, and hands both to `use`; closes them however `use` ends. */
 async function withBrowser<T>(
   root: string,
   use: (browser: Browser, served: Served) => Promise<T>,
-  deterministic = false,
+  mode: LaunchMode,
 ): Promise<T> {
   const served = await serve(root);
   let browser: Browser | undefined;
   try {
-    browser = await launch(deterministic);
+    browser = await launch(mode);
     return await use(browser, served);
   } finally {
     await browser?.close();
@@ -246,101 +286,160 @@ function hasFrame(script: Script): boolean {
   return script.bursts.some((burst) => burst.some((step) => step.kind === "frame"));
 }
 
-/** Plays the script in a real browser twice, slow and overlapping: clean when no followed element
- * jumps, no page error happens, and the overlapping clicks settle where the slow ones did. */
+/** Plays the script on virtual time, overlapping and, when a step waits, slow: clean when no followed
+ * element jumps, no page error happens, and the overlapping steps settle where the slow ones did. */
 export async function checkPage(
   root: string,
   path: string,
   script: Script,
   viewport?: Viewport,
-  options?: { readonly sheet?: string },
+  options?: CheckOptions,
 ): Promise<CheckReport> {
   if (options?.sheet !== undefined && !hasFrame(script))
     throw new TypeError("gerak: --sheet needs a frame step in the script");
-  return withBrowser(root, async (browser, served) => {
-    const size = viewport ?? DEFAULT_VIEWPORT;
-    const { report, shots } = await runCheck(
-      browser,
-      new URL(path, served.url).href,
-      script,
-      viewport,
-    );
-    if (options?.sheet !== undefined && shots.length > 0) {
-      const sheetPng = await contactSheet(
+  return withBrowser(
+    root,
+    async (browser, served) => {
+      const size = viewport ?? DEFAULT_VIEWPORT;
+      const { report, shots } = await runCheck(
         browser,
-        shots.map((shot) => ({
-          label: shot.label,
-          png: shot.png,
-          width: size.width,
-          height: size.height,
-        })),
+        new URL(path, served.url).href,
+        script,
+        viewport,
+        options,
       );
-      await mkdir(dirname(options.sheet), { recursive: true });
-      await writeFile(options.sheet, sheetPng);
-      return { ...report, sheet: options.sheet };
-    }
-    return report;
-  });
-}
-
-function hasProbeOrFrame(script: Script): boolean {
-  return script.bursts.some((burst) =>
-    burst.some((step) => step.kind === "probe" || step.kind === "frame"),
+      if (options?.sheet !== undefined && shots.length > 0) {
+        const sheetPng = await contactSheet(
+          browser,
+          shots.map((shot) => ({
+            label: shot.label,
+            png: shot.png,
+            width: size.width,
+            height: size.height,
+          })),
+        );
+        await mkdir(dirname(options.sheet), { recursive: true });
+        await writeFile(options.sheet, sheetPng);
+        return { ...report, sheet: options.sheet };
+      }
+      return report;
+    },
+    "gpu",
   );
 }
 
-function rounded(value: number, step: number): number {
-  const result = Math.round(value / step) * step;
-  const fixed = Number(result.toFixed(2));
-  return Object.is(fixed, -0) ? 0 : fixed;
+function probesOf(session: Session): Record<string, Record<string, ProbeEntry>> | undefined {
+  if (session.probes === undefined || session.probes.length === 0) return undefined;
+  const probes: Record<string, Record<string, ProbeEntry>> = {};
+  for (const probe of session.probes) {
+    const entries: Record<string, ProbeEntry> = {};
+    for (const [name, entry] of Object.entries(probe.seen)) {
+      entries[name] = {
+        x: rounded(entry.x, 0.1),
+        y: rounded(entry.y, 0.1),
+        width: rounded(entry.width, 0.1),
+        height: rounded(entry.height, 0.1),
+        opacity: rounded(entry.opacity, 0.01),
+        hidden: entry.hidden,
+      };
+    }
+    probes[probe.label] = entries;
+  }
+  return probes;
 }
 
-/** One check at one viewport: the slow and the overlapping real sessions, side by side, and a
- * virtual session for the probes and frames when the script has any. */
+/** The most `track` elements and `follow` nodes any frame of the session matched. */
+function followedIn(session: Session): { elements: number; nodes: number } {
+  let elements = 0;
+  let nodes = 0;
+  for (const frame of session.frames) {
+    let frameElements = 0;
+    let frameNodes = 0;
+    for (const entry of Object.values(frame.drawn ?? {}))
+      switch (entry.from) {
+        case "track":
+          frameElements += 1;
+          break;
+        case "follow":
+          frameNodes += 1;
+          break;
+      }
+    elements = Math.max(elements, frameElements);
+    nodes = Math.max(nodes, frameNodes);
+  }
+  return { elements, nodes };
+}
+
+/** One check at one viewport: the virtual passes decide `clean`; `real` adds an info-only session. */
 async function runCheck(
   browser: Browser,
   url: string,
   script: Script,
   viewport?: Viewport,
+  options?: CheckOptions,
 ): Promise<{ readonly report: CheckReport; readonly shots: readonly Shot[] }> {
-  const [reference, fast, virtual] = await Promise.all([
-    realSession(browser, url, script, true, viewport),
-    realSession(browser, url, script, false, viewport),
-    hasProbeOrFrame(script) ? virtualSession(browser, url, script, 60, viewport) : undefined,
+  const [overlapping, slow, real] = await Promise.all([
+    virtualSession(browser, url, script, 60, viewport),
+    needsSlow(script) ? virtualSession(browser, url, script, 60, viewport, true) : undefined,
+    options?.real === true ? realSession(browser, url, script, false, viewport) : undefined,
   ]);
-  const slow = summary(reference, script);
-  const overlapping = summary(fast, script, reference);
-  if (virtual === undefined)
-    return {
-      report: { clean: cleanOf(slow) && cleanOf(overlapping), slow, overlapping },
-      shots: [],
-    };
-  const probeErrors = virtual.errors;
-  const report: { -readonly [K in keyof CheckReport]: CheckReport[K] } = {
-    clean: cleanOf(slow) && cleanOf(overlapping) && probeErrors.length === 0,
-    slow,
-    overlapping,
-  };
-  if (virtual.probes !== undefined && virtual.probes.length > 0) {
-    const probes: Record<string, Record<string, ProbeEntry>> = {};
-    for (const probe of virtual.probes) {
-      const entries: Record<string, ProbeEntry> = {};
-      for (const [name, entry] of Object.entries(probe.seen)) {
-        entries[name] = {
-          x: rounded(entry.x, 0.1),
-          y: rounded(entry.y, 0.1),
-          width: rounded(entry.width, 0.1),
-          height: rounded(entry.height, 0.1),
-          opacity: rounded(entry.opacity, 0.01),
-          hidden: entry.hidden,
-        };
-      }
-      probes[probe.label] = entries;
-    }
-    report.probes = probes;
+  const limit = script.jump ?? 40;
+  const played: { readonly pass: Pass; readonly session: Session }[] = [
+    { pass: "overlapping", session: overlapping },
+  ];
+  if (slow !== undefined) played.unshift({ pass: "slow", session: slow });
+  const staying: { readonly jump: Jump; readonly pass: Pass }[] = [];
+  const info: Finding[] = [];
+  const errors: string[] = [];
+  for (const { pass, session } of played) {
+    for (const jump of jumps(session.frames, limit))
+      if (jump.leaving) info.push(jumpFinding(jump, pass));
+      else staying.push({ jump, pass });
+    for (const error of session.errors) errors.push(`${pass}: ${error}`);
   }
-  if (probeErrors.length > 0) report.probeErrors = probeErrors;
-  return { report, shots: virtual.shots ?? [] };
+  if (real !== undefined)
+    for (const jump of jumps(real.frames, limit)) info.push(jumpFinding(jump, "real"));
+  const listed = staying
+    .sort((a, b) => b.jump.px - a.jump.px)
+    .slice(0, LISTED_JUMPS)
+    .map(({ jump, pass }) => jumpFinding(jump, pass));
+  const settledOff = slow === undefined ? [] : settledOffOf(overlapping, slow, script.near ?? 8);
+  const followed = { ...followedIn(overlapping), moved: 0 };
+  if (slow !== undefined) {
+    const more = followedIn(slow);
+    followed.elements = Math.max(followed.elements, more.elements);
+    followed.nodes = Math.max(followed.nodes, more.nodes);
+  }
+  const findings: Finding[] = [];
+  const clean =
+    errors.length === 0 &&
+    listed.length === 0 &&
+    settledOff.length === 0 &&
+    findings.length === 0 &&
+    followed.elements + followed.nodes > 0;
+  const report: { -readonly [K in keyof CheckReport]: CheckReport[K] } = {
+    clean,
+    followed,
+    passes: [
+      ...played.map((entry) => entry.pass),
+      ...(real === undefined ? [] : ["real" as const]),
+    ],
+    renderer: overlapping.renderer ?? "none",
+    jumps: listed,
+    settledOff,
+    findings,
+    info,
+    errors,
+  };
+  const probes = probesOf(overlapping);
+  if (probes !== undefined) report.probes = probes;
+  if (options?.diagnostics === true) {
+    const diagnostics: Partial<Record<Pass, PassDiagnostics>> = {};
+    for (const { pass, session } of played) diagnostics[pass] = diagnosticsOf(session);
+    if (real !== undefined) diagnostics.real = diagnosticsOf(real);
+    report.diagnostics = diagnostics;
+  }
+  return { report, shots: overlapping.shots ?? [] };
 }
 
 /** Plays `checkPage` at each viewport size, clean when every size is clean. */
@@ -349,43 +448,47 @@ export async function checkPageSizes(
   path: string,
   script: Script,
   sizes: readonly Viewport[],
-  options?: { readonly sheet?: string },
+  options?: CheckOptions,
 ): Promise<SizedReport<CheckReport>> {
   if (options?.sheet !== undefined && !hasFrame(script))
     throw new TypeError("gerak: --sheet needs a frame step in the script");
-  return withBrowser(root, async (browser, served) => {
-    const url = new URL(path, served.url).href;
-    const results: Record<string, CheckReport> = {};
-    const tiles: {
-      readonly label: string;
-      readonly png: Buffer;
-      readonly width: number;
-      readonly height: number;
-    }[] = [];
-    let clean = true;
-    for (const viewport of sizes) {
-      const { report, shots } = await runCheck(browser, url, script, viewport);
-      const key = `${viewport.width}x${viewport.height}`;
-      results[key] = report;
-      if (!report.clean) clean = false;
-      if (options?.sheet !== undefined) {
-        for (const shot of shots)
-          tiles.push({
-            label: `${key} · ${shot.label}`,
-            png: shot.png,
-            width: viewport.width,
-            height: viewport.height,
-          });
+  return withBrowser(
+    root,
+    async (browser, served) => {
+      const url = new URL(path, served.url).href;
+      const results: Record<string, CheckReport> = {};
+      const tiles: {
+        readonly label: string;
+        readonly png: Buffer;
+        readonly width: number;
+        readonly height: number;
+      }[] = [];
+      let clean = true;
+      for (const viewport of sizes) {
+        const { report, shots } = await runCheck(browser, url, script, viewport, options);
+        const key = `${viewport.width}x${viewport.height}`;
+        results[key] = report;
+        if (!report.clean) clean = false;
+        if (options?.sheet !== undefined) {
+          for (const shot of shots)
+            tiles.push({
+              label: `${key} · ${shot.label}`,
+              png: shot.png,
+              width: viewport.width,
+              height: viewport.height,
+            });
+        }
       }
-    }
-    if (options?.sheet !== undefined && tiles.length > 0) {
-      const sheetPng = await contactSheet(browser, tiles);
-      await mkdir(dirname(options.sheet), { recursive: true });
-      await writeFile(options.sheet, sheetPng);
-      return { clean, sizes: results, sheet: options.sheet };
-    }
-    return { clean, sizes: results };
-  });
+      if (options?.sheet !== undefined && tiles.length > 0) {
+        const sheetPng = await contactSheet(browser, tiles);
+        await mkdir(dirname(options.sheet), { recursive: true });
+        await writeFile(options.sheet, sheetPng);
+        return { clean, sizes: results, sheet: options.sheet };
+      }
+      return { clean, sizes: results };
+    },
+    "gpu",
+  );
 }
 
 export interface ReplayReport {
@@ -412,7 +515,7 @@ async function runReplay(
     else
       for (const d of differences(other.seen, frame.seen, 0))
         found.push(`frame ${i} at ${Math.round(frame.t)} ms, second run: ${d}`);
-    const shared = i % 2 === 1 ? half.frames[(i - 1) / 2] : undefined;
+    const shared = i % 2 === 0 ? half.frames[i / 2] : undefined;
     if (shared !== undefined)
       for (const d of differences(shared.seen, frame.seen, 0.5))
         found.push(`frame ${i} at ${Math.round(frame.t)} ms, at 30 fps: ${d}`);
@@ -446,8 +549,10 @@ export function replayPage(
   script: Script,
   viewport?: Viewport,
 ): Promise<ReplayReport> {
-  return withBrowser(root, (browser, served) =>
-    runReplay(browser, new URL(path, served.url).href, script, viewport),
+  return withBrowser(
+    root,
+    (browser, served) => runReplay(browser, new URL(path, served.url).href, script, viewport),
+    "software",
   );
 }
 
@@ -458,17 +563,21 @@ export function replayPageSizes(
   script: Script,
   sizes: readonly Viewport[],
 ): Promise<SizedReport<ReplayReport>> {
-  return withBrowser(root, async (browser, served) => {
-    const url = new URL(path, served.url).href;
-    const results: Record<string, ReplayReport> = {};
-    let clean = true;
-    for (const viewport of sizes) {
-      const report = await runReplay(browser, url, script, viewport);
-      results[`${viewport.width}x${viewport.height}`] = report;
-      if (!report.same) clean = false;
-    }
-    return { clean, sizes: results };
-  });
+  return withBrowser(
+    root,
+    async (browser, served) => {
+      const url = new URL(path, served.url).href;
+      const results: Record<string, ReplayReport> = {};
+      let clean = true;
+      for (const viewport of sizes) {
+        const report = await runReplay(browser, url, script, viewport);
+        results[`${viewport.width}x${viewport.height}`] = report;
+        if (!report.same) clean = false;
+      }
+      return { clean, sizes: results };
+    },
+    "software",
+  );
 }
 
 export interface RenderReport {
@@ -583,7 +692,7 @@ export async function renderPage(
       if (options.sheet !== undefined) report.sheet = options.sheet;
       return report;
     },
-    true,
+    "deterministic",
   );
 }
 

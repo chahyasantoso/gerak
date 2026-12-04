@@ -85,7 +85,7 @@ describe("E57: one reader for every writer", () => {
       }),
     );
     const report = await checkPage(ROOT, PAGE, script);
-    expect(report.overlapping.pageErrors).toEqual([]);
+    expect(report.errors).toEqual([]);
     const start = report.probes?.start;
     const end = report.probes?.end;
     expect(start).toBeDefined();

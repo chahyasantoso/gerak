@@ -131,7 +131,7 @@ describe("E47: probe and frame steps in check", () => {
     const report = await checkPage(ROOT, PROBE_PAGE, script);
     expect(report.clean).toBe(true);
     expect("probes" in report).toBe(false);
-    expect("probeErrors" in report).toBe(false);
+    expect(report.errors).toEqual([]);
   });
 
   it("probes Three.js objects with projected width/height and opacity, including hidden ones", async () => {

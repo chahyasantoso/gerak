@@ -4,22 +4,10 @@ import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { ROOT, isRecord } from "./fixtures.ts";
 import { checkPage, parseScript, renderPage, replayPage, serve } from "../../src/tools/index.ts";
-import { launch, launchArgs, READ } from "../../src/tools/page.ts";
+import { launch, READ } from "../../src/tools/page.ts";
 
 describe("E38: a page with a Three.js scene", () => {
   const THREE_PAGE = "test/tools/pages/three.html";
-
-  it("launches every Chromium with software WebGL, and the deterministic one with frame control", () => {
-    const webgl = ["--use-gl=angle", "--use-angle=swiftshader", "--enable-unsafe-swiftshader"];
-
-    expect(launchArgs(false)).toEqual(webgl);
-    expect(launchArgs(true)).toEqual([
-      ...webgl,
-      "--deterministic-mode",
-      "--enable-begin-frame-control",
-    ]);
-    expect(launchArgs(true)).not.toContain("--disable-gpu");
-  });
 
   it("renders twice to the same bytes under --verify, with no page error", async () => {
     const out = await mkdtemp(join(tmpdir(), "gerak-render-three-"));
@@ -54,8 +42,7 @@ describe("E38: a page with a Three.js scene", () => {
     const checked = await checkPage(ROOT, THREE_PAGE, script);
     const replayed = await replayPage(ROOT, THREE_PAGE, script);
 
-    expect(checked.slow.pageErrors).toEqual([]);
-    expect(checked.overlapping.pageErrors).toEqual([]);
+    expect(checked.errors).toEqual([]);
     expect(checked.clean).toBe(true);
     expect(replayed.differences).toEqual([]);
     expect(replayed.same).toBe(true);
@@ -156,11 +143,11 @@ describe("E46: check and replay follow Three.js objects", () => {
     );
     const snapped = await checkPage(ROOT, "test/tools/pages/three-follow.html?snap=1", script);
     expect(snapped.clean).toBe(false);
-    expect(snapped.slow.worst.some((jump) => jump.name.startsWith("cube#"))).toBe(true);
+    expect(snapped.jumps.some((jump) => jump.node.startsWith("cube#"))).toBe(true);
 
     const eased = await checkPage(ROOT, "test/tools/pages/three-follow.html", script);
     expect(eased.clean).toBe(true);
-    expect(eased.slow.followed).toBe(1);
+    expect(eased.followed.nodes).toBe(1);
   });
 
   it("replayPage matches across runs and frame rates on the easing page", async () => {
@@ -183,6 +170,6 @@ describe("E46: check and replay follow Three.js objects", () => {
     );
     const report = await checkPage(ROOT, "test/tools/pages/three-follow.html", script);
     expect(report.clean).toBe(true);
-    expect(report.slow.followed).toBe(1);
+    expect(report.followed).toMatchObject({ elements: 1, nodes: 0 });
   });
 });

@@ -125,11 +125,12 @@ describe("E26: parseScript reads click tuples and step objects into Step", () =>
 });
 
 describe("E57: a script follows names with `follow`, and `three` is its alias", () => {
-  it("merges `three` into `follow` once each, and refuses empty names", () => {
+  it("followOf merges `three` into `follow` once each; parseScript keeps both as given", () => {
     const script = parseScript(
       JSON.stringify({ follow: ["card", "orb"], three: ["orb", "cube"], bursts: [[]] }),
     );
-    expect(script.follow).toEqual(["card", "orb", "cube"]);
+    expect(script.follow).toEqual(["card", "orb"]);
+    expect(script.three).toEqual(["orb", "cube"]);
     expect(followOf(script)).toEqual(["card", "orb", "cube"]);
     expect(followOf({ three: ["cube"], bursts: [] })).toEqual(["cube"]);
     expect(() => parseScript(JSON.stringify({ follow: [""], bursts: [[]] }))).toThrow(TypeError);

@@ -15,12 +15,17 @@ export type {
   CheckReport,
   RenderReport,
   ReplayReport,
-  SessionReport,
+  CheckOptions,
+  Finding,
+  Pass,
+  PassDiagnostics,
   SizedReport,
 } from "./commands.ts";
 export { differences, jumps, VIRTUAL_TIME } from "./page.ts";
 export type {
+  Drawn,
   Frame,
+  LaunchMode,
   Jump,
   Place,
   Probe,
