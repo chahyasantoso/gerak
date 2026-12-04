@@ -26,7 +26,8 @@ request to one reference file, and keeps its human docs as a separate lookup. Bu
     `along` plus `unproject3d`; a scroll-linked `clip-path` is `createDomWriter` `custom`; a writer for
     `window.scrollY` is a custom `Writer`; a piecewise-linear map of a value is `keyframes` with `scrub` if a value run
     takes it (checked when written).
-  - D29's fixed-canvas facts and D25's `visible` rule, in `3d.md`.
+  - D29's fixed-canvas facts and D25's `visible` rule, named in `3d.md` as one line each that sends the agent to
+    `engine.md` (3D), which states them.
 - **`gerak-check`**: which check to run when, and how to read the report ("0 followed means nothing was checked";
   "clean is not a reason to ship: look at the sheet"). Each failure and its fix stay in `engine.md` (Checking a page),
   which the skill sends the agent to.

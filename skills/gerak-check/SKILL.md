@@ -51,7 +51,8 @@ Read in this order, and stop as soon as one says the check did not run as meant.
    the CSS or page code. "Held over text" means a moving node covers text; move the path or the text, or mark an
    intended overlap with `data-gerak-allow-overlap`.
 
-Each failure's exact rule and fix is under "Each failure and its fix" in engine.md.
+Each failure's exact rule and fix is in engine.md: under "Checking the motion" for the module report, and under
+"Each failure and its fix" for the page report.
 
 ## When to stop
 

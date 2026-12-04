@@ -33,7 +33,7 @@ the export is tested and is what the checks understand.
 - **Never set `transform` or `opacity` yourself on a node the engine moves.** Its writer owns them and writes them
   every frame, so your write is undone or flickers. Drive every other property as a pose key too, so `keyframes`,
   `scrub` and smoothing reach it and the checks see it: on the DOM writer an unknown key is already a CSS variable
-  (`sink` writes `--sink`); a property that needs code (`clip-path`, a shader uniform, a material value) gets a
+  (a pose `{ sink: 0.4 }` writes `--sink`); a property that needs code (`clip-path`, a shader uniform, a material value) gets a
   `custom` key on its writer.
 - **A move is a pure function of its own time.** No `Math.random()`, `performance.now()` or frame counting inside
   one: the same calls must draw the same frames at 60 and 30 fps, and `check` reports a move that does not. Use
@@ -55,6 +55,9 @@ the export is tested and is what the checks understand.
 | Scroll-driven motion: progress, pinned or passing sections, parallax, scroll-linked `clip-path` | [references/scroll.md](references/scroll.md) |
 | A Three.js or WebGL scene: objects, cameras, shaders and uniforms, a canvas fixed under the page | [references/3d.md](references/3d.md) |
 | Many small things drawn on one canvas: particles, bursts, confetti, a field | [references/particles.md](references/particles.md) |
+| A hover, press or click reaction on top of other motion | a lane per kind of motion, so a reaction adds to what runs below it; engine.md "Lanes" and `npx gerak docs release`, then `springTo` or `easeTo` |
+| A layout change that animates: cards that reorder, filter or resize | `relayout` (and `place` to read where a node sits); engine.md "Layout" |
+| Letters or words that enter one by one | `splitText`, then `stagger` over the pieces; engine.md "Text" |
 | A reel or video, or a scene to play, loop, pause and seek | [references/timeline-reel.md](references/timeline-reel.md) |
 | Checking motion or reading a check report | the `gerak-check` skill |
 | One export, by name | `npx gerak docs <name>` |
