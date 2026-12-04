@@ -45,8 +45,9 @@ interface ObjectState {
   readonly position: Vector3;
   readonly quaternion: Quaternion;
   readonly scale: Vector3;
-  readonly visible: boolean;
   readonly meshes: Map<Mesh, MeshRecord>;
+  hidden: boolean;
+  foundVisible: boolean;
   opacity: number;
   pose: Pose;
 }
@@ -166,6 +167,13 @@ function restoreOpacity(record: MeshRecord): void {
   }
 }
 
+/** Ends the writer's hide: puts back the `visible` it found, unless the page showed the object since. */
+function showAgain(object: Object3D, state: ObjectState): void {
+  if (!state.hidden) return;
+  state.hidden = false;
+  if (!object.visible) object.visible = state.foundVisible;
+}
+
 /** A writer for Three.js `Object3D`s: offsets from captured rest, clones materials for opacity,
  * removes on detach, and calls `render()` once per dirty flush. */
 export function createThreeWriter(options: ThreeWriterOptions): Writer<Object3D> {
@@ -273,8 +281,9 @@ export function createThreeWriter(options: ThreeWriterOptions): Writer<Object3D>
           position: object.position.clone(),
           quaternion: object.quaternion.clone(),
           scale: object.scale.clone(),
-          visible: object.visible,
           meshes: new Map(),
+          hidden: false,
+          foundVisible: true,
           opacity: 1,
           pose: {},
         };
@@ -328,7 +337,13 @@ export function createThreeWriter(options: ThreeWriterOptions): Writer<Object3D>
           }
           if (record !== undefined) applyOpacity(record, u);
         }
-        object.visible = state.visible && u !== 0;
+        if (u === 0) {
+          if (!state.hidden) {
+            state.foundVisible = object.visible;
+            state.hidden = true;
+            object.visible = false;
+          }
+        } else showAgain(object, state);
       } else {
         state.opacity = 1;
         for (const [mesh, record] of state.meshes) {
@@ -338,7 +353,7 @@ export function createThreeWriter(options: ThreeWriterOptions): Writer<Object3D>
             restoreOpacity(record);
           }
         }
-        object.visible = state.visible;
+        showAgain(object, state);
       }
 
       if (written !== undefined) written.add(object);

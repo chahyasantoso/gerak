@@ -240,7 +240,7 @@ scroll.cross(0.5, (direction) => (direction === "forward" ? openPanel() : closeP
 
 - `createThreeWriter({ render, view? })` from `gerak/three` writes `Object3D` poses (`three` is an optional peer
   dependency; `gerak/browser` leaves it out):
-  - **Rest:** the first write captures `position`, `quaternion`, `scale` and `visible`; poses are offsets from rest,
+  - **Rest:** the first write captures `position`, `quaternion` and `scale`; poses are offsets from rest,
     so `engine.element(object, {})` leaves the object where the app put it.
   - **Transform:** every write sets from rest (dropped keys return to rest). `x`, `y`, `z` add to position in the
     parent's units and axes (`y` up, `z` toward the viewer). `rotateX`, `rotateY`, `rotate` (degrees, order
@@ -250,9 +250,13 @@ scroll.cross(0.5, (direction) => (direction === "forward" ? openPanel() : closeP
     object's meshes (`Material[]` element by element), skipping any descendant this writer also writes. Only `Mesh` materials fade; `Points`, `Line` and `Sprite` only hide
     at 0. Each clone
     gets `opacity = captured * u` and `transparent = captured || u < 1` (setting `needsUpdate` when `transparent`
-    changes); dropping `opacity` restores both. A mesh whose material the app replaced is captured again. `visible`
-    is rest `visible` and not (`opacity` given and `u === 0`). `detach` removes the object from its parent and
-    disposes its clones.
+    changes); dropping `opacity` restores both. A mesh whose material the app replaced is captured again. `detach`
+    removes the object from its parent and disposes its clones.
+  - **Visible:** the writer writes `visible` only when an object crosses opacity 0: at `u === 0` it remembers
+    `visible` and sets it `false`; once `u > 0` or `opacity` is dropped, it puts the remembered value back, unless
+    `visible` is already `true` (the page showed it). Writes that stay at 0 or above 0, and poses without `opacity`,
+    never touch `visible`, so the page can show or hide an object the engine moves. Limit: a page that hides an
+    object while the writer has it hidden is not told apart from the writer's own hide, and it comes back on.
   - **Flush and resize:** `flush` calls `render()` once per tick that wrote or detached anything. Resizing a canvas
     clears it without a pose change, so call `render()` after `renderer.setSize(...)`.
   - **View:** with `view: { camera, canvas }`, the writer registers a reader (`registerReader`): `gerak check` and
