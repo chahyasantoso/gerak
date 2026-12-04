@@ -23,6 +23,7 @@ import {
   type Viewport,
 } from "./page.ts";
 import { coverageOf } from "./coverage.ts";
+import { drawnDiffersIn, rounded } from "./drawn.ts";
 import { serve, type Served } from "./serve.ts";
 import type { Browser } from "playwright-core";
 
@@ -229,12 +230,6 @@ function longestFrameGap(frames: readonly { readonly t: number }[]): number {
   return Math.round(longest);
 }
 
-function rounded(value: number, step: number): number {
-  const result = Math.round(value / step) * step;
-  const fixed = Number(result.toFixed(2));
-  return Object.is(fixed, -0) ? 0 : fixed;
-}
-
 function jumpFinding(jump: Jump, pass: Pass): Finding {
   return {
     kind: "jump",
@@ -394,7 +389,11 @@ async function runCheck(
   const staying: { readonly jump: Jump; readonly pass: Pass }[] = [];
   const info: Finding[] = [];
   const errors: string[] = [];
+  const findings: Finding[] = [];
   for (const { pass, session } of played) {
+    const drawn = drawnDiffersIn(session.frames, pass);
+    findings.push(...drawn.findings);
+    info.push(...drawn.info);
     for (const jump of jumps(session.frames, limit))
       if (jump.leaving) info.push(jumpFinding(jump, pass));
       else staying.push({ jump, pass });
@@ -418,7 +417,6 @@ async function runCheck(
     followed.elements = Math.max(followed.elements, more.elements);
     followed.nodes = Math.max(followed.nodes, more.nodes);
   }
-  const findings: Finding[] = [];
   const clean =
     errors.length === 0 && listed.length === 0 && settledOff.length === 0 && findings.length === 0;
   const report: { -readonly [K in keyof CheckReport]: CheckReport[K] } = {
