@@ -133,3 +133,45 @@ describe("E63: custom keys on createThreeWriter", () => {
     }
   });
 });
+
+describe("E63: custom key edge cases", () => {
+  const track = () => {
+    const seen: number[] = [];
+    const writer = createThreeWriter({ render: () => {}, custom: { u: (_o, v) => seen.push(v) } });
+    return { seen, writer, obj: new Object3D() };
+  };
+
+  it("calls the function with a different value when a dropped key is carried again", () => {
+    const { seen, writer, obj } = track();
+    writer.write(obj, { u: 3 });
+    writer.write(obj, {});
+    writer.write(obj, { u: 8 });
+    expect(seen).toEqual([3, 3, 8]);
+  });
+
+  it("restores the first value when a key is carried, then non-finite, then dropped", () => {
+    const { seen, writer, obj } = track();
+    writer.write(obj, { u: 3 });
+    writer.write(obj, { u: 6 });
+    writer.write(obj, { u: Number.NaN });
+    writer.write(obj, {});
+    expect(seen).toEqual([3, 6, 3]);
+  });
+
+  it("does not mark a key written when its function throws", () => {
+    let calls = 0;
+    const writer = createThreeWriter({
+      render: () => {},
+      custom: {
+        u: () => {
+          calls += 1;
+          if (calls === 1) throw new Error("boom");
+        },
+      },
+    });
+    const obj = new Object3D();
+    expect(() => writer.write(obj, { u: 1 })).toThrow("boom");
+    writer.write(obj, { u: 1 });
+    expect(calls).toBe(2);
+  });
+});

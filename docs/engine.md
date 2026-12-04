@@ -253,7 +253,8 @@ scroll.cross(0.5, (direction) => (direction === "forward" ? openPanel() : closeP
     parent's units and axes (`y` up, `z` toward the viewer). `rotateX`, `rotateY`, `rotate` (degrees, order
     `EULER_ORDER_3D` = `"ZXY"`) multiply after rest in the object's own axes (`rotate` counter-clockwise from `+z`).
     `scale` × (`scaleX`, `scaleY`, `scaleZ`) multiplies rest scale. Other keys are ignored.
-  - **Opacity:** clamps `opacity` to `[0, 1]`. The first write carrying `opacity` clones every material of the
+  - **Opacity:** a non-finite `opacity` counts as dropped, and a custom key never reaches the reader's opacity.
+    Clamps `opacity` to `[0, 1]`. The first write carrying `opacity` clones every material of the
     object's meshes (`Material[]` element by element), skipping any descendant this writer also writes. Only `Mesh` materials fade; `Points`, `Line` and `Sprite` only hide
     at 0. Each clone
     gets `opacity = captured * u` and `transparent = captured || u < 1` (setting `needsUpdate` when `transparent`

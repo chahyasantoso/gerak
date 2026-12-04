@@ -1,0 +1,51 @@
+<!doctype html>
+<html>
+  <head>
+    <style>
+      body {
+        margin: 0;
+      }
+      #stage {
+        display: block;
+        width: 400px;
+        height: 300px;
+      }
+    </style>
+    <script type="importmap">
+      {
+        "imports": {
+          "three": "/node_modules/three/build/three.module.js",
+          "gerak": "/dist/core/index.js",
+          "gerak/three": "/dist/three/index.js"
+        }
+      }
+    </script>
+  </head>
+  <body>
+    <canvas id="stage"></canvas>
+    <script type="module">
+      import * as THREE from "three";
+      import { createEngine, createManualClock } from "gerak";
+      import { createThreeWriter } from "gerak/three";
+
+      const canvas = document.getElementById("stage");
+      const camera = new THREE.PerspectiveCamera(45, 400 / 300, 0.1, 100);
+      camera.position.set(0, 0, 6);
+      const scene = new THREE.Scene();
+
+      const make = (name, custom) => {
+        const mesh = new THREE.Mesh(new THREE.BoxGeometry(), new THREE.MeshBasicMaterial());
+        mesh.name = name;
+        scene.add(mesh);
+        const writer = createThreeWriter({ render: () => {}, view: { camera, canvas }, custom });
+        const engine = createEngine({ clock: createManualClock(0), writer });
+        engine.element(mesh, { opacity: Number.NaN });
+        engine.draw();
+        mesh.visible = false;
+        return mesh;
+      };
+      make("nan");
+      make("custom", { opacity: () => {} });
+    </script>
+  </body>
+</html>

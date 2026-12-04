@@ -345,3 +345,33 @@ describe("E66: visible stays the page's", () => {
     expect(obj.visible).toBe(true);
   });
 });
+
+describe("E66: hide cycles and detach", () => {
+  const make = () => ({
+    writer: createThreeWriter({ render: () => {} }),
+    obj: new Mesh(new BoxGeometry(), new MeshBasicMaterial()),
+  });
+
+  it("captures the found value again on each hide", () => {
+    const { writer, obj } = make();
+    writer.write(obj, { opacity: 0 });
+    writer.write(obj, { opacity: 0.5 });
+    expect(obj.visible).toBe(true);
+    obj.visible = false;
+    writer.write(obj, { opacity: 0 });
+    writer.write(obj, { opacity: 0.5 });
+    expect(obj.visible).toBe(false);
+    obj.visible = true;
+    writer.write(obj, { opacity: 0 });
+    writer.write(obj, { opacity: 0.5 });
+    expect(obj.visible).toBe(true);
+  });
+
+  it("puts back the found value on detach", () => {
+    const { writer, obj } = make();
+    writer.write(obj, { opacity: 0 });
+    expect(obj.visible).toBe(false);
+    writer.detach(obj);
+    expect(obj.visible).toBe(true);
+  });
+});
