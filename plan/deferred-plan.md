@@ -51,18 +51,19 @@ Built items keep their row; git and the pull request hold their spec. Build-next
 | D26 | No exported type for the handle `scrollValue` returns | `gerak/dom` types | Built ([writers-plan.md](writers-plan.md), `E67`) |
 | D27 | Writers that share one renderer render once per tick | `engine.md` (3D, `renderOnce`) | Built ([writers-plan.md](writers-plan.md), `E68`) |
 | D28 | `replay` differs at 60 and 30 fps when `engine.smooth` follows a scroll value | `engine.md` (Same calls, same frames) | Limit; `replay`'s tolerance built ([PR #24](https://github.com/chahyasantoso/gerak/pull/24), `E62`) |
-| D29 | Fixed WebGL canvases under a scrolling page | `engine.md` (3D) | Fact; also in [skills-plan.md](skills-plan.md) |
-| D30 | Facts the reef site wrote code for that `gerak` already covers | plan only | Fact: [skills-plan.md](skills-plan.md) |
+| D29 | Fixed WebGL canvases under a scrolling page | `engine.md` (3D); `gerak` skill (3D reference) | Fact; routed by [skills-plan.md](skills-plan.md) |
+| D30 | Facts the reef site wrote code for that `gerak` already covers | `gerak` skill (references) | Built ([skills-plan.md](skills-plan.md), `E69`) |
 | D31 | A writer that scrubs an image sequence or video time | plan only | Out |
 | D32 | `gerak check` on a large WebGL site: slow, and its report decides nothing about the motion | `engine.md` (Checking a page) | Built ([PR #24](https://github.com/chahyasantoso/gerak/pull/24), `E58`–`E59`) |
-| D33 | Agents do not find what `gerak` has: agent skills instead of one long document | plan only | Build next: [skills-plan.md](skills-plan.md) |
+| D33 | Agents do not find what `gerak` has: agent skills instead of one long document | `skills/`, `npx gerak skills` | Built ([skills-plan.md](skills-plan.md), `E69`); measured when the owner asks |
 | D34 | `check` passes motion that is smooth but wrong | `engine.md` (Checking a page) | Built ([PR #24](https://github.com/chahyasantoso/gerak/pull/24), `E60`–`E61`); `expect` on a brief |
 | D35 | The browser `check` sees only DOM boxes and `createThreeWriter` | `engine.md` (`registerReader`, Checking a page) | Built ([PR #24](https://github.com/chahyasantoso/gerak/pull/24), `E57`) |
 | D36 | A writer's reader stays registered for the page's life | plan only | On a brief |
 | D37 | A page that busy-waits on the frozen `performance.now()` hangs the page tools and leaves a renderer spinning | `engine.md` (Checking a page) | Built ([writers-plan.md](writers-plan.md), `E71`) |
 | D38 | A time value that pauses and resumes with its elapsed time kept | plan only | On a brief |
+| D39 | A motion module fed by `scrollValue` trails the scroll by one frame | `gerak` skill (scroll reference) | On a brief |
 
-Build next: [skills-plan.md](skills-plan.md).
+Every plan named here is built; the items left wait on their trigger.
 
 ## From the reef site
 
@@ -153,6 +154,21 @@ kept; the reef site carried elapsed time by hand across stop and start.
 Status:
 
 - [ ] Built when a second page needs it.
+
+### D39: a motion module fed by `scrollValue` trails the scroll by one frame
+
+A motion module reads no browser global, so the page feeds its scroll input from `scrollValue` through
+`engine.watch`; the watch runs after the frame's writes, so the module's value draws one frame later.
+
+- **Case for.** Scroll-linked motion that should sit exactly on the scroll: a pinned element, text tied to a line.
+- **Case against.** One frame at 60 fps is 16 ms, and no page has shown it; `scrollValue` taking the value it sets
+  (`{ into: value }`) would remove it.
+- **Trigger.** A page where the lag shows, or a check finding it.
+
+Status:
+
+- [x] The scroll reference of the `gerak` skill states the lag.
+- [ ] Built when a page shows it.
 
 ## Limits
 

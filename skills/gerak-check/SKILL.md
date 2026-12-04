@@ -1,0 +1,64 @@
+---
+name: gerak-check
+description: Which gerak check to run and how to read its report. Use it whenever motion built with gerak needs checking or a check has reported something - writing a script for `npx gerak check`, `replay` or `render`, a report that is not clean, jumps, settledOff, frameRate, "drawn differs", "held over text", a stalled page, nothing followed, a reel's frames - and before calling any motion work done.
+---
+
+# Checking gerak motion
+
+Each check plays the motion on virtual time and reads what the engine wrote, so its answer does not depend on how
+fast the machine is. Each one is enough on its own: write no other browser test, probe script or screenshot loop.
+Every rule here is stated in full in `node_modules/gerak/docs/engine.md`; this page says which check to run when and
+what to do with its report.
+
+## Which check, when
+
+| Moment | Run | Read in engine.md |
+| --- | --- | --- |
+| After every change to the motion module | `npx gerak check motion.js script.json` (no browser, about a second) | Checking the motion |
+| Once the module is clean, to see the page's looks and wiring | `npx gerak check . index.html script.json --sheet sheet.png`, with `frame` steps | Checking a page |
+| A page that must work at phone width too | the same with `--sizes 1280x800,390x844` | Checking a page |
+| A reel or video | `npx gerak render . index.html --ms <n> --verify --sheet sheet.png` | Checking a page (A reel) |
+| A page that feels slow on a real screen | `--real --diagnostics` on the page check, for frame cost per span of the scroll | Checking a page |
+
+`replay` compares 60 and 30 fps on the page. The motion check already compares them on the module, so run `replay`
+only for a page whose motion is not in a module.
+
+## Writing the script
+
+- **The module script** calls the module's inputs: `call` once, `sweep` for a scroll or a drag, `probe` to record
+  poses. Make it play what a visitor does, in bursts, with the gaps a visitor leaves: the check compares a pass that
+  waits for rest before each step with one that overlaps them, which is how a motion that ends somewhere different
+  when hurried is found.
+- **The page script** follows nodes: `track` with `name` for DOM elements, `follow` for named nodes of any writer
+  (an `Object3D`'s `name`, a DOM `id`, a particle's `name`). A scrolled page is checked by scrolling down and back.
+  Add one `frame` step at each state worth seeing, so the sheet shows them.
+
+## Reading the report
+
+Read in this order, and stop as soon as one says the check did not run as meant.
+
+1. **`errors`.** A page error, an input that throws, a selector or name that matches nothing, or a stalled page. A
+   stall means the page waited in a loop (usually on `performance.now()`) at the step it names.
+2. **`followed`** (page check). 0 elements and 0 nodes means nothing was checked, however clean the rest looks.
+   `moved` 0 means the page never called the motion: fix the wiring, not the motion.
+3. **`jumps`.** A node moved too far in one frame. The finding names the node, the time and the scroll; open that
+   moment in the motion, usually a run that starts from a place the node is not at.
+4. **`settledOff`.** Hurried input ends somewhere else than patient input. The final pose must follow from the
+   inputs alone, never from the order or timing of the calls.
+5. **`frameRate`** (module check). A pose differs between 60 and 30 fps: `Math.random()`, `performance.now()` or
+   frame counting inside a move.
+6. **`findings`** (page check). "Drawn differs" means two owners write one property: let the engine write it and stop
+   the CSS or page code. "Held over text" means a moving node covers text; move the path or the text, or mark an
+   intended overlap with `data-gerak-allow-overlap`.
+
+Each failure's exact rule and fix is in engine.md: under "Checking the motion" for the module report, and under
+"Each failure and its fix" for the page report.
+
+## When to stop
+
+- **`clean` is not a reason to ship: look at the sheet.** The rules find broken motion, not wrong motion. Open
+  `sheet.png` and compare it with what was asked for.
+- **`info`, `stillMoving` and `diagnostics` never decide `clean`.** Read them when the sheet looks wrong; do not
+  chase them otherwise.
+- **Once the module check is clean and the sheet looks right, the motion is done.** Each further run costs time and
+  finds nothing new; run again only after a change.

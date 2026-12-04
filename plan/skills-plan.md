@@ -26,23 +26,39 @@ request to one reference file, and keeps its human docs as a separate lookup. Bu
     `along` plus `unproject3d`; a scroll-linked `clip-path` is `createDomWriter` `custom`; a writer for
     `window.scrollY` is a custom `Writer`; a piecewise-linear map of a value is `keyframes` with `scrub` if a value run
     takes it (checked when written).
-  - D29's fixed-canvas facts and D25's `visible` rule, in `3d.md`.
-- **`gerak-check`**: which check to run when, how to read the report ("0 followed means nothing was checked";
-  "clean is not a reason to ship: look at the sheet"), and `check-plan.md`'s failures with their fixes.
+  - D29's fixed-canvas facts and D25's `visible` rule, named in `3d.md` as one line each that sends the agent to
+    `engine.md` (3D), which states them.
+- **`gerak-check`**: which check to run when, and how to read the report ("0 followed means nothing was checked";
+  "clean is not a reason to ship: look at the sheet"). Each failure and its fix stay in `engine.md` (Checking a page),
+  which the skill sends the agent to.
+- **Format.** The skills are Agent Skills: a folder with `SKILL.md`, whose front matter carries `name` and a
+  `description` that says what the skill does and every situation it is for (making anything move, scroll-driven
+  motion, a Three.js or canvas scene, a reel, checking motion), worded so an agent reaches for it unasked. The body
+  explains why behind each rule instead of writing it in capitals, and each reference row says when to read it.
+- **Layout.** `skills/gerak/SKILL.md`, `skills/gerak/references/*.md` and `skills/gerak-check/SKILL.md` in the
+  repository, shipped in the package's `files`.
+- **One owner per question.** `engine.md` owns what each export does and each check failure's fix; the skills own the
+  workflow and the route from a need to an export. A skill sends the agent to `gerak docs <name>` and never restates
+  an entry.
+- **Facts checked when written.** Each "how pieces go together" claim is run in a scratch script before it goes in.
 - `engine.md` stays the one complete reference, read through `gerak docs`. `AGENTS.user.md` shrinks to "install the
-  skills, then read the `gerak` skill".
-- `npx gerak skills` installs or refreshes them in the project; `npx gerak skills --check` reports stale ones.
+  skills, then read the `gerak` skill"; its rules move into the core skill.
+- `npx gerak skills` installs or refreshes them in `.claude/skills/`, or in `--dir <path>` for another agent; it
+  writes only the gerak skills' own folders. `npx gerak skills --check` exits 1 and lists each installed file that
+  differs or is missing.
 - Task skills (`gerak-page`, `gerak-reel`) come only when the core skill outgrows 100 lines.
+- No agent runs with and without the skills in this plan: that is a measure, and it lives in the measure harness when
+  the owner asks for one.
 
 ## Invariants
 
 | # | Invariant | Owner | Test |
 | --- | --- | --- | --- |
-| E69 | Every export, reference file and `gerak docs` name a skill mentions exists; each `SKILL.md` is at most 100 lines; `npx gerak skills` writes the shipped skills byte for byte and `--check` exits 1 when an installed one differs. | `tools` (skills), `skills/` | `skills.test.ts` |
+| E69 | Every `gerak docs <name>` a skill mentions resolves, every relative link exists, and every backticked name is an export, a docs entry, a CLI flag or script field, or on the test's short allowlist (pose keys, CSS properties); each `SKILL.md` has `name` and `description` front matter and is at most 100 lines; `npx gerak skills` writes the shipped skills byte for byte and `--check` exits 1 when an installed one differs. | `tools` (skills), `skills/` | `skills.test.ts` |
 
 ## Status
 
-- [ ] Core skill, references and `gerak-check` written.
-- [ ] `npx gerak skills` and `--check`; E69.
-- [ ] `AGENTS.user.md` shrunk.
+- [x] Core skill, references and `gerak-check` written.
+- [x] `npx gerak skills` and `--check`; E69.
+- [x] `AGENTS.user.md` shrunk.
 - [ ] Shown by the next measure the owner asks for: fewer helpers written that `gerak` has.
