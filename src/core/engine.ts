@@ -152,7 +152,9 @@ export function createEngine<N>(options: EngineOptions<N>): Engine<N> {
 
   const stateOf = (value: Signal): ValueState => {
     if (value === timeSignal)
-      throw new TypeError("gerak: engine.time() cannot be a run's time or a lane's weight");
+      throw new TypeError(
+        "gerak: engine.time() cannot be a run's time, a lane's weight or a smooth source",
+      );
     const state = values.get(value);
     if (state === undefined) throw new TypeError("gerak: this value was not made by this engine");
     return state;

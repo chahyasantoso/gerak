@@ -1,6 +1,8 @@
 import { describe, expect, it } from "vitest";
 import {
+  createCollectingWriter,
   createEngine,
+  createTimeline,
   createManualClock,
   type Pose,
   type Signal,
@@ -194,10 +196,111 @@ describe("E64: engine.watch and engine.time", () => {
     const b = bench();
     const element = b.engine.element({ name: "a" }, { x: 0 });
     const time: Signal = b.engine.time();
-    const message = "gerak: engine.time() cannot be a run's time or a lane's weight";
+    const message =
+      "gerak: engine.time() cannot be a run's time, a lane's weight or a smooth source";
     expect(() => element.run(hold, { pose: { x: 1 } }, { time })).toThrow(new TypeError(message));
     expect(() => element.lane("tilt", { mode: "add", weight: time })).toThrow(
       new TypeError(message),
     );
+    // @ts-expect-error time() is a Signal, not a Value, so it is no smooth source.
+    expect(() => b.engine.smooth(time)).toThrow(new TypeError(message));
+  });
+
+  it("a signal from another engine throws, a value and its time() alike", () => {
+    const b = bench();
+    const other = bench();
+    const element = b.engine.element({ name: "a" }, { x: 0 });
+    const notOurs = "gerak: this value was not made by this engine";
+    expect(() => b.engine.watch(other.engine.value(0), () => {})).toThrow(new TypeError(notOurs));
+    expect(() => b.engine.watch(other.engine.time(), () => {})).toThrow(new TypeError(notOurs));
+    expect(() => element.run(hold, { pose: { x: 1 } }, { time: other.engine.time() })).toThrow(
+      new TypeError(notOurs),
+    );
+  });
+
+  it("stop inside fn ends it; a watch made inside fn starts on the next tick; a set inside fn fires next tick", () => {
+    const b = bench();
+    const v = b.engine.value(0);
+    const w = b.engine.value(10);
+    const seen: string[] = [];
+    const stop = b.engine.watch(v, (n) => {
+      seen.push(`v ${n}`);
+      stop();
+      b.engine.watch(w, (m) => {
+        seen.push(`w ${m}`);
+        if (m === 10) w.set(11);
+      });
+    });
+    b.clock.step(16);
+    expect(seen).toEqual(["v 0"]);
+    b.clock.step(16);
+    expect(seen).toEqual(["v 0", "w 10"]);
+    b.clock.step(16);
+    expect(seen).toEqual(["v 0", "w 10", "w 11"]);
+    v.set(1);
+    b.clock.step(16);
+    expect(seen).toEqual(["v 0", "w 10", "w 11"]);
+    expect(b.clock.pending()).toBe(false);
+  });
+
+  it("a smoothed value the clock jumps past its landing fires once with the target", () => {
+    const b = bench();
+    const v = b.engine.value(0);
+    const s = b.engine.smooth(v);
+    const seen: number[] = [];
+    b.engine.watch(s, (n) => seen.push(n));
+    b.clock.step(16);
+    v.set(50);
+    b.clock.step(60000);
+    expect(seen).toEqual([0, 50]);
+    expect(b.clock.pending()).toBe(false);
+  });
+
+  it("a tick with a move error and a watch error rethrows the move error", () => {
+    const b = bench();
+    const moveError = new Error("move");
+    const watchError = new Error("watch");
+    const element = b.engine.element({ name: "a" }, { x: 0 });
+    element.run((t) => {
+      if (t > 0) throw moveError;
+      return { x: t };
+    }, null);
+    b.engine.watch(b.engine.value(0), () => {
+      throw watchError;
+    });
+    expect(() => b.clock.step(16)).toThrow(moveError);
+  });
+
+  it("a timeline flushes a scrub where only a watch fired, also seeking back, with one watch per build", () => {
+    const clock = createManualClock(0);
+    const writer = createCollectingWriter<Node>(clock);
+    let flushes = 0;
+    const counting: Writer<Node> = {
+      write: (node, pose) => writer.write(node, pose),
+      detach: (node) => writer.detach(node),
+      flush: () => {
+        flushes += 1;
+      },
+    };
+    const seen: number[] = [];
+    const timeline = createTimeline<Node>({
+      clock,
+      writer: counting,
+      ms: 1000,
+      build: (engine) => {
+        engine.watch(engine.time(), (ms) => seen.push(ms));
+      },
+    });
+    expect(seen).toEqual([0]);
+    expect(flushes).toBe(1);
+    timeline.seek(500);
+    expect(seen).toEqual([0, 500]);
+    expect(flushes).toBe(2);
+    timeline.seek(200);
+    expect(seen).toEqual([0, 500, 200]);
+    expect(flushes).toBe(3);
+    timeline.seek(300);
+    expect(seen).toEqual([0, 500, 200, 300]);
+    expect(flushes).toBe(4);
   });
 });

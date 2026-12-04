@@ -67,7 +67,9 @@ export function createTimeline<N>(options: TimelineOptions<N>): Timeline {
             showDirty = true;
             writer.detach(node);
           },
-          flush: () => {},
+          flush: () => {
+            showDirty = true;
+          },
         };
         const engine = createEngine({ clock: nextClock, writer: buildWriter });
         build(engine);
