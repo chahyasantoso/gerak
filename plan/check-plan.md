@@ -66,8 +66,10 @@ Backlog entries: `deferred-plan.md` D20, D28, D32, D34, D35.
   element allows it. Text is an element with a non-blank text node of its own, shown at opacity above 0.05, outside
   followed nodes; its box is its text's range. Covers: the boxes overlap by at least half the smaller one's area,
   and at the overlap's centre the element that draws the node is above the text element.
-- **Persistence.** "Drawn differs" and "held over text" need the state to hold across reads; a state seen at one
-  read only is reported as info. A jump stays a one-frame finding by its own rule.
+- **Persistence.** "Drawn differs" needs the state on two reads in a row, and "held over text" beyond `holdMs` or
+  `holdScroll`; a shorter run is reported as info. A jump stays a one-frame finding by its own rule.
+- **In view.** A Three.js object's drawn box is its visible descendants' geometry, so a group whose meshes are all
+  hidden reads hidden; `visible` false under a shown pose differs only while its whole box is in the viewport.
 
 ### Frame cost on the real clock (D20)
 
@@ -110,9 +112,11 @@ is not a reason to ship; look at the sheet.
 
 ## Status
 
-- [ ] E57 reader.
-- [ ] E58–E59 runs, report and coverage.
-- [ ] E60–E61 derived rules.
-- [ ] E62 replay tolerance.
-- [ ] E70 frame cost on the real clock.
-- [ ] The reef site's `checks/smoke.json` names its nodes and `check` is run on it as the acceptance case.
+- [x] E57 reader.
+- [x] E58–E59 runs, report and coverage.
+- [x] E60–E61 derived rules.
+- [x] E62 replay tolerance.
+- [x] E70 frame cost on the real clock.
+- [ ] The reef site's `checks/smoke.json` names its nodes and `check` is run on it as the acceptance case: it follows
+  13 elements and 11 nodes in 20 s on the GPU and is clean, but a nautilus shell over a third of its box on card
+  text is not found by "held over text"; the over-text rule waits on the owner.
