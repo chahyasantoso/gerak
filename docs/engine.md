@@ -205,7 +205,7 @@ engine.watch(engine.time(), (ms) => (material.uniforms.uTime.value = ms / 1000))
 ```
 
 The Three.js writer renders only on a tick it wrote, so a `watch` that sets a uniform must also make the renderer
-draw: `renderOnce` in `gerak/three` gives a `mark()` for that.
+draw: `renderOnce` in `gerak/three` gives a `mark()` for that (see 3D, `renderOnce`).
 
 ## Scroll
 
@@ -289,6 +289,10 @@ scroll.cross(0.5, (direction) => (direction === "forward" ? openPanel() : closeP
   - **View:** with `view: { camera, canvas }`, the writer registers a reader (`registerReader`): `gerak check` and
     `gerak replay` follow written objects by `name` at their world position projected onto the canvas in CSS px,
     keyed `name#id`, and skip them while hidden, behind the camera, or detached.
+- `renderOnce(render)` from `gerak/three` returns a writer that writes nothing, plus a bound `mark()`, so
+  `render: frame.mark` works. Its `flush` calls `render()` once when `mark` ran since the last flush. Writers sharing a
+  renderer take `render: frame.mark`, a `watch` that sets a uniform calls `frame.mark()`, and the page puts the frame
+  last: `composeWriters(routeWriters(is, a, b), frame)`. A tick with no write and no mark never renders.
 - `lensOf(camera)` from `gerak/three` updates `camera`'s world matrix and returns a `Lens3d` (`x`, `y`, `z`, `rotate`,
   `rotateX`, `rotateY` in `EULER_ORDER_3D` degrees, `fov: camera.getEffectiveFOV()`, `aspect: camera.aspect`) for
   `project3d`, `unproject3d` and `viewSize3d` from `gerak/moves`. It reads those and nothing else, so a camera with a
