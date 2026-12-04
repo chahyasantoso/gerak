@@ -65,7 +65,9 @@ describe("E71: a page that stops answering", () => {
       expect(report.clean).toBe(false);
       expect(report.errors).toHaveLength(1);
       expect(report.errors[0]).toMatch(
-        /stopped answering for 2000 ms in the (overlapping|slow) pass, at burst 0, step 0 \(click\), time 100 ms/,
+        new RegExp(
+          `stopped answering for ${STALL} ms in the (overlapping pass, at burst 0, step 0 \\(click\\), time 100 ms|slow pass, at burst 0, step 0 \\(click\\), time 300 ms)`,
+        ),
       );
     },
     TEST_MS,
