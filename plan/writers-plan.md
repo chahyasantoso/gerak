@@ -54,7 +54,8 @@ the writer's own hide; `engine.md` (3D, Rest) states the rule and that limit.
 
 ### An exported `ScrollValue` type (D26)
 
-`gerak/dom` exports `type ScrollValue`, the handle `scrollValue` returns.
+`gerak/dom` exports `type ScrollValue`, the handle `scrollValue` returns. The handle's type was exported as `Scroll`,
+a name nobody found; it is renamed, not aliased, so the handle has one name.
 
 ### One render per tick for writers sharing a renderer (D27)
 
@@ -82,7 +83,7 @@ per tick that marked. Writers sharing a renderer take `render: frame.mark`, a `w
 | E64 | `engine.watch` calls `fn` once per tick in which the value changed, never on an idle tick, after the writes and before the flush, with the same values at the ticks 60 and 30 fps share; a moving watched signal keeps the engine ticking; the returned stop ends it; a throwing `fn` is stopped. `engine.time()` follows the clock, a manual clock moves it, and it cannot be a run's `time` or a lane's `weight`. | `core` | `test/core/watch.test.ts` |
 | E65 | `cubicBezier` matches CSS `cubic-bezier()` within 1e-4 over a grid of control points, including overshoot `y`. | `moves` | `ease.test.ts` |
 | E66 | A Three.js object the page sets visible after the first write stays visible under poses without `opacity` and under writes that stay above 0; at opacity 0 it hides, and back above 0 it returns to the value it had, unless the page showed it meanwhile. | `three` | `test/three/writer.test.ts` |
-| E67 | `ScrollValue` is exported and equals `ReturnType<typeof scrollValue>`. | `dom` | `types.test.ts` (type test) |
+| E67 | `ScrollValue` is exported and equals `ReturnType<typeof scrollValue>`; `Scroll` is no longer exported. | `dom` | `test/dom/types.test.ts` (type test) |
 | E68 | Two writers routed to one renderer through `renderOnce` render once per tick that wrote or whose watch marked, and never on an idle tick. | `three` | `test/three/render-once.test.ts` |
 | E71 | A fixture page that busy-waits on `performance.now()` at one step ends `check`, `replay` and `render` within `stall` plus 5 s, each with an error naming the step; its tab and renderer are gone; a page that answers is unaffected and a check after it runs clean. | `tools` | `stall-browser.test.ts` |
 
