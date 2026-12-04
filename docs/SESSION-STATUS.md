@@ -19,4 +19,5 @@ Current project state only. Replace stale entries rather than append history.
 
 ## Next in line
 
-- **Next session:** build `plan/skills-plan.md` (`E69`). `plan/deferred-plan.md` is the backlog (D1–D38).
+- **Open:** [PR #26](https://github.com/chahyasantoso/gerak/pull/26) (branch `skills`) builds `plan/skills-plan.md` (`E69`): the `gerak` and `gerak-check` agent skills with references by task, and `npx gerak skills`. It waits for the owner to merge it; nothing in it is on `main` yet.
+- **Next session:** once PR #26 is merged, record it under Now. No plan waits to be built; `plan/deferred-plan.md` is the backlog (D1–D39), each item waiting on its trigger. Ask the owner what gerak is for next before planning new work.
