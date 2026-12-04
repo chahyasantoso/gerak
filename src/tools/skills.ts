@@ -69,11 +69,8 @@ async function readIfPresent(path: string): Promise<Buffer | undefined> {
   }
 }
 
-/**
- * Makes each shipped skill folder under `dir` mirror the shipped one byte for byte: writes every shipped file and
- * removes the files inside those folders that are not shipped. Other folders in `dir` are not touched.
- * Returns the written paths.
- */
+/** Makes each shipped skill folder under `dir` mirror the shipped one byte for byte, removing files it does not
+ * ship; other folders in `dir` are untouched. Returns the written paths. */
 export async function installSkills(dir: string): Promise<string[]> {
   const shipped = await shippedFiles();
   for (const path of await extraFiles(dir, shipped)) await rm(join(dir, path));
