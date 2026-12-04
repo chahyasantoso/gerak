@@ -238,8 +238,15 @@ scroll.cross(0.5, (direction) => (direction === "forward" ? openPanel() : closeP
 
 ## 3D
 
-- `createThreeWriter({ render, view? })` from `gerak/three` writes `Object3D` poses (`three` is an optional peer
+- `createThreeWriter({ render, view?, custom? })` from `gerak/three` writes `Object3D` poses (`three` is an optional peer
   dependency; `gerak/browser` leaves it out):
+  - **Custom keys:** `custom: { [key]: (object, value) => void }` (`ThreePropertyWriter`). A custom key goes to its
+    function only, never read as a transform or opacity; one named like a built-in (`x`, `opacity`) replaces it, so
+    that built-in reads as absent and a custom `opacity` leaves materials and `visible` untouched. The function is
+    called only when the value differs from the last one written for that object, and never for a non-finite value.
+    When a pose stops carrying the key, it is called once with the value of the object's first write carrying it, never
+    `undefined`; put a uniform's resting value in the element's rest so it is never dropped. A uniform's home
+    (`material.uniforms.uHorizon.value`, an object field) is the function's choice.
   - **Rest:** the first write captures `position`, `quaternion` and `scale`; poses are offsets from rest,
     so `engine.element(object, {})` leaves the object where the app put it.
   - **Transform:** every write sets from rest (dropped keys return to rest). `x`, `y`, `z` add to position in the

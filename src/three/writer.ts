@@ -27,6 +27,16 @@ export interface ThreeView {
 export interface ThreeWriterOptions {
   readonly render: () => void;
   readonly view?: ThreeView;
+  readonly custom?: Readonly<Record<string, ThreePropertyWriter>>;
+}
+
+/** Writes one custom pose key's finite value onto an object. */
+export type ThreePropertyWriter = (object: Object3D, value: number) => void;
+
+interface CustomRecord {
+  readonly first: number;
+  last: number;
+  carried: boolean;
 }
 
 interface ClonedMaterial {
@@ -46,6 +56,7 @@ interface ObjectState {
   readonly quaternion: Quaternion;
   readonly scale: Vector3;
   readonly meshes: Map<Mesh, MeshRecord>;
+  readonly customs: Map<string, CustomRecord>;
   hidden: boolean;
   foundVisible: boolean;
   opacity: number;
@@ -224,7 +235,7 @@ export function createThreeWriter(options: ThreeWriterOptions): Writer<Object3D>
             if (ownBox(node, scratchBox)) box.union(scratchBox);
           });
         const drawn = projectedRect(box, lens, stage);
-        const shows = pose.opacity === undefined || pose.opacity > 0;
+        const shows = opacity > 0;
         const inView =
           whole !== undefined &&
           rect.left + whole.minX < Math.min(rect.right, window.innerWidth) &&
@@ -275,6 +286,7 @@ export function createThreeWriter(options: ThreeWriterOptions): Writer<Object3D>
 
   return {
     write: (object: Object3D, pose: Pose) => {
+      const { custom } = options;
       let state = states.get(object);
       if (state === undefined) {
         state = {
@@ -282,6 +294,7 @@ export function createThreeWriter(options: ThreeWriterOptions): Writer<Object3D>
           quaternion: object.quaternion.clone(),
           scale: object.scale.clone(),
           meshes: new Map(),
+          customs: new Map(),
           hidden: false,
           foundVisible: true,
           opacity: 1,
@@ -294,6 +307,11 @@ export function createThreeWriter(options: ThreeWriterOptions): Writer<Object3D>
       }
 
       state.pose = { ...pose };
+      const customNames = custom === undefined ? [] : Object.keys(custom);
+      if (customNames.length > 0) {
+        pose = { ...pose };
+        for (const name of customNames) delete pose[name];
+      }
       const x = finiteOr(pose.x, 0);
       const y = finiteOr(pose.y, 0);
       const z = finiteOr(pose.z, 0);
@@ -354,6 +372,33 @@ export function createThreeWriter(options: ThreeWriterOptions): Writer<Object3D>
           }
         }
         showAgain(object, state);
+      }
+
+      if (custom !== undefined) {
+        for (const name of customNames) {
+          const fn = custom[name];
+          if (fn === undefined) continue;
+          const value = state.pose[name];
+          const record = state.customs.get(name);
+          if (value === undefined) {
+            if (record !== undefined && record.carried) {
+              record.carried = false;
+              record.last = record.first;
+              fn(object, record.first);
+            }
+          } else if (Number.isFinite(value)) {
+            if (record === undefined) {
+              state.customs.set(name, { first: value, last: value, carried: true });
+              fn(object, value);
+            } else {
+              record.carried = true;
+              if (record.last !== value) {
+                record.last = value;
+                fn(object, value);
+              }
+            }
+          }
+        }
       }
 
       if (written !== undefined) written.add(object);
