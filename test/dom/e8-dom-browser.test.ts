@@ -12,6 +12,7 @@ const PAGE = `<!doctype html>
     <script>
       window.framesAsked = 0;
       const ask = window.requestAnimationFrame.bind(window);
+      window.uncountedFrame = ask;
       window.requestAnimationFrame = (callback) => {
         window.framesAsked += 1;
         return ask(callback);
@@ -41,7 +42,7 @@ const PAGE = `<!doctype html>
         t > 300
           ? null
           : { x: (40 * t) / 300, y: 10, rotate: 15, scale: 1.5, scaleX: 2, scaleY: 0.5, opacity: 0.5, glow: 0.7 };
-      el.run(move, {});
+      window.startMove = () => el.run(move, {});
       window.removeBox = () => el.remove();
       const probe = document.getElementById("probe");
       const svgPath = document.getElementById("svg-path");
@@ -146,6 +147,19 @@ beforeAll(async () => {
   });
   await page.goto(`${ORIGIN}/`);
   await page.waitForFunction(() => Reflect.get(window, "ready") === true);
+  // Two uncounted frames first, so a slow first frame of a cold browser cannot swallow the move.
+  await page.evaluate(
+    () =>
+      new Promise<void>((resolve) => {
+        const frame: unknown = Reflect.get(window, "uncountedFrame");
+        if (typeof frame !== "function") return resolve();
+        Reflect.apply(frame, window, [() => Reflect.apply(frame, window, [() => resolve()])]);
+      }),
+  );
+  await page.evaluate(() => {
+    const start: unknown = Reflect.get(window, "startMove");
+    if (typeof start === "function") Reflect.apply(start, window, []);
+  });
   await page.waitForTimeout(600);
 });
 

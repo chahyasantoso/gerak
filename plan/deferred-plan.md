@@ -42,7 +42,7 @@ Built items keep their row; git and the pull request hold their spec. Build-next
 | D17 | `gerak check` may report a jump when a sticky element unpins | plan only | Not reproduced |
 | D18 | No tool reads poses or takes frames after script steps (motion5's `probe`, `frames`) | `engine.md` (Checking a page) | Built ([PR #15](https://github.com/chahyasantoso/gerak/pull/15), `E47`) |
 | D19 | No tool lists an element's running moves (motion5's `read`) | plan only | Measure first |
-| D20 | No tool measures dropped frames on the real clock (motion5's `fps`) | plan only | Build next: [check-plan.md](check-plan.md) |
+| D20 | No tool measures dropped frames on the real clock (motion5's `fps`) | `engine.md` (Checking a page) | Built ([PR #24](https://github.com/chahyasantoso/gerak/pull/24), `E70`) |
 | D21 | `gerak check` reports jumps the scroll explains when frames are slow or the scroll is fast | `engine.md` (Checking a page) | Built ([PR #21](https://github.com/chahyasantoso/gerak/pull/21), `E49`) |
 | D22 | Shader uniforms and material values as pose keys on Three.js objects | plan only | Build next: [writers-plan.md](writers-plan.md) |
 | D23 | A side effect that runs when a value changes, and a time value for shaders | plan only | Build next: [writers-plan.md](writers-plan.md) |
@@ -50,16 +50,17 @@ Built items keep their row; git and the pull request hold their spec. Build-next
 | D25 | `createThreeWriter` puts back the `visible` it read on its first write | `engine.md` (3D, Rest), as a rest fact only | Build next: [writers-plan.md](writers-plan.md) |
 | D26 | No exported type for the handle `scrollValue` returns | plan only | Build next: [writers-plan.md](writers-plan.md) |
 | D27 | Writers that share one renderer render once per tick | plan only | Build next: [writers-plan.md](writers-plan.md) |
-| D28 | `replay` differs at 60 and 30 fps when `engine.smooth` follows a scroll value | `engine.md` (Same calls, same frames) | Limit; `replay`'s tolerance in [check-plan.md](check-plan.md) |
+| D28 | `replay` differs at 60 and 30 fps when `engine.smooth` follows a scroll value | `engine.md` (Same calls, same frames) | Limit; `replay`'s tolerance built ([PR #24](https://github.com/chahyasantoso/gerak/pull/24), `E62`) |
 | D29 | Fixed WebGL canvases under a scrolling page | `engine.md` (3D) | Fact; also in [skills-plan.md](skills-plan.md) |
 | D30 | Facts the reef site wrote code for that `gerak` already covers | plan only | Fact: [skills-plan.md](skills-plan.md) |
 | D31 | A writer that scrubs an image sequence or video time | plan only | Out |
-| D32 | `gerak check` on a large WebGL site: slow, and its report decides nothing about the motion | plan only | Build next: [check-plan.md](check-plan.md) |
+| D32 | `gerak check` on a large WebGL site: slow, and its report decides nothing about the motion | `engine.md` (Checking a page) | Built ([PR #24](https://github.com/chahyasantoso/gerak/pull/24), `E58`–`E59`) |
 | D33 | Agents do not find what `gerak` has: agent skills instead of one long document | plan only | Build next: [skills-plan.md](skills-plan.md) |
-| D34 | `check` passes motion that is smooth but wrong | plan only | Build next: [check-plan.md](check-plan.md) (derived rules; `expect` later) |
-| D35 | The browser `check` sees only DOM boxes and `createThreeWriter` | plan only | Build next: [check-plan.md](check-plan.md) (first) |
+| D34 | `check` passes motion that is smooth but wrong | `engine.md` (Checking a page) | Built ([PR #24](https://github.com/chahyasantoso/gerak/pull/24), `E60`–`E61`); `expect` on a brief |
+| D35 | The browser `check` sees only DOM boxes and `createThreeWriter` | `engine.md` (`registerReader`, Checking a page) | Built ([PR #24](https://github.com/chahyasantoso/gerak/pull/24), `E57`) |
+| D36 | A writer's reader stays registered for the page's life | plan only | On a brief |
 
-Build order: [check-plan.md](check-plan.md), then [writers-plan.md](writers-plan.md), then
+Build order: [writers-plan.md](writers-plan.md), then
 [skills-plan.md](skills-plan.md).
 
 ## From the reef site
@@ -123,6 +124,20 @@ Status:
 
 - [x] `engine.md` (Timeline) states it and the way to leave a scene.
 - [ ] Built when a reel needs it.
+
+### D36: a writer's reader stays registered for the page's life
+
+`createDomWriter`, `createCanvasWriter` and `createThreeWriter` with `view` each register a reader on
+`globalThis`, and nothing removes it, so a page that drops a writer keeps its reader, the canvas or camera it
+holds, and its reads in every `check` frame.
+
+- **Case for.** A page that rebuilds its engine (a route change, hot reload) keeps reading the old writers.
+- **Case against.** Pages so far build one engine for their life; a writer has no `dispose` to hang it on.
+- **Trigger.** A page that rebuilds its engine and shows stale reads or held memory.
+
+Status:
+
+- [ ] Built when a page rebuilds its engine.
 
 ## Limits
 

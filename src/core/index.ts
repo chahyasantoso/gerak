@@ -29,3 +29,5 @@ export type {
   World,
   Writer,
 } from "./types.ts";
+export { registerReader } from "./reader.ts";
+export type { NodeReader, Reader, ReaderEntry } from "./reader.ts";

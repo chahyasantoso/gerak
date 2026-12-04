@@ -1,9 +1,12 @@
-import type { Pose, Writer } from "../core/index.ts";
+import { HIDDEN_OPACITY } from "../core/reader.ts";
+import { registerReader, type Pose, type ReaderEntry, type Writer } from "../core/index.ts";
 import { clamp } from "../moves/math/numbers.ts";
 
 export interface CanvasWriterOptions<N extends object> {
   readonly canvas: HTMLCanvasElement;
   readonly draw: (context: CanvasRenderingContext2D, node: N, pose: Pose) => void;
+  /** The node's drawn size at scale 1, in CSS px, centred on its pose; readers use it for its box. */
+  readonly size?: (node: N) => { readonly width: number; readonly height: number };
 }
 
 export type CanvasWriter<N> = Writer<N> & {
@@ -14,6 +17,24 @@ interface Entry<N> {
   readonly node: N;
   pose: Pose;
   readonly order: number;
+}
+
+/** A particle's own string `name` field, or `""` when it has none. */
+export function particleName(node: object): string {
+  const name: unknown = Reflect.get(node, "name");
+  return typeof name === "string" ? name : "";
+}
+
+/** The axis-aligned size of a `width` by `height` box turned by `degrees`. */
+export function turnedSize(
+  width: number,
+  height: number,
+  degrees: number,
+): { readonly width: number; readonly height: number } {
+  const turn = (degrees * Math.PI) / 180;
+  const cos = Math.abs(Math.cos(turn));
+  const sin = Math.abs(Math.sin(turn));
+  return { width: width * cos + height * sin, height: width * sin + height * cos };
 }
 
 function finiteOr(value: number | undefined, fallback: number): number {
@@ -32,6 +53,53 @@ export function createCanvasWriter<N extends object>(
   const entries = new Map<N, Entry<N>>();
   let nextOrder = 0;
   let dirty = false;
+
+  const readEntry = (entry: Entry<N>, rect: DOMRect, shown: boolean): ReaderEntry => {
+    const { pose } = entry;
+    const k = canvas.clientWidth === 0 ? 1 : rect.width / canvas.clientWidth;
+    const scale = finiteOr(pose.scale, 1);
+    const own = options.size?.(entry.node) ?? { width: 0, height: 0 };
+    const drawn = turnedSize(
+      Math.abs(own.width * scale * finiteOr(pose.scaleX, 1)) * k,
+      Math.abs(own.height * scale * finiteOr(pose.scaleY, 1)) * k,
+      finiteOr(pose.rotate, 0),
+    );
+    const opacity = clamp(finiteOr(pose.opacity, 1), 0, 1);
+    return {
+      x: rect.left + finiteOr(pose.x, 0) * k,
+      y: rect.top + finiteOr(pose.y, 0) * k,
+      width: drawn.width,
+      height: drawn.height,
+      opacity,
+      hidden: !shown || opacity < HIDDEN_OPACITY,
+      pose: { ...pose },
+      surface: canvas,
+    };
+  };
+  const canvasShown = (rect: DOMRect): boolean =>
+    rect.width > 0 && rect.height > 0 && canvas.checkVisibility({ visibilityProperty: true });
+  registerReader(
+    (names) => {
+      const wanted = new Set(names);
+      const out: Record<string, ReaderEntry> = {};
+      const rect = canvas.getBoundingClientRect();
+      const shown = canvasShown(rect);
+      for (const entry of entries.values()) {
+        const name = particleName(entry.node);
+        if (name === "" || !wanted.has(name)) continue;
+        out[`${name}#${entry.order}`] = readEntry(entry, rect, shown);
+      }
+      return out;
+    },
+    (node) => {
+      for (const entry of entries.values()) {
+        if (entry.node !== node) continue;
+        const rect = canvas.getBoundingClientRect();
+        return readEntry(entry, rect, canvasShown(rect));
+      }
+      return undefined;
+    },
+  );
 
   const render = (): void => {
     dirty = false;

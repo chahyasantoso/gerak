@@ -254,13 +254,31 @@ scroll.cross(0.5, (direction) => (direction === "forward" ? openPanel() : closeP
     disposes its clones.
   - **Flush and resize:** `flush` calls `render()` once per tick that wrote or detached anything. Resizing a canvas
     clears it without a pose change, so call `render()` after `renderer.setSize(...)`.
-  - **View:** with `view: { camera, canvas }`, `gerak check` and `gerak replay` follow written objects at their world
-    position projected onto the canvas in CSS px, keyed `name#id`, and skip them while hidden, behind the camera, or
-    detached.
+  - **View:** with `view: { camera, canvas }`, the writer registers a reader (`registerReader`): `gerak check` and
+    `gerak replay` follow written objects by `name` at their world position projected onto the canvas in CSS px,
+    keyed `name#id`, and skip them while hidden, behind the camera, or detached.
 - `lensOf(camera)` from `gerak/three` updates `camera`'s world matrix and returns a `Lens3d` (`x`, `y`, `z`, `rotate`,
   `rotateX`, `rotateY` in `EULER_ORDER_3D` degrees, `fov: camera.getEffectiveFOV()`, `aspect: camera.aspect`) for
   `project3d`, `unproject3d` and `viewSize3d` from `gerak/moves`. It reads those and nothing else, so a camera with a
   view offset (`setViewOffset`) or a film offset is not matched.
+- `registerReader(reader, readNode?)` from `gerak` adds a reader that `gerak check`, `replay` and probes call with the
+  followed names. It returns, keyed `name#n`, each written node's drawn box (centre `x`, `y`, `width`, `height` in
+  viewport CSS px), drawn `opacity`, `hidden`, the last `pose` written, the `surface` element that draws it, and
+  `differs`, a reason when what is drawn is not the written pose. `readNode(node)` reads one node it wrote.
+  `createDomWriter` (by `id`; `differs` on overridden opacity or transform, or `display: none` under a shown pose),
+  `createThreeWriter` with `view` (`differs` when `visible` is false under a shown pose) and `createCanvasWriter`
+  register one each; a custom writer calls it itself:
+
+  ```js
+  registerReader((names) => {
+    const out = {};
+    for (const [node, pose] of written)
+      if (names.includes(node.name))
+        out[`${node.name}#0`] = { x: pose.x, y: pose.y, width: 20, height: 20,
+          opacity: pose.opacity ?? 1, hidden: false, pose, surface: canvas };
+    return out;
+  });
+  ```
 - `routeWriters(is, a, b)` from `gerak/dom` routes each node's `write` and `detach` to `a` when `is(node)` holds or `b`
   otherwise, and flushes `a` then `b`. For DOM and 3D in one engine:
   `routeWriters(isDomNode, createDomWriter(), createThreeWriter({ render }))`. DOM poses are px with `y` down and
@@ -292,12 +310,14 @@ Make one for each particle and remove it when it is done; a call costs work only
 elements whose moves read others through `world.poseOf`, so a page spawning and removing a thousand a second keeps
 its frames.
 
-- `createCanvasWriter({ canvas, draw })` from `gerak/dom` writes poses of any objects the app keeps (`{ hue }`, a
+- `createCanvasWriter({ canvas, draw, size? })` from `gerak/dom` writes poses of any objects the app keeps (`{ hue }`, a
   class instance). `flush` draws only when a node was written or detached: it clears the canvas, then for each node
   in ascending `z` (ties in the order they were first written) translates to (`x`, `y`) in CSS px from the canvas's
   top left, rotates by `rotate` degrees clockwise, scales by `scale` × (`scaleX`, `scaleY`), sets `globalAlpha` to
   `opacity` clamped to `[0, 1]`, begins a new path and calls `draw(context, node, pose)` with the particle's centre
   at the origin. A particle at opacity 0 is not drawn; a missing or non-finite key counts as its identity.
+- Its reader follows a particle by its own string `name` field, keyed `name#n` (`n` counts first writes); its box
+  is `size(node)` (0 × 0 without `size`) at its pose, in viewport CSS px.
 - A particle has no layout: its rest pose is where it is, and other pose keys (`radius`, `hue`) reach `draw` as they
   are.
 - The drawing scale is `canvas.width / canvas.clientWidth`, read at every draw: size the bitmap for the device pixel
@@ -431,37 +451,96 @@ numbers cannot show, the looks and the wiring, and for a page whose motion is no
 `npx gerak` drives Chromium through `playwright-core`. Pass the folder and the page's path in it, `index.html`
 with no leading slash. Each command exits 0 when clean, and its check is enough: write no other browser test.
 
-- **A page with clicks:** `npx gerak check . index.html clicks.json` plays the clicks slowly, then overlapping, and
-  is clean (`"clean": true`) when no followed element jumps, no page error happens, and the overlapping run settles
-  where the slow one did. The click script:
+- **A page:** `npx gerak check . index.html script.json` plays the script on virtual time at 60 fps and reads every
+  followed node after each frame. Two passes play. The `overlapping` pass takes each step `after` ms after the one
+  before. The `slow` pass plays only when a click, hover or scroll step has `after` above 0, and takes each step
+  `settle` ms after the one before. Probes and frames come from the overlapping pass. Chromium launches on the GPU
+  where one is present and falls back to SwiftShader; `renderer` in the report is what WebGL reports. `render` and
+  `replay` always draw on SwiftShader.
+- **0 followed means nothing was checked.** `followed.elements` and `followed.nodes` are the counts to read first.
+- **The script:**
 
   ```json
   { "track": "[data-cookie]", "name": "data-cookie", "leaving": "data-leaving",
+    "follow": ["octopus", "fish"], "holdMs": 300, "spans": ["#reef"],
     "bursts": [[["#add", 0], ["#add", 80], ["#add", 80]], [["#remove", 0], ["#add", 60]]], "settle": 2500 }
   ```
 
-  `track` selects the elements followed, by their bounding-box centres, while they have a size and opacity of 0.05
-  or more; `name` is the attribute naming each one; an element with the `leaving` attribute may jump. `three` is a
-  list of Three.js object names to follow (written by `createThreeWriter` with `view`), which jump and settle by the
-  same rules; `track` and `name` are optional as a pair when `three` is given. A burst is a list of steps, then
-  `settle` ms (default 2500). A step is `[selector, ms]` (a click `ms` after the step before),
-  `{ "click": selector, "after": ms }`, `{ "hover": selector, "after": ms }`,
-  `{ "scroll": share, "after": ms, "ms": ms }`, which scrolls the page to `share` (0 to 1) of its scroll range by
-  the same distance every frame, over `ms` (default 1000) at 60 fps and longer when frames are slow, before the next
-  step, `{ "probe": label, "after": ms }`, or
-  `{ "frame": label, "after": ms }`; `after` defaults to 0. Probes and frames are taken on virtual time at 60 fps at
-  that moment of the script. `check` prints `probes` by label, each followed element and Three.js object, shown or
-  hidden, with `x`, `y`, `width`, `height` (CSS px), `opacity` (multiplied by its ancestors' on the DOM) and `hidden`.
-  A frame is a viewport screenshot; `--sheet sheet.png` writes every frame of the script into one PNG labelled by
-  frame (with `--sizes`, every size's, labelled by size too). A scrolled page is checked by scrolling it down and back:
-  `[[{ "scroll": 1, "ms": 1500 }], [{ "scroll": 0, "ms": 1500 }]]`. A jump is a move between frames
-  above `jump` px (default 40) per 1/60 s plus however far the page scrolled between them, and over 3 times the
-  element's moves just before and after it, both in px and in px per 1/60 s; settling elsewhere is beyond `near` px
-  (default 8). The page is 1280 by 800, and each clicked or hovered element must be inside it when its step runs.
-  `--sizes 1280x800,390x844` checks at each size and reports `{ "clean": ..., "sizes": { "1280x800": ... } }`, clean
-  when every size is. Each session also reports `longestGap`, the longest ms between two drawn frames, and
-  `idleFrames`, the animation frames the page asked for in the last second of its final settle (0 when nothing
-  moves, so the page sleeps); neither decides `clean`.
+  - `track` selects DOM elements, followed by their bounding-box centres while they have a size and an opacity of
+    0.05 or more. `name` is the attribute naming each one; elements with the same value are one. `track` and `name`
+    come as a pair. A `track` element a DOM writer wrote is read through its reader. `leaving` is an attribute an
+    element carries while it leaves; its jumps are info.
+  - `follow` is a list of node names, read through every registered reader: a DOM node's `id`, an `Object3D`'s
+    `name`, a particle's `name`. A name with several nodes is keyed `name#n`. Followed nodes jump and settle by the
+    same rules as `track` elements. `three` is an alias of `follow`. A script names `track` with `name`, or a
+    non-empty `follow`.
+  - `bursts` is a list of bursts, each a list of steps, then `settle` ms (default 2500). A step is `[selector, ms]`
+    (a click `ms` after the step before), `{ "click": selector, "after": ms }`, `{ "hover": selector, "after": ms }`,
+    `{ "scroll": share, "after": ms, "ms": ms }`, `{ "probe": label, "after": ms }` or
+    `{ "frame": label, "after": ms }`. `after` defaults to 0. A scroll step scrolls the page to `share` (0 to 1) of
+    its range by the same distance every frame over `ms` (default 1000). A probe records the followed nodes at that
+    moment; a frame is a viewport screenshot. Each clicked or hovered element must be inside the page when its step
+    runs. A scrolled page is checked by scrolling it down and back:
+    `[[{ "scroll": 1, "ms": 1500 }], [{ "scroll": 0, "ms": 1500 }]]`.
+  - `jump` (default 40) is the px a node may move between frames, plus however far the page scrolled between them;
+    a move is a jump when it is also over 3 times the node's moves just before and after it. `near` (default 8)
+    is how far apart two settled places may be. `holdMs` (default 300) and `holdScroll` (default 0.05, a share of
+    the scroll range) bound a hold over text. `spans` is a list of selectors, the spans of the frame cost
+    (`--real --diagnostics`).
+  - The page is 1280 by 800. `--sizes 1280x800,390x844` checks at each size and reports
+    `{ "clean": ..., "sizes": { "1280x800": ... } }`, clean when every size is.
+- **The report** is JSON. Exit 0 when `clean`.
+  - `clean` is true when `errors`, `jumps`, `settledOff` and `findings` are empty.
+  - `followed` is `{ elements, nodes, moved }`: the most `track` elements and `follow` nodes any frame matched, and
+    how many followed keys moved.
+  - `passes` lists the passes played: `slow`, `overlapping`, and `real` with `--real`.
+  - `renderer` is the WebGL renderer, or `none` without WebGL.
+  - `jumps` are jumps of staying nodes, worst first, at most 20. Each finding has `kind`, `pass`, `node`, `box`
+    (top-left and size in viewport CSS px), `at` (ms), `scrollY` and `detail`.
+  - `settledOff` lists the nodes whose settled place at the end of a burst differs by more than `near` between the
+    slow and the overlapping pass. It is empty when only the overlapping pass plays.
+  - `findings` are "drawn differs" and "held over text" findings, in the same shape.
+  - `info` holds leaving jumps, the jumps of the `--real` session, and states too short to be findings.
+  - `errors` hold page errors, probe and frame errors, each prefixed by its pass, and the coverage errors below.
+  - `probes` is each probe's label with, per followed node, `x`, `y`, `width`, `height` (CSS px), `opacity`
+    (multiplied by its ancestors' on the DOM) and `hidden`.
+  - `sheet` is the path of the contact sheet. `--sheet sheet.png` writes every frame step into one PNG labelled by
+    frame (with `--sizes`, labelled by size too).
+  - `realErrors` are the page errors of the `--real` session.
+  - `diagnostics` (with `--diagnostics`) holds, per pass, `frames` (the frames drawn), and on the real session
+    `idleFrames` (the animation frames the page asked for in the last second of its final settle; 0 when nothing
+    moves, so the page sleeps) and `real.spans`.
+- **Each failure and its fix:**
+  - A `track` selector or a `follow` name matches no node in any frame: an error naming it, or `nothing followed`
+    when none matches. Fix the selector or the name. A node the page adds later is no error; matching nothing at
+    load is none.
+  - No followed node moved: an error. A node moved when its box moved over 1 px both in the viewport and relative
+    to the page, so a still fixed node and a still node in the flow have not moved. Fix the wiring that calls the
+    motion.
+  - A jump: a followed node moved over `jump` between two frames. The finding names the node, its box, the time
+    and the scroll.
+  - `settledOff`: the overlapping pass settles elsewhere than the slow one. State the final pose from the inputs
+    alone, not from the order or timing of the calls.
+  - Drawn differs: a followed node is drawn other than the pose its writer wrote, for two or more reads. A
+    Three.js object with its own or an ancestor's `visible` false while in view; a DOM node whose computed opacity
+    or transform is not the written one; `display: none` under a shown pose. Two owners write one pose. Let the
+    engine write it, or stop the CSS or the page code writing it.
+  - Held over text: a shown followed node covers an element with visible text, for longer than `holdMs` or while
+    the page scrolls more than `holdScroll` of its range. Text is an element with a non-blank text node of its own,
+    shown at an opacity above 0.05 and not followed; its box is its text's range. A node covers it when their boxes
+    overlap by at least half of the smaller box's area and, at the overlap's centre, the element that draws the
+    node is above the text. Move the motion's path or the text, or mark an intended overlap with
+    `data-gerak-allow-overlap` on either element.
+  - A state seen at one read only (a drawn-differs read, a hold within `holdMs` and `holdScroll`) is `info`, not a
+    finding.
+- **`--real`** adds one real-time session at the overlapping timing. Its jumps are `info`, its page
+  errors, or the error that stopped it, `realErrors`; it plays after the virtual passes and never decides `clean`.
+- **`--diagnostics`** adds `diagnostics`. With `--real` it also reports the frame cost per span of the scroll, in
+  `diagnostics.real.spans`: each tenth of the scroll range, or the element each `spans` selector names (the span
+  its box holds at the viewport's middle). A span has `span`, `frames`, `medianMs`, `p95Ms` and `over33` (frames
+  over 1/30 s). Frame cost depends on the machine and the renderer; it never decides `clean`.
+- **A check is not a reason to ship.** `clean` says the rules found nothing. Look at the sheet: `--sheet sheet.png`
+  with `frame` steps.
 - **A reel:** `npx gerak render . index.html --ms 3000 --fps 30 --size 640x360 --out frames --verify --sheet sheet.png`
   writes `frame-00000.png` and on, `ms * fps / 1000 + 1` frames, on virtual time, prints JSON and exits 0 when
   `"clean": true` (no page errors, and `--verify` confirms a second pass produces the same bytes). `--loop` checks
@@ -469,9 +548,12 @@ with no leading slash. Each command exits 0 when clean, and its check is enough:
   labelled contact sheet of up to 9 sampled frames into one PNG. Defaults: 1000 ms, 30 fps, 1280x720, `frames`.
   `ffmpeg` reads `frames/frame-%05d.png` as an image sequence at `-framerate <fps>`, with an audio file as a second `-i`
   input.
-- **WebGL:** every command draws WebGL (a Three.js canvas) in software (SwiftShader), with or without a GPU.
-- `npx gerak replay . index.html clicks.json` plays the script on virtual time at 60 and 30 fps and compares every
-  shared frame; it takes `--sizes` too.
+- **WebGL:** `render` and `replay` draw WebGL (a Three.js canvas) in software (SwiftShader), with or without a GPU;
+  `check` draws on the GPU when one is present.
+- `npx gerak replay . index.html script.json` plays the script on virtual time at 60 and 30 fps and compares every
+  shared frame within 0.5 px, or within `near` px (default 8) when the script has scroll or hover steps, since the
+  browser delivers those events with the frames it draws. It takes `--sizes` too.
+- A custom writer makes its nodes followable with `registerReader` (3D, `registerReader`).
 - `npx gerak docs <name>` prints the entry that defines `name` again; `npx gerak docs` lists the names.
 
 Virtual time covers `performance.now()` and animation frames, which is all gerak reads; timers, `Date.now()` and CSS

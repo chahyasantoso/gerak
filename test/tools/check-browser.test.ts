@@ -6,9 +6,10 @@ describe("gerak check: the clicks played slow and overlapping", () => {
   it("finds a page whose motion turns from where it is clean", async () => {
     const report = await checkPage(ROOT, "test/tools/pages/smooth.html", SCRIPT);
 
-    expect(report.slow.frames).toBeGreaterThan(30);
-    expect(report.overlapping.worst).toEqual([]);
-    expect(report.overlapping.settledOff).toEqual([]);
+    expect(report.passes).toEqual(["slow", "overlapping"]);
+    expect(report.followed.elements).toBeGreaterThan(0);
+    expect(report.jumps).toEqual([]);
+    expect(report.settledOff).toEqual([]);
     expect(report.clean).toBe(true);
   });
 
@@ -23,14 +24,17 @@ describe("gerak check: the clicks played slow and overlapping", () => {
     );
     const report = await checkPage(ROOT, "test/tools/pages/smooth.html", nothing);
 
-    expect(report.slow.followed).toBe(0);
+    expect(report.followed).toEqual({ elements: 0, nodes: 0, moved: 0 });
+    expect(report.errors).toEqual([
+      "nothing followed: track selector `[data-none]` matched no node in any frame",
+    ]);
     expect(report.clean).toBe(false);
   });
 
   it("finds the jumps on a page that sets places at once", async () => {
     const report = await checkPage(ROOT, "test/tools/pages/jumpy.html", SCRIPT);
 
-    expect(report.overlapping.jumpsStaying).toBeGreaterThan(0);
+    expect(report.jumps.length).toBeGreaterThan(0);
     expect(report.clean).toBe(false);
   });
 });

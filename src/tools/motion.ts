@@ -1,3 +1,4 @@
+import { HIDDEN_OPACITY } from "../core/reader.ts";
 import { basename, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 import {
@@ -13,7 +14,7 @@ import { turnBetween } from "./turn.ts";
 
 const FRAME_60 = 1000 / 60;
 const DEFAULT_SETTLE = 3000;
-const HIDDEN_OPACITY = 0.05;
+
 const NEAR_TOLERANCE = 1e-6;
 const TIME_TOLERANCE = 1e-6;
 

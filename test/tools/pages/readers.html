@@ -1,0 +1,147 @@
+<!doctype html>
+<html>
+  <head>
+    <meta charset="utf-8" />
+    <style>
+      body {
+        margin: 0;
+        padding: 16px;
+        background: #0f172a;
+      }
+      #go {
+        display: block;
+        margin-bottom: 12px;
+      }
+      #card {
+        width: 100px;
+        height: 50px;
+        background: #38bdf8;
+      }
+      canvas {
+        display: block;
+        width: 320px;
+        height: 180px;
+      }
+    </style>
+    <script type="importmap">
+      {
+        "imports": {
+          "three": "/node_modules/three/build/three.module.js",
+          "gerak": "/dist/core/index.js",
+          "gerak/dom": "/dist/dom/index.js",
+          "gerak/moves": "/dist/moves/index.js",
+          "gerak/three": "/dist/three/index.js"
+        }
+      }
+    </script>
+  </head>
+  <body>
+    <button id="go">Go</button>
+    <div id="card" data-box="card"></div>
+    <canvas id="flat"></canvas>
+    <canvas id="deep"></canvas>
+    <script type="module">
+      import * as THREE from "three";
+      import { createEngine, registerReader } from "gerak";
+      import { createCanvasWriter, createDomWriter, createFrameClock } from "gerak/dom";
+      import { easeTo } from "gerak/moves";
+      import { createThreeWriter } from "gerak/three";
+
+      const flat = document.getElementById("flat");
+      flat.width = 640;
+      flat.height = 360;
+      const canvasWriter = createCanvasWriter({
+        canvas: flat,
+        draw: (context, particle) => {
+          context.fillStyle = "#f472b6";
+          context.arc(0, 0, particle.radius, 0, Math.PI * 2);
+          context.fill();
+        },
+        size: (particle) => ({ width: particle.radius * 2, height: particle.radius * 2 }),
+      });
+
+      const deep = document.getElementById("deep");
+      const renderer = new THREE.WebGLRenderer({ canvas: deep, preserveDrawingBuffer: true });
+      renderer.setPixelRatio(1);
+      renderer.setSize(320, 180, false);
+      const scene = new THREE.Scene();
+      const camera = new THREE.PerspectiveCamera(45, 320 / 180, 0.1, 100);
+      camera.position.set(0, 0, 6);
+      const orb = new THREE.Mesh(
+        new THREE.BoxGeometry(0.8, 0.8, 0.8),
+        new THREE.MeshBasicMaterial({ color: 0x34d399 }),
+      );
+      orb.name = "orb";
+      scene.add(orb);
+      const threeWriter = createThreeWriter({
+        render: () => renderer.render(scene, camera),
+        view: { camera, canvas: deep },
+      });
+
+      // A custom writer: it keeps poses of plain objects and reads them as a fixed 20 px box.
+      const blips = new Map();
+      const customWriter = {
+        write: (node, pose) => blips.set(node, { ...pose }),
+        detach: (node) => blips.delete(node),
+      };
+      registerReader((names) => {
+        const out = {};
+        let n = 0;
+        for (const [node, pose] of blips) {
+          if (names.includes(node.name))
+            out[`${node.name}#${n}`] = {
+              x: 200 + (pose.x ?? 0),
+              y: 300,
+              width: 20,
+              height: 20,
+              opacity: pose.opacity ?? 1,
+              hidden: false,
+              pose: { ...pose },
+              surface: document.body,
+            };
+          n += 1;
+        }
+        return out;
+      });
+
+      const dot = { name: "dot", radius: 5 };
+      const blip = { name: "blip", kind: "blip" };
+      const kindOf = (node) =>
+        node instanceof Element
+          ? "dom"
+          : node instanceof THREE.Object3D
+            ? "three"
+            : node.kind === "blip"
+              ? "custom"
+              : "canvas";
+      const writers = {
+        dom: createDomWriter(),
+        three: threeWriter,
+        canvas: canvasWriter,
+        custom: customWriter,
+      };
+      const writer = {
+        write: (node, pose) => writers[kindOf(node)].write(node, pose),
+        detach: (node) => writers[kindOf(node)].detach(node),
+        flush: () => {
+          canvasWriter.flush();
+          threeWriter.flush();
+        },
+      };
+
+      const engine = createEngine({ clock: createFrameClock(), writer });
+      const card = engine.element(document.getElementById("card"), { x: 10, opacity: 0.8 });
+      const orbEl = engine.element(orb, { x: 0 });
+      const dotEl = engine.element(dot, { x: 40, y: 30, scale: 2, opacity: 0.5 });
+      const blipEl = engine.element(blip, { x: 0, opacity: 0.9 });
+      engine.draw();
+
+      document.getElementById("go").addEventListener("click", () => {
+        card.run(easeTo, { to: { x: 110 }, ms: 300 });
+        orbEl.run(easeTo, { to: { x: 1 }, ms: 300 });
+        dotEl.run(easeTo, { to: { x: 140 }, ms: 300 });
+        blipEl.run(easeTo, { to: { x: 50 }, ms: 300 });
+      });
+    </script>
+  </body>
+</html>

@@ -1,18 +1,23 @@
+import { HIDDEN_OPACITY } from "../core/reader.ts";
 import {
   Box3,
   Euler,
+  InstancedMesh,
+  Line,
   Material,
   Mesh,
+  Points,
   Quaternion,
+  SkinnedMesh,
+  Sprite,
   Vector3,
   type Object3D,
   type PerspectiveCamera,
 } from "three";
-import type { Pose, Writer } from "../core/index.ts";
-import { clamp, project3d } from "../moves/index.ts";
+import { registerReader, type Pose, type ReaderEntry, type Writer } from "../core/index.ts";
+import { clamp, project3d, type Lens3d } from "../moves/index.ts";
 import { EULER_ORDER_3D, radiansOf } from "../moves/math/space3d.ts";
 import { lensOf } from "./lens.ts";
-import { registerThreeReader, type ThreeSeen } from "./reader.ts";
 
 export interface ThreeView {
   readonly camera: PerspectiveCamera;
@@ -43,10 +48,63 @@ interface ObjectState {
   readonly visible: boolean;
   readonly meshes: Map<Mesh, MeshRecord>;
   opacity: number;
+  pose: Pose;
 }
 
 function finiteOr(value: number | undefined, fallback: number): number {
   return value !== undefined && Number.isFinite(value) ? value : fallback;
+}
+
+interface ScreenRect {
+  readonly minX: number;
+  readonly maxX: number;
+  readonly minY: number;
+  readonly maxY: number;
+}
+
+/** The canvas-px rect of a world box's corners in front of the camera, or `undefined` when none is. */
+function projectedRect(
+  box: Box3,
+  lens: Lens3d,
+  stage: { readonly width: number; readonly height: number },
+): ScreenRect | undefined {
+  if (box.isEmpty()) return undefined;
+  let minX = Infinity;
+  let maxX = -Infinity;
+  let minY = Infinity;
+  let maxY = -Infinity;
+  for (const x of [box.min.x, box.max.x])
+    for (const y of [box.min.y, box.max.y])
+      for (const z of [box.min.z, box.max.z]) {
+        const c = project3d({ x, y, z }, lens, stage);
+        if (!c.visible) continue;
+        minX = Math.min(minX, c.x);
+        maxX = Math.max(maxX, c.x);
+        minY = Math.min(minY, c.y);
+        maxY = Math.max(maxY, c.y);
+      }
+  return minX <= maxX && minY <= maxY ? { minX, maxX, minY, maxY } : undefined;
+}
+
+/** Sets `out` to the world box of the node's own geometry, without its children; false when it draws none. */
+function ownBox(node: Object3D, out: Box3): boolean {
+  if (node instanceof SkinnedMesh || node instanceof InstancedMesh) {
+    if (node.boundingBox === null) node.computeBoundingBox();
+    if (node.boundingBox === null) return false;
+    out.copy(node.boundingBox);
+  } else if (
+    node instanceof Mesh ||
+    node instanceof Points ||
+    node instanceof Line ||
+    node instanceof Sprite
+  ) {
+    const geometry = node.geometry;
+    if (geometry.boundingBox === null) geometry.computeBoundingBox();
+    if (geometry.boundingBox === null) return false;
+    out.copy(geometry.boundingBox);
+  } else return false;
+  out.applyMatrix4(node.matrixWorld);
+  return !out.isEmpty();
 }
 
 function disposeRecord(record: MeshRecord): void {
@@ -122,66 +180,65 @@ export function createThreeWriter(options: ThreeWriterOptions): Writer<Object3D>
     const { view } = options;
     const world = new Vector3();
     const box = new Box3();
-    registerThreeReader((names) => {
+    const scratchBox = new Box3();
+    registerReader((names) => {
       const wanted = new Set(names);
-      const out: Record<string, ThreeSeen> = {};
+      const out: Record<string, ReaderEntry> = {};
       const rect = view.canvas.getBoundingClientRect();
       const hasSize = rect.width > 0 && rect.height > 0;
       const lens = hasSize ? lensOf(view.camera) : undefined;
       for (const object of written) {
         if (object.name === "" || !wanted.has(object.name)) continue;
         const key = `${object.name}#${object.id}`;
-        const opacity = states.get(object)?.opacity ?? 1;
+        const state = states.get(object);
+        const opacity = state?.opacity ?? 1;
+        const pose = { ...state?.pose };
+        const surface = view.canvas;
         if (!hasSize || lens === undefined) {
-          out[key] = { x: 0, y: 0, width: 0, height: 0, opacity, hidden: true };
+          out[key] = { x: 0, y: 0, width: 0, height: 0, opacity, hidden: true, pose, surface };
           continue;
         }
-        let hidden = false;
+        let chainHidden = false;
         for (let node: Object3D | null = object; node !== null; node = node.parent) {
           if (!node.visible) {
-            hidden = true;
+            chainHidden = true;
             break;
           }
         }
-        object.updateWorldMatrix(true, false);
+        object.updateWorldMatrix(true, true);
         object.getWorldPosition(world);
         const stage = { width: rect.width, height: rect.height };
         const p = project3d({ x: world.x, y: world.y, z: world.z }, lens, stage);
-        box.setFromObject(object);
-        let width = 0;
-        let height = 0;
-        if (!box.isEmpty()) {
-          const xs = [box.min.x, box.max.x];
-          const ys = [box.min.y, box.max.y];
-          const zs = [box.min.z, box.max.z];
-          let minX = Infinity;
-          let maxX = -Infinity;
-          let minY = Infinity;
-          let maxY = -Infinity;
-          for (const cx of xs) {
-            for (const cy of ys) {
-              for (const cz of zs) {
-                const c = project3d({ x: cx, y: cy, z: cz }, lens, stage);
-                if (!c.visible) continue;
-                if (c.x < minX) minX = c.x;
-                if (c.x > maxX) maxX = c.x;
-                if (c.y < minY) minY = c.y;
-                if (c.y > maxY) maxY = c.y;
-              }
-            }
-          }
-          if (minX <= maxX && minY <= maxY) {
-            width = maxX - minX;
-            height = maxY - minY;
-          }
-        }
+        const whole = projectedRect(box.setFromObject(object), lens, stage);
+        box.makeEmpty();
+        if (!chainHidden)
+          object.traverseVisible((node) => {
+            if (ownBox(node, scratchBox)) box.union(scratchBox);
+          });
+        const drawn = projectedRect(box, lens, stage);
+        const shows = pose.opacity === undefined || pose.opacity > 0;
+        const inView =
+          whole !== undefined &&
+          rect.left + whole.minX < Math.min(rect.right, window.innerWidth) &&
+          rect.left + whole.maxX > Math.max(rect.left, 0) &&
+          rect.top + whole.minY < Math.min(rect.bottom, window.innerHeight) &&
+          rect.top + whole.maxY > Math.max(rect.top, 0);
+        const differs =
+          shows && chainHidden && inView ? "visible is false on it or an ancestor" : undefined;
+        const centre =
+          drawn === undefined
+            ? { x: p.x, y: p.y }
+            : { x: (drawn.minX + drawn.maxX) / 2, y: (drawn.minY + drawn.maxY) / 2 };
         out[key] = {
-          x: rect.left + p.x,
-          y: rect.top + p.y,
-          width,
-          height,
+          x: rect.left + centre.x,
+          y: rect.top + centre.y,
+          width: drawn === undefined ? 0 : drawn.maxX - drawn.minX,
+          height: drawn === undefined ? 0 : drawn.maxY - drawn.minY,
           opacity,
-          hidden: hidden || !p.visible,
+          hidden: chainHidden || drawn === undefined || !p.visible || opacity < HIDDEN_OPACITY,
+          pose,
+          surface,
+          ...(differs === undefined ? {} : { differs }),
         };
       }
       return out;
@@ -219,6 +276,7 @@ export function createThreeWriter(options: ThreeWriterOptions): Writer<Object3D>
           visible: object.visible,
           meshes: new Map(),
           opacity: 1,
+          pose: {},
         };
         states.set(object, state);
         const own: Mesh[] = [];
@@ -226,6 +284,7 @@ export function createThreeWriter(options: ThreeWriterOptions): Writer<Object3D>
         for (const mesh of own) release(mesh);
       }
 
+      state.pose = { ...pose };
       const x = finiteOr(pose.x, 0);
       const y = finiteOr(pose.y, 0);
       const z = finiteOr(pose.z, 0);

@@ -27,16 +27,14 @@ describe("E26: scroll, hover and post-scroll clicks in checkPage and replayPage"
     const report = await checkPage(ROOT, "test/tools/pages/scroll.html", scrollScript());
 
     expect(report.clean).toBe(true);
-    expect(report.slow.jumpsStaying).toBe(0);
-    expect(report.overlapping.jumpsStaying).toBe(0);
+    expect(report.jumps).toEqual([]);
   });
 
   it("reports a jump when an element steps 200 px at mid-scroll", async () => {
     const report = await checkPage(ROOT, "test/tools/pages/scroll.html?jump=1", scrollScript());
 
     expect(report.clean).toBe(false);
-    expect(report.slow.jumpsStaying).toBeGreaterThan(0);
-    expect(report.slow.worst.some((j) => j.name === "driven")).toBe(true);
+    expect(report.jumps.some((j) => j.node === "driven" && j.box.width > 0)).toBe(true);
   });
 
   it("supports hover and clicking a target that only enters the viewport after a scroll", async () => {
@@ -62,14 +60,24 @@ describe("E26: scroll, hover and post-scroll clicks in checkPage and replayPage"
     expect(replay.same).toBe(true);
   });
 
-  it("reports longestGap and idleFrames on real sessions without affecting clean", async () => {
-    const report = await checkPage(ROOT, "test/tools/pages/scroll.html", scrollScript());
+  it("reports frame counts and idleFrames under --diagnostics without affecting clean", async () => {
+    const report = await checkPage(
+      ROOT,
+      "test/tools/pages/scroll.html",
+      scrollScript(),
+      undefined,
+      {
+        real: true,
+        diagnostics: true,
+      },
+    );
 
     expect(report.clean).toBe(true);
-    expect(report.slow.longestGap).toBeGreaterThan(0);
-    expect(report.slow.idleFrames).toBe(0);
-    expect(report.overlapping.longestGap).toBeGreaterThan(0);
-    expect(report.overlapping.idleFrames).toBe(0);
+    expect(report.passes).toEqual(["slow", "overlapping", "real"]);
+    expect(report.diagnostics?.slow?.frames).toBeGreaterThan(0);
+    expect(report.diagnostics?.overlapping?.frames).toBeGreaterThan(0);
+    expect(report.diagnostics?.real?.frames).toBeGreaterThan(0);
+    expect(report.diagnostics?.real?.idleFrames).toBe(0);
   });
 
   it("supports --sizes on gerak check and gerak replay from the CLI", async () => {
@@ -158,11 +166,17 @@ describe("E27: scrub(keyframes) on scrollValue passes checkPage and catches a ke
     );
 
   it("is clean scrolling 0 -> 1 -> 0 with smooth keyframes", async () => {
-    const report = await checkPage(ROOT, "test/tools/pages/scrub-scroll.html", scrollScript());
+    const report = await checkPage(
+      ROOT,
+      "test/tools/pages/scrub-scroll.html",
+      scrollScript(),
+      undefined,
+      { real: true, diagnostics: true },
+    );
 
     expect(report.clean).toBe(true);
-    expect(report.slow.jumpsStaying).toBe(0);
-    expect(report.slow.idleFrames).toBeLessThanOrEqual(1);
+    expect(report.jumps).toEqual([]);
+    expect(report.diagnostics?.real?.idleFrames).toBeLessThanOrEqual(1);
   });
 
   it("reports a jump when keyframes step 300 px at equal at", async () => {
@@ -173,7 +187,7 @@ describe("E27: scrub(keyframes) on scrollValue passes checkPage and catches a ke
     );
 
     expect(report.clean).toBe(false);
-    expect(report.slow.jumpsStaying).toBeGreaterThan(0);
+    expect(report.jumps.length).toBeGreaterThan(0);
   });
 });
 
@@ -281,10 +295,12 @@ describe("E49: check is clean on scroll-driven motion the scroll explains", () =
       ROOT,
       "test/tools/pages/scroll-slow.html?stall=1",
       leadScript(1000),
+      undefined,
+      { real: true },
     );
 
-    expect(report.slow.jumps).toBe(0);
-    expect(report.overlapping.jumps).toBe(0);
+    expect(report.jumps).toEqual([]);
+    expect(report.info).toEqual([]);
     expect(report.clean).toBe(true);
   });
 
@@ -293,10 +309,12 @@ describe("E49: check is clean on scroll-driven motion the scroll explains", () =
       ROOT,
       "test/tools/pages/scroll-slow.html?busy=0",
       leadScript(400),
+      undefined,
+      { real: true },
     );
 
-    expect(report.slow.jumps).toBe(0);
-    expect(report.overlapping.jumps).toBe(0);
+    expect(report.jumps).toEqual([]);
+    expect(report.info).toEqual([]);
     expect(report.clean).toBe(true);
   });
 
@@ -306,6 +324,6 @@ describe("E49: check is clean on scroll-driven motion the scroll explains", () =
       checkPage(ROOT, "test/tools/pages/scroll-slow.html?busy=0&jump=1", leadScript(400)),
     ]);
 
-    for (const report of reports) expect(report.slow.jumpsStaying).toBeGreaterThan(0);
+    for (const report of reports) expect(report.jumps.length).toBeGreaterThan(0);
   });
 });

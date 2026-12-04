@@ -1,6 +1,7 @@
 #!/usr/bin/env node
 import { readFile } from "node:fs/promises";
 import {
+  type CheckOptions,
   checkPage,
   checkPageSizes,
   readScript,
@@ -19,14 +20,22 @@ type Command = (typeof COMMANDS)[number];
 
 const USAGE = `usage: gerak <render | replay | check | docs>
   gerak check <motion.js|.mjs|.ts> <script.json>   play the motion module on numbers; report jumps, settle and frame rate
-  gerak check <folder> <page> <script.json> [--sizes WxH,WxH] [--sheet sheet.png]   play slow and overlapping; report jumps
+  gerak check <folder> <page> <script.json> [--sizes WxH,WxH] [--sheet sheet.png] [--real] [--diagnostics]
+      play on virtual time, overlapping and (when a step waits) slow; report jumps
+      --real adds a real-time session reported as info; --diagnostics adds frame counts,
+      and with --real the real frame time per span of the scroll (tenths, or the script's spans)
   gerak replay <folder> <page> <script.json> [--sizes WxH,WxH]   play on virtual time at 60 and 30 fps; compare
   gerak render <folder> <page> --ms <n> [--fps 30] [--out frames] [--size 1280x720] [--verify] [--loop] [--sheet sheet.png]
   gerak docs [name]    print the engine.md entry that defines name, or list the names`;
 
 const ENGINE_DOC = new URL("../../docs/engine.md", import.meta.url);
 
-const BOOLEAN_FLAGS: ReadonlySet<string> = new Set(["--verify", "--loop"]);
+const BOOLEAN_FLAGS: ReadonlySet<string> = new Set([
+  "--verify",
+  "--loop",
+  "--real",
+  "--diagnostics",
+]);
 
 function isCommand(word: string | undefined): word is Command {
   return COMMANDS.some((command) => command === word);
@@ -127,7 +136,11 @@ async function main(args: readonly string[]): Promise<number> {
       const script = await readScript(scriptFile);
       const sizes = sizesFlag(args);
       const sheet = flag(args, "sheet");
-      const options = sheet === undefined ? undefined : { sheet };
+      const options: CheckOptions = {
+        ...(sheet === undefined ? {} : { sheet }),
+        real: hasFlag(args, "real"),
+        diagnostics: hasFlag(args, "diagnostics"),
+      };
       if (sizes !== undefined) {
         const report = await checkPageSizes(folder, page, script, sizes, options);
         console.log(JSON.stringify(report, null, 2));

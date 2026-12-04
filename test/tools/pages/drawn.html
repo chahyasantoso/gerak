@@ -1,0 +1,135 @@
+<!doctype html>
+<html>
+  <head>
+    <meta charset="utf-8" />
+    <style>
+      body {
+        margin: 0;
+        padding: 16px;
+        background: #0f172a;
+      }
+      .node {
+        width: 80px;
+        height: 40px;
+        margin-bottom: 12px;
+        background: #38bdf8;
+      }
+      .over {
+        opacity: 0.3 !important;
+      }
+      .gone {
+        display: none;
+      }
+      canvas {
+        display: block;
+        width: 320px;
+        height: 180px;
+      }
+    </style>
+    <script type="importmap">
+      {
+        "imports": {
+          "three": "/node_modules/three/build/three.module.js",
+          "gerak": "/dist/core/index.js",
+          "gerak/dom": "/dist/dom/index.js",
+          "gerak/moves": "/dist/moves/index.js",
+          "gerak/three": "/dist/three/index.js"
+        }
+      }
+    </script>
+  </head>
+  <body>
+    <div id="mover" class="node"></div>
+    <div id="faded" class="node"></div>
+    <div id="hid" class="node"></div>
+    <canvas id="stage"></canvas>
+    <script type="module">
+      import * as THREE from "three";
+      import { createEngine } from "gerak";
+      import { createDomWriter, createFrameClock } from "gerak/dom";
+      import { easeTo } from "gerak/moves";
+      import { createThreeWriter } from "gerak/three";
+
+      // `case` picks the conflict (three, offscreen, opacity, display); `mode=none` leaves it out, and
+      // `mode=blip` holds it for one frame only. `#mover` always eases right.
+      const params = new URLSearchParams(location.search);
+      const which = params.get("case");
+      const mode = params.get("mode") ?? "conflict";
+
+      const canvas = document.getElementById("stage");
+      const renderer = new THREE.WebGLRenderer({ canvas, preserveDrawingBuffer: true });
+      renderer.setPixelRatio(1);
+      renderer.setSize(320, 180, false);
+      const scene = new THREE.Scene();
+      const camera = new THREE.PerspectiveCamera(45, 320 / 180, 0.1, 100);
+      camera.position.set(0, 0, 6);
+      const group = new THREE.Group();
+      scene.add(group);
+      const orb = new THREE.Mesh(
+        new THREE.BoxGeometry(0.8, 0.8, 0.8),
+        new THREE.MeshBasicMaterial({ color: 0x34d399 }),
+      );
+      orb.name = "orb";
+      if (which === "offscreen") orb.position.x = 40;
+      group.add(orb);
+      const pod = new THREE.Group();
+      pod.name = "pod";
+      const podMesh = new THREE.Mesh(
+        new THREE.BoxGeometry(0.8, 0.8, 0.8),
+        new THREE.MeshBasicMaterial({ color: 0xf472b6 }),
+      );
+      podMesh.visible = false;
+      pod.add(podMesh);
+      scene.add(pod);
+      const threeWriter = createThreeWriter({
+        render: () => renderer.render(scene, camera),
+        view: { camera, canvas },
+      });
+      const domWriter = createDomWriter();
+      const writer = {
+        write: (node, pose) =>
+          node instanceof THREE.Object3D
+            ? threeWriter.write(node, pose)
+            : domWriter.write(node, pose),
+        detach: (node) =>
+          node instanceof THREE.Object3D ? threeWriter.detach(node) : domWriter.detach(node),
+        flush: () => threeWriter.flush(),
+      };
+
+      const engine = createEngine({ clock: createFrameClock(), writer });
+      const mover = engine.element(document.getElementById("mover"), { x: 0 });
+      engine.element(document.getElementById("faded"), { opacity: 1 });
+      engine.element(document.getElementById("hid"), { opacity: 1 });
+      engine.element(orb, { x: 0 });
+      engine.element(pod, { x: 0 });
+      engine.draw();
+      mover.run(easeTo, { to: { x: 200 }, ms: 600 });
+
+      const conflict = (on) => {
+        switch (which) {
+          case "three":
+          case "offscreen":
+            group.visible = !on;
+            break;
+          case "opacity":
+            document.getElementById("faded").classList.toggle("over", on);
+            break;
+          case "display":
+            document.getElementById("hid").classList.toggle("gone", on);
+            break;
+        }
+      };
+      if (mode === "conflict") conflict(true);
+      if (mode === "blip") {
+        let frame = 0;
+        const tick = () => {
+          frame += 1;
+          if (frame === 10) conflict(true);
+          if (frame === 11) conflict(false);
+          if (frame < 11) requestAnimationFrame(tick);
+        };
+        requestAnimationFrame(tick);
+      }
+    </script>
+  </body>
+</html>
