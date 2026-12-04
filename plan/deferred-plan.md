@@ -66,6 +66,7 @@ Built items keep their row; git and the pull request hold their spec. Build-next
 | D41 | A `kick` on a `kick` still ringing settles away from rest | `engine.md` (Moves, `kick`'s `rest`) | Built (`E72`) |
 | D42 | The Three.js reader keys an object by its Three.js id, which a loader assigns in arrival order | `engine.md` (3D, View) | Built (`E73`) |
 | D43 | A px point on a world plane under a tilted camera: `unproject3d` takes a depth along the view | `engine.md` (3D), `gerak` skill (3d reference) | Fact |
+| D44 | A run whose params follow a value, re-aimed when the layout changes | `engine.md` (Layout: containers, `run.change`) | On a brief |
 
 Every plan named here is built; the items left wait on their trigger.
 
@@ -80,8 +81,8 @@ the site's own job. Decisions by the owner, 2026-12-04.
 
 ## From the cookie site
 
-D40–D43 come from the Warm Batch cookie site (`C:\Data\dev\gerak-cookie`, `findings.md`), a rebuild of motion5's
-cookie piece on `gerak`: a Three.js scroll site with a jar builder. D41–D43 are the owner's, 2026-12-04.
+D40–D44 come from the Warm Batch cookie site (`C:\Data\dev\gerak-cookie`, `findings.md`), a rebuild of motion5's
+cookie piece on `gerak`: a Three.js scroll site with a jar builder. D41–D44 are the owner's, 2026-12-04.
 
 ## On a brief
 
@@ -192,6 +193,23 @@ three times its width, and "held over text" fires on text the jar never covers.
 Status:
 
 - [ ] Built when the trigger is met: the reader leaves meshes that draw only shadows out of the box.
+
+### D44: a run whose params follow a value
+
+The cookie site keeps every layout-dependent run in a list and calls `run.change(params)` on each when the window
+resizes. A run whose params are made from a value would be re-aimed by the engine when the value is set.
+
+- **Case for.** A run cannot be left out of the re-aim, and the site's list and its loop go.
+- **Case against.** It is a convenience over `run.change`, which already answers how a run takes new numbers, and on
+  the cookie site it saves about 10 lines. With the layout in containers the page owns (`engine.md`, Layout), only
+  runs that travel from one container's place to another's read layout numbers.
+- **Trigger.** A second site with containers whose runs between containers still need re-aiming on resize, enough
+  that the calls to `run.change` are a burden.
+
+Status:
+
+- [x] `engine.md` (Layout) states the container pattern and `run.change` for the runs between containers.
+- [ ] Built when the trigger is met.
 
 ## Limits
 

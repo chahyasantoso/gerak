@@ -21,6 +21,7 @@ it.
 | A scroll area that is not the page | `scrollValue(engine, { container })` |
 | A motion that plays as the number moves | `run` with `{ time: scroll.value }` on a move, wrapped in `scrub` when it can end inside the range |
 | Parallax | a move that returns a pose proportional to the number, run with `{ time: signal }` |
+| A pinned object that must stay on its slot when the window resizes | a container the page places on the slot; the engine moves the object inside it: engine.md "Layout", A layout that changes with the window |
 | A piecewise-linear map of the number | `keyframes` with stops from 0 to 1; wrap it in `scrub` only if a stop ends before 1 |
 | Something that fires once at a point | `scroll.cross(at, listener)`: one listener, called with "forward" or "back" |
 | Smooth, lagging scroll | `engine.smooth` on the value, once |

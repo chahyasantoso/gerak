@@ -254,6 +254,14 @@ scroll.cross(0.5, (direction) => (direction === "forward" ? openPanel() : closeP
   clearing a scheduled tick and without emitting a `Call`.
 - **Ancestor limit:** `place` and `relayout` measure page px, so `place(b) - place(a)` and `relayout` match local
   `translate` only when no ancestor is scaled or rotated.
+- **A layout that changes with the window** (a page; a reel's stage keeps its size): the layout is the parent and the
+  motion is the child. The page owns a container for each place an object rests in, a CSS box for a DOM node or a
+  Three.js `Group` for an object, and moves and scales the container itself on resize; the engine never writes it.
+  The engine moves the object inside, in the container's units: a DOM pose is a transform inside the box, and a
+  Three.js pose is an offset from the object's rest under its parent. A resize then changes no run. Only a run that
+  travels from one container's place to another's reads layout numbers: give them in its params and call
+  `run.change(params)` when they change. `check` reads the drawn box, so an object in a container is followed like
+  any other.
 
 ## 3D
 
