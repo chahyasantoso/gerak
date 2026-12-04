@@ -1,0 +1,64 @@
+---
+name: gerak
+description: How to make anything move with gerak, the motion engine this project uses. Read it before writing any motion code here - a transition, a spring, a hover or click reaction, scroll-driven or pinned sections, a Three.js or WebGL scene, shader uniforms driven by scroll or time, particles on a canvas, split text, a layout change that animates, or a video reel - even when the request never says "gerak" or "animation". It gives the workflow, the rules that keep motion continuous and checkable, and which reference to read for the task.
+---
+
+# Making things move with gerak
+
+gerak moves the elements of a page or a reel. The app decides when things move; gerak keeps each motion continuous
+when it starts, changes or stops, combines motions on one element, and draws the same frames for the same calls.
+Most of what a motion page needs already exists as an export. A helper you write yourself is code nobody checked;
+the export is tested and is what the checks understand.
+
+## Workflow
+
+1. **Read the reference for the task** (table below), then look up each export it names with
+   `npx gerak docs <name>`. `npx gerak docs` with no name lists every name.
+2. **Put the motion in one module** that takes `{ engine, clock, node }` and returns its inputs (the `Motion` type).
+   The page imports it and calls the inputs from its events with plain numbers. Keeping the motion apart from the
+   page is what lets it be checked on numbers in about a second, with no browser.
+3. **Check the module after each change:** `npx gerak check motion.js script.json`, and fix what it reports. The
+   `gerak-check` skill says how to write the script and read the report.
+4. **Wire the page:** one engine, its writer for what the page draws (DOM, Three.js, canvas, or several routed),
+   and the page's events calling the module's inputs.
+5. **Look once it moves right:** one page check with `frame` steps and `--sheet sheet.png` (a reel:
+   `npx gerak render ... --verify --sheet sheet.png`), then open the sheet. Write no other browser test or
+   verification script: the checks already play the page on virtual time and read every followed node.
+
+## Rules, and why
+
+- **One engine per page, one element per moving node, one run per movement the app decides on.** The engine hands
+  motion over between runs on the same element, so a new run starts from where the old one is and as fast as it is
+  going. Two engines, or two elements on one node, fight over it and the hand-over is lost.
+- **Never set `transform` or `opacity` yourself on a node the engine moves.** Its writer owns them and writes them
+  every frame, so your write is undone or flickers. Drive every other property as a pose key too, so `keyframes`,
+  `scrub` and smoothing reach it and the checks see it: on the DOM writer an unknown key is already a CSS variable
+  (`sink` writes `--sink`); a property that needs code (`clip-path`, a shader uniform, a material value) gets a
+  `custom` key on its writer.
+- **A move is a pure function of its own time.** No `Math.random()`, `performance.now()` or frame counting inside
+  one: the same calls must draw the same frames at 60 and 30 fps, and `check` reports a move that does not. Use
+  `seeded` for scatter and the run's own time for anything that runs with time.
+- **A side effect that is not a pose** (drawing a canvas frame, setting a uniform no element carries) goes in
+  `engine.watch`, never in an invisible element whose draw runs it. `engine.time()` is the clock as a value.
+- **Input is a value.** Scroll, a pointer or a slider is `engine.value` set from the event (`scrollValue` does it for
+  scroll). Smooth one source once with `engine.smooth` and share the signal; every run reading it then agrees.
+- **Wait on nothing in a loop.** The tools freeze `performance.now()` between frames, so a busy-wait never returns
+  and the check ends the page as stalled.
+- **Look before you write.** Reaching for a bezier solver, a render dirty flag, a lerp table, a scroll listener or
+  a projection from screen px to 3D means the export probably exists: `npx gerak docs` and the reference table
+  first.
+
+## What to read
+
+| The task has | Read |
+| --- | --- |
+| Scroll-driven motion: progress, pinned or passing sections, parallax, scroll-linked `clip-path` | [references/scroll.md](references/scroll.md) |
+| A Three.js or WebGL scene: objects, cameras, shaders and uniforms, a canvas fixed under the page | [references/3d.md](references/3d.md) |
+| Many small things drawn on one canvas: particles, bursts, confetti, a field | [references/particles.md](references/particles.md) |
+| A reel or video, or a scene to play, loop, pause and seek | [references/timeline-reel.md](references/timeline-reel.md) |
+| Checking motion or reading a check report | the `gerak-check` skill |
+| One export, by name | `npx gerak docs <name>` |
+
+For what the references do not cover, read the matching section of `node_modules/gerak/docs/engine.md`, the one
+complete reference: Pose, Elements and runs, Lanes (motions that combine), Moves, Values, Layout (a DOM change
+that animates), Text (letters and words), Same calls, same frames.
