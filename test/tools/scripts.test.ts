@@ -2,6 +2,7 @@ import { readFile } from "node:fs/promises";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
 import { parseScript } from "../../src/tools/index.ts";
+import { followOf } from "../../src/tools/page.ts";
 
 const JAR_CLICKS = fileURLToPath(new URL("../../examples/jar/clicks.json", import.meta.url));
 
@@ -120,5 +121,18 @@ describe("E26: parseScript reads click tuples and step objects into Step", () =>
         parseScript(JSON.stringify({ track: "[data-item]", name: "data-item", bursts })),
       ).toThrow(TypeError);
     }
+  });
+});
+
+describe("E57: a script follows names with `follow`, and `three` is its alias", () => {
+  it("merges `three` into `follow` once each, and refuses empty names", () => {
+    const script = parseScript(
+      JSON.stringify({ follow: ["card", "orb"], three: ["orb", "cube"], bursts: [[]] }),
+    );
+    expect(script.follow).toEqual(["card", "orb", "cube"]);
+    expect(followOf(script)).toEqual(["card", "orb", "cube"]);
+    expect(followOf({ three: ["cube"], bursts: [] })).toEqual(["cube"]);
+    expect(() => parseScript(JSON.stringify({ follow: [""], bursts: [[]] }))).toThrow(TypeError);
+    expect(() => parseScript(JSON.stringify({ follow: [], bursts: [[]] }))).toThrow(TypeError);
   });
 });

@@ -1,0 +1,37 @@
+import type { Pose } from "./types.ts";
+
+/** Global key holding the list of page-side readers for `gerak check`, `replay` and probes. */
+export const READERS = "__gerakReaders";
+
+/** How one written node is drawn, as its writer reads it. */
+export interface ReaderEntry {
+  /** Centre of the drawn box, in viewport CSS px. */
+  readonly x: number;
+  readonly y: number;
+  /** Size of the drawn box, in viewport CSS px. */
+  readonly width: number;
+  readonly height: number;
+  /** Drawn opacity. */
+  readonly opacity: number;
+  readonly hidden: boolean;
+  /** The last pose its writer wrote. */
+  readonly pose: Pose;
+  /** The element that draws it: the DOM node itself or the writer's canvas. */
+  readonly surface: object;
+  /** Why its drawn state is not its written pose, when it is not. */
+  readonly differs?: string;
+}
+
+/** Reads the written nodes with the given names, keyed `name#n`; `#n` keeps same-named nodes apart. */
+export type Reader = (names: readonly string[]) => Record<string, ReaderEntry>;
+
+/** Reads one written node by itself, or gives `undefined` when this writer did not write it. */
+export type NodeReader = (node: object) => ReaderEntry | undefined;
+
+/** Adds a reader, and optionally a reader of single nodes, to the list on `globalThis`. */
+export function registerReader(reader: Reader, readNode?: NodeReader): void {
+  const entry = readNode === undefined ? { read: reader } : { read: reader, node: readNode };
+  const existing: unknown = Reflect.get(globalThis, READERS);
+  if (Array.isArray(existing)) existing.push(entry);
+  else Reflect.set(globalThis, READERS, [entry]);
+}

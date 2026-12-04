@@ -1,4 +1,10 @@
-import type { Clock, Pose, Writer } from "../core/index.ts";
+import {
+  registerReader,
+  type Clock,
+  type Pose,
+  type ReaderEntry,
+  type Writer,
+} from "../core/index.ts";
 import { EULER_ORDER_3D } from "../moves/math/space3d.ts";
 
 /** The browser clock: `now` is `performance.now()` and a scheduled tick runs at the next animation frame. */
@@ -84,6 +90,62 @@ function cssEntry(name: string, value: number): readonly [string, string] {
 
 export type DomNode = Element & ElementCSSInlineStyle;
 
+interface DomRecord {
+  readonly n: number;
+  pose: Pose;
+  styled: Pose;
+  transform: string;
+}
+
+/** True when the pose leaves a node shown: no opacity written, or one above 0. */
+function poseShows(pose: Pose): boolean {
+  return pose.opacity === undefined || pose.opacity > 0;
+}
+
+function matrixDiffers(drawn: string, written: string): boolean {
+  try {
+    const a = new DOMMatrix(drawn === "none" ? "" : drawn).toFloat64Array();
+    const b = new DOMMatrix(written).toFloat64Array();
+    return a.some((value, i) => Math.abs(value - (b[i] ?? 0)) > 0.01);
+  } catch {
+    return false;
+  }
+}
+
+/** Reads a written DOM node: its centre, size, opacity up the chain, and why it differs from its pose. */
+function readDom(node: Element, record: DomRecord): ReaderEntry {
+  const box = node.getBoundingClientRect();
+  let shown = box.width > 0 && box.height > 0;
+  let opacity = 1;
+  let undisplayed = false;
+  for (let at: Element | null = node; at !== null; at = at.parentElement) {
+    const style = getComputedStyle(at);
+    const own = Number(style.opacity);
+    if (Number.isFinite(own)) opacity *= own;
+    if (style.display === "none") undisplayed = true;
+    if (style.display === "none" || style.visibility === "hidden" || own < 0.05) shown = false;
+  }
+  const style = getComputedStyle(node);
+  const reasons: string[] = [];
+  const wrote = record.styled.opacity;
+  if (wrote !== undefined && Math.abs(Number(style.opacity) - wrote) > 0.02)
+    reasons.push(`its opacity is ${style.opacity}, written ${wrote}`);
+  if (record.transform !== "" && matrixDiffers(style.transform, record.transform))
+    reasons.push(`its transform is ${style.transform}, written ${record.transform}`);
+  if (undisplayed && poseShows(record.pose)) reasons.push("display is none on it or an ancestor");
+  const entry = {
+    x: box.x + box.width / 2,
+    y: box.y + box.height / 2,
+    width: box.width,
+    height: box.height,
+    opacity,
+    hidden: !shown,
+    pose: { ...record.pose },
+    surface: node,
+  };
+  return reasons.length === 0 ? entry : { ...entry, differs: reasons.join("; ") };
+}
+
 /** True when `node` is a DOM element with inline `style` (HTML or SVG). */
 export function isDomNode(node: unknown): node is DomNode {
   return typeof Element !== "undefined" && node instanceof Element && "style" in node;
@@ -107,6 +169,31 @@ export function createDomWriter<N extends DomNode = DomNode>(
   const custom = options?.custom;
   const written = new WeakMap<N, Set<string>>();
   const writtenCustom = new WeakMap<N, Set<string>>();
+  const records = new WeakMap<Element, DomRecord>();
+  const refs = new Set<WeakRef<Element>>();
+  let count = 0;
+  registerReader(
+    (names) => {
+      const wanted = new Set(names);
+      const out: Record<string, ReaderEntry> = {};
+      for (const ref of refs) {
+        const node = ref.deref();
+        const record = node === undefined ? undefined : records.get(node);
+        if (node === undefined || record === undefined || !node.isConnected) {
+          refs.delete(ref);
+          continue;
+        }
+        if (node.id === "" || !wanted.has(node.id)) continue;
+        out[`${node.id}#${record.n}`] = readDom(node, record);
+      }
+      return out;
+    },
+    (node) => {
+      if (!(node instanceof Element)) return undefined;
+      const record = records.get(node);
+      return record === undefined || !node.isConnected ? undefined : readDom(node, record);
+    },
+  );
   return {
     write: (node, given) => {
       const pose: Pose = {};
@@ -133,6 +220,16 @@ export function createDomWriter<N extends DomNode = DomNode>(
       for (const property of written.get(node) ?? [])
         if (!now.has(property)) node.style.removeProperty(property);
       written.set(node, now);
+      const record = records.get(node);
+      if (record === undefined) {
+        records.set(node, { n: count, pose, styled: stylePose, transform });
+        refs.add(new WeakRef(node));
+        count += 1;
+      } else {
+        record.pose = pose;
+        record.styled = stylePose;
+        record.transform = transform;
+      }
       if (custom !== undefined) {
         for (const name of nowCustom) custom[name]?.(node, pose[name], pose);
         for (const name of writtenCustom.get(node) ?? [])
@@ -141,6 +238,7 @@ export function createDomWriter<N extends DomNode = DomNode>(
       }
     },
     detach: (node) => {
+      records.delete(node);
       node.remove();
     },
   };

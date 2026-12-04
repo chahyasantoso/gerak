@@ -1,6 +1,6 @@
 import { jumpsIn, type JumpStep } from "./jumps.ts";
 import type { Browser, CDPSession, Page } from "playwright-core";
-import { THREE_READERS } from "../core/three-reader.ts";
+import { READERS } from "../core/reader.ts";
 
 export type Step =
   | { readonly kind: "click"; readonly selector: string; readonly after: number }
@@ -17,7 +17,9 @@ export interface Script {
   readonly name?: string;
   /** Attribute an element carries while it leaves; its jumps are reported apart. */
   readonly leaving?: string;
-  /** Names of Three.js objects written with `view` to follow. */
+  /** Names of written nodes to follow through their writers' readers: DOM `id`, `Object3D.name`, particle `name`. */
+  readonly follow?: readonly string[];
+  /** Alias of `follow`. */
   readonly three?: readonly string[];
   /** Each burst is a list of click, hover, or scroll steps. */
   readonly bursts: readonly (readonly Step[])[];
@@ -131,9 +133,13 @@ export const VIRTUAL_TIME = `(() => {
   };
 })();`;
 
-/** Gives the page `__gerakRead(track, name, leaving, three)`, the followed elements' centres, and
- * `__gerakFollow(...)`, which reads once per frame, after its animation callbacks, stamped when read. */
+/** Gives the page `__gerakRead(track, name, leaving, follow)`, the shown followed centres, `__gerakReadFull`,
+ * every followed reader entry, and `__gerakFollow(...)`, which reads once per frame after its callbacks. */
 export const READ = `(() => {
+  const readers = () => {
+    const list = globalThis[${JSON.stringify(READERS)}];
+    return Array.isArray(list) ? list : [];
+  };
   const domState = (element, box) => {
     let shown = box.width > 0 && box.height > 0;
     let opacity = 1;
@@ -145,75 +151,69 @@ export const READ = `(() => {
     }
     return { shown, opacity };
   };
-  const read = (track, name, leaving, three) => {
-    const seen = {};
-    if (typeof track === "string" && typeof name === "string") {
-      for (const element of document.querySelectorAll(track)) {
-        const box = element.getBoundingClientRect();
-        const { shown } = domState(element, box);
-        const key = element.getAttribute(name);
-        if (shown && key !== null)
-          seen[key] = { x: box.x + box.width / 2, y: box.y + box.height / 2,
-            leaving: Boolean(leaving) && element.hasAttribute(leaving) };
-      }
-    }
-    if (Array.isArray(three) && three.length > 0) {
-      const readers = globalThis[${JSON.stringify(THREE_READERS)}];
-      if (Array.isArray(readers)) {
-        for (const reader of readers) {
-          if (typeof reader !== "function") continue;
-          const entries = reader(three);
-          if (typeof entries !== "object" || entries === null) continue;
-          for (const [key, entry] of Object.entries(entries)) {
-            if (entry && entry.hidden === false)
-              seen[key] = { x: entry.x, y: entry.y, leaving: false };
-          }
-        }
-      }
-    }
-    return seen;
+  const surfaceOf = (surface) =>
+    surface instanceof Element
+      ? surface.tagName.toLowerCase() + (surface.id ? "#" + surface.id : "")
+      : String(surface);
+  const full = (entry, leaving) => {
+    const out = {
+      x: entry.x, y: entry.y, width: entry.width, height: entry.height,
+      opacity: entry.opacity, hidden: Boolean(entry.hidden), leaving,
+    };
+    if (entry.pose && typeof entry.pose === "object") out.pose = { ...entry.pose };
+    if (entry.surface !== undefined) out.surface = surfaceOf(entry.surface);
+    if (typeof entry.differs === "string") out.differs = entry.differs;
+    return out;
   };
-  const probe = (track, name, three) => {
+  const ofElement = (element, leaving) => {
+    for (const reader of readers()) {
+      if (!reader || typeof reader.node !== "function") continue;
+      const entry = reader.node(element);
+      if (entry && typeof entry === "object") return full(entry, leaving);
+    }
+    const box = element.getBoundingClientRect();
+    const { shown, opacity } = domState(element, box);
+    return {
+      x: box.x + box.width / 2, y: box.y + box.height / 2, width: box.width, height: box.height,
+      opacity, hidden: !shown, leaving,
+    };
+  };
+  const readFull = (track, name, leaving, follow) => {
     const seen = {};
     if (typeof track === "string" && typeof name === "string") {
       for (const element of document.querySelectorAll(track)) {
         const key = element.getAttribute(name);
         if (key === null) continue;
-        const box = element.getBoundingClientRect();
-        const { shown, opacity } = domState(element, box);
-        seen[key] = {
-          x: box.x + box.width / 2,
-          y: box.y + box.height / 2,
-          width: box.width,
-          height: box.height,
-          opacity,
-          hidden: !shown,
-        };
+        seen[key] = ofElement(element, Boolean(leaving) && element.hasAttribute(leaving));
       }
     }
-    if (Array.isArray(three) && three.length > 0) {
-      const readers = globalThis[${JSON.stringify(THREE_READERS)}];
-      if (Array.isArray(readers)) {
-        for (const reader of readers) {
-          if (typeof reader !== "function") continue;
-          const entries = reader(three);
-          if (typeof entries !== "object" || entries === null) continue;
-          for (const [key, entry] of Object.entries(entries)) {
-            if (entry)
-              seen[key] = {
-                x: entry.x,
-                y: entry.y,
-                width: entry.width,
-                height: entry.height,
-                opacity: entry.opacity,
-                hidden: Boolean(entry.hidden),
-              };
-          }
-        }
+    if (Array.isArray(follow) && follow.length > 0) {
+      for (const reader of readers()) {
+        if (!reader || typeof reader.read !== "function") continue;
+        const entries = reader.read(follow);
+        if (typeof entries !== "object" || entries === null) continue;
+        for (const [key, entry] of Object.entries(entries))
+          if (entry && typeof entry === "object") seen[key] = full(entry, false);
       }
     }
     return seen;
   };
+  const read = (track, name, leaving, follow) => {
+    const seen = {};
+    for (const [key, entry] of Object.entries(readFull(track, name, leaving, follow)))
+      if (!entry.hidden) seen[key] = { x: entry.x, y: entry.y, leaving: entry.leaving };
+    return seen;
+  };
+  const probe = (track, name, follow) => {
+    const seen = {};
+    for (const [key, entry] of Object.entries(readFull(track, name, undefined, follow)))
+      seen[key] = {
+        x: entry.x, y: entry.y, width: entry.width, height: entry.height,
+        opacity: entry.opacity, hidden: entry.hidden,
+      };
+    return seen;
+  };
+  window.__gerakReadFull = readFull;
   window.__gerakRead = read;
   window.__gerakProbe = probe;
   window.__gerakFrames = [];
@@ -233,13 +233,13 @@ export const READ = `(() => {
     }
   };
   window.__gerakOwnRaf = askOwn;
-  window.__gerakFollow = (track, name, leaving, three) => {
+  window.__gerakFollow = (track, name, leaving, follow) => {
     const tick = () => {
       setTimeout(
         () =>
           window.__gerakFrames.push({
             t: performance.now(),
-            seen: read(track, name, leaving, three),
+            seen: read(track, name, leaving, follow),
             scrollY: window.scrollY,
           }),
         0,
@@ -249,6 +249,11 @@ export const READ = `(() => {
     askOwn(tick);
   };
 })();`;
+
+/** The names a script follows through readers: `follow` and its alias `three`, once each. */
+export function followOf(script: Script): readonly string[] {
+  return [...new Set([...(script.follow ?? []), ...(script.three ?? [])])];
+}
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null;
@@ -309,7 +314,12 @@ function callPage(page: Page, name: string, args: readonly unknown[]): Promise<u
 
 async function readSeen(page: Page, script: Script): Promise<Seen> {
   return toSeen(
-    await callPage(page, "__gerakRead", [script.track, script.name, script.leaving, script.three]),
+    await callPage(page, "__gerakRead", [
+      script.track,
+      script.name,
+      script.leaving,
+      followOf(script),
+    ]),
   );
 }
 
@@ -536,7 +546,7 @@ export async function realSession(
       script.track,
       script.name,
       script.leaving,
-      script.three,
+      followOf(script),
     ]);
     await page.waitForTimeout(1000);
     const settle = script.settle ?? 2500;
@@ -611,7 +621,7 @@ export async function virtualSession(
       const start = drawn + 1;
       drawn = end;
       const raw: unknown = await page.evaluate(
-        ({ start, end, frameStep, track, name, leaving, three }) => {
+        ({ start, end, frameStep, track, name, leaving, follow }) => {
           const timeFn: unknown = Reflect.get(window, "__gerakTime");
           const readFn: unknown = Reflect.get(window, "__gerakRead");
           if (typeof timeFn !== "function" || typeof readFn !== "function") return [];
@@ -621,7 +631,7 @@ export async function virtualSession(
             Reflect.apply(timeFn, window, [t, true]);
             batch.push({
               t,
-              seen: Reflect.apply(readFn, window, [track, name, leaving, three]),
+              seen: Reflect.apply(readFn, window, [track, name, leaving, follow]),
               scrollY: window.scrollY,
             });
           }
@@ -634,7 +644,7 @@ export async function virtualSession(
           track: script.track,
           name: script.name,
           leaving: script.leaving,
-          three: script.three,
+          follow: followOf(script),
         },
       );
       frames.push(...toFrames(raw));
@@ -677,14 +687,14 @@ export async function virtualSession(
                 const targetY = bounds.startY + (endY - bounds.startY) * u;
                 await setScrollAndWait(page, targetY);
                 const raw: unknown = await page.evaluate(
-                  ({ t, track, name, leaving, three }) => {
+                  ({ t, track, name, leaving, follow }) => {
                     const timeFn: unknown = Reflect.get(window, "__gerakTime");
                     const readFn: unknown = Reflect.get(window, "__gerakRead");
                     if (typeof timeFn !== "function" || typeof readFn !== "function") return null;
                     Reflect.apply(timeFn, window, [t, true]);
                     return {
                       t,
-                      seen: Reflect.apply(readFn, window, [track, name, leaving, three]),
+                      seen: Reflect.apply(readFn, window, [track, name, leaving, follow]),
                       scrollY: window.scrollY,
                     };
                   },
@@ -693,7 +703,7 @@ export async function virtualSession(
                     track: script.track,
                     name: script.name,
                     leaving: script.leaving,
-                    three: script.three,
+                    follow: followOf(script),
                   },
                 );
                 if (raw !== null) frames.push(...toFrames([raw]));
@@ -706,7 +716,7 @@ export async function virtualSession(
           }
           case "probe": {
             const seen = toProbeSeen(
-              await callPage(page, "__gerakProbe", [script.track, script.name, script.three]),
+              await callPage(page, "__gerakProbe", [script.track, script.name, followOf(script)]),
             );
             probes.push({ label: step.label, at, seen });
             break;

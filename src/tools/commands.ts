@@ -12,6 +12,7 @@ import {
   render,
   virtualSession,
   type Jump,
+  followOf,
   type ProbeEntry,
   type Script,
   type Session,
@@ -87,28 +88,32 @@ function parseStep(step: unknown): Step {
   }
 }
 
+/** A list of non-empty node names, or `undefined` when not given. */
+function nameList(value: unknown, key: string): string[] | undefined {
+  if (value === undefined) return undefined;
+  if (
+    !Array.isArray(value) ||
+    value.some((entry: unknown) => typeof entry !== "string" || entry.length === 0)
+  )
+    throw new TypeError(`gerak: the script's \`${key}\` is a list of non-empty node names`);
+  return value.filter((entry): entry is string => typeof entry === "string");
+}
+
 /** Reads a script from JSON, refusing one that does not have the script's shape. */
 export function parseScript(text: string): Script {
   const value: unknown = JSON.parse(text);
   if (!isRecord(value)) throw new TypeError("gerak: a script is a JSON object");
-  const { track, name, leaving, three, bursts } = value;
+  const { track, name, leaving, follow, three, bursts } = value;
   const hasDom = track !== undefined || name !== undefined;
   if (hasDom && (typeof track !== "string" || typeof name !== "string"))
     throw new TypeError("gerak: a script names both `track` and `name` as strings, or neither");
   if (leaving !== undefined && typeof leaving !== "string")
     throw new TypeError("gerak: the script's `leaving` is a string");
-  let parsedThree: string[] | undefined;
-  if (three !== undefined) {
-    if (
-      !Array.isArray(three) ||
-      three.some((entry: unknown) => typeof entry !== "string" || entry.length === 0)
-    )
-      throw new TypeError("gerak: the script's `three` is a list of non-empty object names");
-    parsedThree = three.filter((entry): entry is string => typeof entry === "string");
-  }
-  const hasThree = parsedThree !== undefined && parsedThree.length > 0;
-  if (!hasDom && !hasThree)
-    throw new TypeError("gerak: a script names `track` and `name`, or a non-empty `three` list");
+  const parsedFollow = nameList(follow, "follow");
+  const parsedThree = nameList(three, "three");
+  const merged = [...new Set([...(parsedFollow ?? []), ...(parsedThree ?? [])])];
+  if (!hasDom && merged.length === 0)
+    throw new TypeError("gerak: a script names `track` and `name`, or a non-empty `follow` list");
   if (!Array.isArray(bursts)) throw new TypeError("gerak: the script's `bursts` is a list");
   const parsed: Step[][] = bursts.map((burst: unknown) => {
     if (!Array.isArray(burst)) throw new TypeError("gerak: each burst is a list of steps");
@@ -136,6 +141,7 @@ export function parseScript(text: string): Script {
   }
   if (leaving !== undefined) script.leaving = leaving;
   if (parsedThree !== undefined) script.three = parsedThree;
+  if (parsedFollow !== undefined || parsedThree !== undefined) script.follow = merged;
   const settle = optionalNumber(value.settle, "settle");
   const jump = optionalNumber(value.jump, "jump");
   const near = optionalNumber(value.near, "near");
@@ -421,8 +427,8 @@ async function runReplay(
   if (followed === 0) {
     const targets: string[] = [];
     if (script.track !== undefined) targets.push(script.track);
-    if (script.three !== undefined && script.three.length > 0)
-      targets.push(`three: ${script.three.join(", ")}`);
+    const names = followOf(script);
+    if (names.length > 0) targets.push(`follow: ${names.join(", ")}`);
     found.push(`no frame showed an element matching ${targets.join(" or ")}`);
   }
   return {

@@ -8,11 +8,10 @@ import {
   type Object3D,
   type PerspectiveCamera,
 } from "three";
-import type { Pose, Writer } from "../core/index.ts";
+import { registerReader, type Pose, type ReaderEntry, type Writer } from "../core/index.ts";
 import { clamp, project3d } from "../moves/index.ts";
 import { EULER_ORDER_3D, radiansOf } from "../moves/math/space3d.ts";
 import { lensOf } from "./lens.ts";
-import { registerThreeReader, type ThreeSeen } from "./reader.ts";
 
 export interface ThreeView {
   readonly camera: PerspectiveCamera;
@@ -43,6 +42,7 @@ interface ObjectState {
   readonly visible: boolean;
   readonly meshes: Map<Mesh, MeshRecord>;
   opacity: number;
+  pose: Pose;
 }
 
 function finiteOr(value: number | undefined, fallback: number): number {
@@ -122,18 +122,21 @@ export function createThreeWriter(options: ThreeWriterOptions): Writer<Object3D>
     const { view } = options;
     const world = new Vector3();
     const box = new Box3();
-    registerThreeReader((names) => {
+    registerReader((names) => {
       const wanted = new Set(names);
-      const out: Record<string, ThreeSeen> = {};
+      const out: Record<string, ReaderEntry> = {};
       const rect = view.canvas.getBoundingClientRect();
       const hasSize = rect.width > 0 && rect.height > 0;
       const lens = hasSize ? lensOf(view.camera) : undefined;
       for (const object of written) {
         if (object.name === "" || !wanted.has(object.name)) continue;
         const key = `${object.name}#${object.id}`;
-        const opacity = states.get(object)?.opacity ?? 1;
+        const state = states.get(object);
+        const opacity = state?.opacity ?? 1;
+        const pose = { ...state?.pose };
+        const surface = view.canvas;
         if (!hasSize || lens === undefined) {
-          out[key] = { x: 0, y: 0, width: 0, height: 0, opacity, hidden: true };
+          out[key] = { x: 0, y: 0, width: 0, height: 0, opacity, hidden: true, pose, surface };
           continue;
         }
         let hidden = false;
@@ -143,6 +146,8 @@ export function createThreeWriter(options: ThreeWriterOptions): Writer<Object3D>
             break;
           }
         }
+        const shows = pose.opacity === undefined || pose.opacity > 0;
+        const differs = shows && hidden ? "visible is false on it or an ancestor" : undefined;
         object.updateWorldMatrix(true, false);
         object.getWorldPosition(world);
         const stage = { width: rect.width, height: rect.height };
@@ -182,6 +187,9 @@ export function createThreeWriter(options: ThreeWriterOptions): Writer<Object3D>
           height,
           opacity,
           hidden: hidden || !p.visible,
+          pose,
+          surface,
+          ...(differs === undefined ? {} : { differs }),
         };
       }
       return out;
@@ -219,6 +227,7 @@ export function createThreeWriter(options: ThreeWriterOptions): Writer<Object3D>
           visible: object.visible,
           meshes: new Map(),
           opacity: 1,
+          pose: {},
         };
         states.set(object, state);
         const own: Mesh[] = [];
@@ -226,6 +235,7 @@ export function createThreeWriter(options: ThreeWriterOptions): Writer<Object3D>
         for (const mesh of own) release(mesh);
       }
 
+      state.pose = { ...pose };
       const x = finiteOr(pose.x, 0);
       const y = finiteOr(pose.y, 0);
       const z = finiteOr(pose.z, 0);

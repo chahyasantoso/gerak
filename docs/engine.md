@@ -254,13 +254,31 @@ scroll.cross(0.5, (direction) => (direction === "forward" ? openPanel() : closeP
     disposes its clones.
   - **Flush and resize:** `flush` calls `render()` once per tick that wrote or detached anything. Resizing a canvas
     clears it without a pose change, so call `render()` after `renderer.setSize(...)`.
-  - **View:** with `view: { camera, canvas }`, `gerak check` and `gerak replay` follow written objects at their world
-    position projected onto the canvas in CSS px, keyed `name#id`, and skip them while hidden, behind the camera, or
-    detached.
+  - **View:** with `view: { camera, canvas }`, the writer registers a reader (`registerReader`): `gerak check` and
+    `gerak replay` follow written objects by `name` at their world position projected onto the canvas in CSS px,
+    keyed `name#id`, and skip them while hidden, behind the camera, or detached.
 - `lensOf(camera)` from `gerak/three` updates `camera`'s world matrix and returns a `Lens3d` (`x`, `y`, `z`, `rotate`,
   `rotateX`, `rotateY` in `EULER_ORDER_3D` degrees, `fov: camera.getEffectiveFOV()`, `aspect: camera.aspect`) for
   `project3d`, `unproject3d` and `viewSize3d` from `gerak/moves`. It reads those and nothing else, so a camera with a
   view offset (`setViewOffset`) or a film offset is not matched.
+- `registerReader(reader, readNode?)` from `gerak` adds a reader that `gerak check`, `replay` and probes call with the
+  followed names. It returns, keyed `name#n`, each written node's drawn box (centre `x`, `y`, `width`, `height` in
+  viewport CSS px), drawn `opacity`, `hidden`, the last `pose` written, the `surface` element that draws it, and
+  `differs`, a reason when what is drawn is not the written pose. `readNode(node)` reads one node it wrote.
+  `createDomWriter` (by `id`; `differs` on overridden opacity or transform, or `display: none` under a shown pose),
+  `createThreeWriter` with `view` (`differs` when `visible` is false under a shown pose) and `createCanvasWriter`
+  register one each; a custom writer calls it itself:
+
+  ```js
+  registerReader((names) => {
+    const out = {};
+    for (const [node, pose] of written)
+      if (names.includes(node.name))
+        out[`${node.name}#0`] = { x: pose.x, y: pose.y, width: 20, height: 20,
+          opacity: pose.opacity ?? 1, hidden: false, pose, surface: canvas };
+    return out;
+  });
+  ```
 - `routeWriters(is, a, b)` from `gerak/dom` routes each node's `write` and `detach` to `a` when `is(node)` holds or `b`
   otherwise, and flushes `a` then `b`. For DOM and 3D in one engine:
   `routeWriters(isDomNode, createDomWriter(), createThreeWriter({ render }))`. DOM poses are px with `y` down and
@@ -292,12 +310,14 @@ Make one for each particle and remove it when it is done; a call costs work only
 elements whose moves read others through `world.poseOf`, so a page spawning and removing a thousand a second keeps
 its frames.
 
-- `createCanvasWriter({ canvas, draw })` from `gerak/dom` writes poses of any objects the app keeps (`{ hue }`, a
+- `createCanvasWriter({ canvas, draw, size? })` from `gerak/dom` writes poses of any objects the app keeps (`{ hue }`, a
   class instance). `flush` draws only when a node was written or detached: it clears the canvas, then for each node
   in ascending `z` (ties in the order they were first written) translates to (`x`, `y`) in CSS px from the canvas's
   top left, rotates by `rotate` degrees clockwise, scales by `scale` × (`scaleX`, `scaleY`), sets `globalAlpha` to
   `opacity` clamped to `[0, 1]`, begins a new path and calls `draw(context, node, pose)` with the particle's centre
   at the origin. A particle at opacity 0 is not drawn; a missing or non-finite key counts as its identity.
+- Its reader follows a particle by its own string `name` field, keyed `name#n` (`n` counts first writes); its box
+  is `size(node)` (0 × 0 without `size`) at its pose, in viewport CSS px.
 - A particle has no layout: its rest pose is where it is, and other pose keys (`radius`, `hue`) reach `draw` as they
   are.
 - The drawing scale is `canvas.width / canvas.clientWidth`, read at every draw: size the bitmap for the device pixel
@@ -441,9 +461,10 @@ with no leading slash. Each command exits 0 when clean, and its check is enough:
   ```
 
   `track` selects the elements followed, by their bounding-box centres, while they have a size and opacity of 0.05
-  or more; `name` is the attribute naming each one; an element with the `leaving` attribute may jump. `three` is a
-  list of Three.js object names to follow (written by `createThreeWriter` with `view`), which jump and settle by the
-  same rules; `track` and `name` are optional as a pair when `three` is given. A burst is a list of steps, then
+  or more; `name` is the attribute naming each one; an element with the `leaving` attribute may jump; a `track`
+  element a DOM writer wrote is read through its reader. `follow` is a list of node names read through every
+  registered reader (a DOM `id`, an `Object3D` `name`, a particle's `name`), which jump and settle by the same rules;
+  `three` is an alias of `follow`; `track` and `name` are optional as a pair when `follow` is given. A burst is a list of steps, then
   `settle` ms (default 2500). A step is `[selector, ms]` (a click `ms` after the step before),
   `{ "click": selector, "after": ms }`, `{ "hover": selector, "after": ms }`,
   `{ "scroll": share, "after": ms, "ms": ms }`, which scrolls the page to `share` (0 to 1) of its scroll range by
