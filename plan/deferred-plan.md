@@ -61,6 +61,7 @@ Built items keep their row; git and the pull request hold their spec. Build-next
 | D36 | A writer's reader stays registered for the page's life | plan only | On a brief |
 | D37 | A page that busy-waits on the frozen `performance.now()` hangs the page tools and leaves a renderer spinning | `engine.md` (Checking a page) | Built ([writers-plan.md](writers-plan.md), `E71`) |
 | D38 | A time value that pauses and resumes with its elapsed time kept | plan only | On a brief |
+| D39 | A motion module fed by `scrollValue` trails the scroll by one frame | `gerak` skill (scroll reference) | On a brief |
 
 Build next: [skills-plan.md](skills-plan.md).
 
@@ -153,6 +154,21 @@ kept; the reef site carried elapsed time by hand across stop and start.
 Status:
 
 - [ ] Built when a second page needs it.
+
+### D39: a motion module fed by `scrollValue` trails the scroll by one frame
+
+A motion module reads no browser global, so the page feeds its scroll input from `scrollValue` through
+`engine.watch`; the watch runs after the frame's writes, so the module's value draws one frame later.
+
+- **Case for.** Scroll-linked motion that should sit exactly on the scroll: a pinned element, text tied to a line.
+- **Case against.** One frame at 60 fps is 16 ms, and no page has shown it; `scrollValue` taking the value it sets
+  (`{ into: value }`) would remove it.
+- **Trigger.** A page where the lag shows, or a check finding it.
+
+Status:
+
+- [x] The scroll reference of the `gerak` skill states the lag.
+- [ ] Built when a page shows it.
 
 ## Limits
 
