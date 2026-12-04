@@ -25,6 +25,9 @@ export interface SpringToParams extends SpringParams {
 export interface KickParams extends SpringParams {
   /** Units per second added to each property's speed; the spring brings it back to where it began. */
   readonly speed: Pose;
+  /** Where a kicked property settles instead of where it began, so a knock on a knock still
+   * ringing lands on it. Keys not in `speed` are ignored. */
+  readonly rest?: Pose;
 }
 
 export interface ShiftParams extends SpringParams {
@@ -65,16 +68,20 @@ function settle(t: number, from: Pose, speed: Pose, to: Pose, options: SpringOpt
 export const springTo: Move<SpringToParams> = (t, start, params) =>
   settle(t, start.pose, start.speed, params.to, optionsOf("springTo", params, params.to));
 
-/** Adds `speed` to each named property's speed and springs it back to where it began: a knock
- * that rings and settles, for an `add` lane or on top of a pose at rest. */
+/** Adds `speed` to each named property's speed and springs it back to where it began, or to
+ * `rest`: a knock that rings and settles, for an `add` lane or on top of a pose at rest. */
 export const kick: Move<KickParams> = (t, start, params) => {
   const speed: Pose = {};
-  const home: Pose = {};
+  const from: Pose = {};
+  const to: Pose = {};
   for (const [name, added] of Object.entries(params.speed)) {
     speed[name] = (start.speed[name] ?? 0) + added;
-    home[name] = start.pose[name] ?? 0;
+    from[name] = start.pose[name] ?? 0;
+    to[name] = params.rest?.[name] ?? from[name];
   }
-  return settle(t, home, speed, home, optionsOf("kick", params, params.speed));
+  const options = optionsOf("kick", params, params.speed);
+  checkFinite("kick", to);
+  return settle(t, from, speed, to, options);
 };
 
 /** Adds `by` to `x` and `y` at the start and springs each back to 0, keeping the speed it had. */
