@@ -12,6 +12,9 @@ lines), an invisible `ParticleNode` whose `draw` runs a side effect in at least 
 `createThreeWriter` undoing the page's `visible` (the octopus was missing for a whole round). Backlog entries:
 `deferred-plan.md` D22–D27.
 
+It also carries one tools fix (D37): a page that stops answering ends a `check`, `replay` or `render` with an error
+instead of hanging it, so an agent gets a report and no Chromium renderer is left spinning.
+
 ## Decisions
 
 ### Custom keys on the Three.js writer (D22)
@@ -50,6 +53,17 @@ page can show or hide an object the engine moves. `engine.md` (3D, Rest) says so
 write, and the shared `flush` renders once per tick that marked. `createThreeWriter({ render })` accepts the `mark`
 as its `render`; `routeWriters` flushes it once.
 
+### A page that stops answering (D37)
+
+- The page tools freeze `performance.now()` between the frames they draw, so a page that busy-waits on it never
+  returns. Every call a session makes into the page (a step, a frame batch, a read, a capture) has a deadline,
+  `stall` in the script (ms, default 10000).
+- Past the deadline the session closes the tab through the browser (`Target.closeTarget`), which ends its renderer
+  even while its script spins, and the report carries an error naming the pass, the burst, the step and the time:
+  `check` is not clean, `replay` not the same, `render` fails. The browser still closes as every session ends.
+- `engine.md` (Checking a page) states that the tools freeze `performance.now()` between frames and that a page must
+  never wait on it in a loop.
+
 ## Invariants
 
 | # | Invariant | Owner | Test |
@@ -60,11 +74,13 @@ as its `render`; `routeWriters` flushes it once.
 | E66 | A Three.js object the page sets visible after the first write stays visible under poses without `opacity`; at opacity 0 it hides, and back above 0 it returns to the page's value. | `three` | `test/three/writer.test.ts` |
 | E67 | `ScrollValue` is exported and equals `ReturnType<typeof scrollValue>`. | `dom` | `types.test.ts` (type test) |
 | E68 | Two writers routed to one renderer through `renderOnce` render once per tick that wrote and never on an idle tick. | `three` | `test/three/render-once.test.ts` |
+| E71 | A fixture page that busy-waits on `performance.now()` at one step ends `check`, `replay` and `render` within `stall` plus 5 s, each with an error naming the step; its tab is closed; a page that answers is unaffected and a check after it runs clean. | `tools` | `stall-browser.test.ts` |
 
 ## Docs
 
 `engine.md`: the 3D section names `custom`, `renderOnce` and the `visible` rule; Values names `watch` and `time`;
 the moves reference gains `cubicBezier` (`npm run reference`). Each export gets its `gerak docs` entry (E48).
+Checking a page names `stall`, the frozen `performance.now()` and the error a stalled page gives.
 
 ## Status
 
@@ -74,3 +90,4 @@ the moves reference gains `cubicBezier` (`npm run reference`). Each export gets 
 - [ ] E66 `visible`.
 - [ ] E67 `ScrollValue`.
 - [ ] E68 `renderOnce`.
+- [ ] E71 a page that stops answering.

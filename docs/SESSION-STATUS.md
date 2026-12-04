@@ -19,4 +19,4 @@ Current project state only. Replace stale entries rather than append history.
 
 ## Next in line
 
-- **Next session:** once PR #24 is merged, build `plan/writers-plan.md` (`E63`–`E68`), then `plan/skills-plan.md` (`E69`). `plan/deferred-plan.md` is the backlog (D1–D36).
+- **Next session:** once PR #24 is merged, build `plan/writers-plan.md` (`E63`–`E68`), then `plan/skills-plan.md` (`E69`). `plan/deferred-plan.md` is the backlog (D1–D37). Branch `writers` holds the plan's D37 addition (E71); build on it.

@@ -59,6 +59,7 @@ Built items keep their row; git and the pull request hold their spec. Build-next
 | D34 | `check` passes motion that is smooth but wrong | `engine.md` (Checking a page) | Built ([PR #24](https://github.com/chahyasantoso/gerak/pull/24), `E60`–`E61`); `expect` on a brief |
 | D35 | The browser `check` sees only DOM boxes and `createThreeWriter` | `engine.md` (`registerReader`, Checking a page) | Built ([PR #24](https://github.com/chahyasantoso/gerak/pull/24), `E57`) |
 | D36 | A writer's reader stays registered for the page's life | plan only | On a brief |
+| D37 | A page that busy-waits on the frozen `performance.now()` hangs the page tools and leaves a renderer spinning | plan only | Build next: [writers-plan.md](writers-plan.md) |
 
 Build order: [writers-plan.md](writers-plan.md), then
 [skills-plan.md](skills-plan.md).
