@@ -195,6 +195,9 @@ export function createThreeWriter(options: ThreeWriterOptions): Writer<Object3D>
   const scratchEuler = new Euler(0, 0, 0, EULER_ORDER_3D);
   const scratchQuat = new Quaternion();
   const written = options.view !== undefined ? new Set<Object3D>() : undefined;
+  // A read names an object `name#n` by its first write, as the DOM and canvas readers do.
+  const firstWrite = new WeakMap<Object3D, number>();
+  let writes = 0;
   let dirty = false;
 
   if (options.view !== undefined && written !== undefined) {
@@ -210,7 +213,7 @@ export function createThreeWriter(options: ThreeWriterOptions): Writer<Object3D>
       const lens = hasSize ? lensOf(view.camera) : undefined;
       for (const object of written) {
         if (object.name === "" || !wanted.has(object.name)) continue;
-        const key = `${object.name}#${object.id}`;
+        const key = `${object.name}#${firstWrite.get(object) ?? 0}`;
         const state = states.get(object);
         const opacity = state?.opacity ?? 1;
         const pose = { ...state?.pose };
@@ -402,7 +405,10 @@ export function createThreeWriter(options: ThreeWriterOptions): Writer<Object3D>
         }
       }
 
-      if (written !== undefined) written.add(object);
+      if (written !== undefined) {
+        written.add(object);
+        if (!firstWrite.has(object)) firstWrite.set(object, (writes += 1));
+      }
       dirty = true;
     },
 

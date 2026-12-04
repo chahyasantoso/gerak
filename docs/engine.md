@@ -288,7 +288,8 @@ scroll.cross(0.5, (direction) => (direction === "forward" ? openPanel() : closeP
     clears it without a pose change, so call `render()` after `renderer.setSize(...)`.
   - **View:** with `view: { camera, canvas }`, the writer registers a reader (`registerReader`): `gerak check` and
     `gerak replay` follow written objects by `name` at their world position projected onto the canvas in CSS px,
-    keyed `name#id`, and skip them while hidden, behind the camera, or detached.
+    keyed `name#n` (`n` counts first writes, so a model loaded in another order keeps its key), and skip them
+    while hidden, behind the camera, or detached.
 - `renderOnce(render)` from `gerak/three` returns a writer that writes nothing, plus a bound `mark()`, so
   `render: frame.mark` works. Its `flush` calls `render()` once when `mark` ran since the last flush. Writers sharing a
   renderer take `render: frame.mark`, a `watch` that sets a uniform calls `frame.mark()`, and the page puts the frame

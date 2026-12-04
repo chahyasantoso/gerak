@@ -172,6 +172,44 @@ describe("E46: check and replay follow Three.js objects", () => {
     }
   });
 
+  it("names same-named objects by first write, whatever ids Three.js gave them", async () => {
+    const served = await serve(ROOT);
+    const browser = await launch();
+    try {
+      const page = await browser.newPage({ viewport: { width: 1280, height: 800 } });
+      const sides = async (query: string): Promise<Record<string, string> | null> => {
+        await page.goto(new URL(`test/tools/pages/three-names.html${query}`, served.url).href, {
+          waitUntil: "networkidle",
+        });
+        return page.evaluate(() => {
+          const list: unknown = Reflect.get(globalThis, "__gerakReaders");
+          if (!Array.isArray(list)) return null;
+          const out: Record<string, string> = {};
+          for (const item of list) {
+            const read: unknown = Reflect.get(item, "read");
+            if (typeof read !== "function") continue;
+            const entries: unknown = Reflect.apply(read, item, [["lid"]]);
+            if (typeof entries !== "object" || entries === null) continue;
+            for (const [key, entry] of Object.entries(entries)) {
+              const x: unknown =
+                typeof entry === "object" && entry !== null ? Reflect.get(entry, "x") : null;
+              out[key] = typeof x === "number" && x < 200 ? "left" : "right";
+            }
+          }
+          return out;
+        });
+      };
+      const plain = await sides("");
+      const flipped = await sides("?flip=1");
+      expect(Object.keys(plain ?? {})).toHaveLength(2);
+      expect(flipped).toEqual(plain);
+      await page.close();
+    } finally {
+      await browser.close();
+      await served.close();
+    }
+  });
+
   it("checkPage reports a jump on snap and is clean on ease", async () => {
     const script = parseScript(
       JSON.stringify({ three: ["cube"], bursts: [[["#go", 0]]], settle: 900 }),
