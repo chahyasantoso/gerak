@@ -87,6 +87,13 @@ export interface Engine<N> {
   value(initial: number): Value;
   smooth(source: Value, options?: SmoothOptions): Signal;
   draw(): void;
+  /**
+   * Calls `fn` with the signal's value after the writes and before the flush of each tick it changed in, and on the
+   * first tick after `watch`. Returns a function that stops it.
+   */
+  watch(signal: Signal, fn: (value: number) => void): () => void;
+  /** The clock's time in ms as a signal; the same object on every call. Not a run's `time` or a lane's `weight`. */
+  time(): Signal;
   onCall(listener: (call: Call<N>) => void): () => void;
 }
 

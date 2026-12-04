@@ -18,7 +18,7 @@ It is JavaScript with types, for a `<script type="module">` under a dev server t
 **Without a bundler:** map `"gerak"`, `"gerak/moves"` and `"gerak/dom"` to `dist/gerak.browser.js` (exported as `gerak/browser`) in a `<script type="importmap">`.
 
 - `createEngine({ clock, writer })` from `gerak` creates an engine (one per page) with `element`, `value`, `smooth`,
-  `draw` and `onCall`.
+  `watch`, `time`, `draw` and `onCall`.
 - `createFrameClock()` from `gerak/dom` returns a `Clock` backed by `performance.now()` and `requestAnimationFrame`.
 
 ## Pose
@@ -187,6 +187,25 @@ card.run((t) => ({ x: t * 24 }), {}, { lane: "parallax", time: pointer });
 A smoothed value drives a run and weights a lane as a value does, and the loop runs until it lands. It never ends a
 run: a move it drives returns a pose for every number (wrap a timed move in `scrub`), and one that returns `null`
 throws. The app's own value stays unsmoothed beside it, for `scroll.cross` and for reads that must not lag.
+
+`engine.watch(signal, fn)` calls `fn(value)` once per tick in which the signal's value changed, after the poses are
+written and before the writers flush; the first tick after `watch` calls it with the current value, and a tick with no
+change never calls it. A tick in which a watch fired flushes the writers even if no pose was written. A watched
+smoothed value keeps the loop ticking until it lands, and `engine.time()` keeps it ticking always. `watch` returns a
+function that stops it. A `fn` that throws is stopped; the other watches and the flush still run, and the error is
+rethrown after the tick. `fn` writes no pose and adds no call, so `record` and `replay` see the same poses with or
+without it.
+
+`engine.time()` is a read-only value of the engine clock's time in ms (`speed` 1000), the same object on every call,
+for a uniform that runs with time; a manual clock moves it. It cannot be a run's `time` or a lane's `weight`: passing
+it throws a `TypeError`.
+
+```js
+engine.watch(engine.time(), (ms) => (material.uniforms.uTime.value = ms / 1000));
+```
+
+The Three.js writer renders only on a tick it wrote, so a `watch` that sets a uniform must also make the renderer
+draw: `renderOnce` in `gerak/three` gives a `mark()` for that.
 
 ## Scroll
 
