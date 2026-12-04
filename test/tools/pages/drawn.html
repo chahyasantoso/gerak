@@ -50,7 +50,7 @@
       import { easeTo } from "gerak/moves";
       import { createThreeWriter } from "gerak/three";
 
-      // `case` picks the conflict (three, opacity, display); `mode=none` leaves it out, and
+      // `case` picks the conflict (three, offscreen, opacity, display); `mode=none` leaves it out, and
       // `mode=blip` holds it for one frame only. `#mover` always eases right.
       const params = new URLSearchParams(location.search);
       const which = params.get("case");
@@ -70,7 +70,17 @@
         new THREE.MeshBasicMaterial({ color: 0x34d399 }),
       );
       orb.name = "orb";
+      if (which === "offscreen") orb.position.x = 40;
       group.add(orb);
+      const pod = new THREE.Group();
+      pod.name = "pod";
+      const podMesh = new THREE.Mesh(
+        new THREE.BoxGeometry(0.8, 0.8, 0.8),
+        new THREE.MeshBasicMaterial({ color: 0xf472b6 }),
+      );
+      podMesh.visible = false;
+      pod.add(podMesh);
+      scene.add(pod);
       const threeWriter = createThreeWriter({
         render: () => renderer.render(scene, camera),
         view: { camera, canvas },
@@ -91,12 +101,14 @@
       engine.element(document.getElementById("faded"), { opacity: 1 });
       engine.element(document.getElementById("hid"), { opacity: 1 });
       engine.element(orb, { x: 0 });
+      engine.element(pod, { x: 0 });
       engine.draw();
       mover.run(easeTo, { to: { x: 200 }, ms: 600 });
 
       const conflict = (on) => {
         switch (which) {
           case "three":
+          case "offscreen":
             group.visible = !on;
             break;
           case "opacity":

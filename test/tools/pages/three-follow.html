@@ -92,15 +92,25 @@
       });
 
       window.__expected = () => {
-        cube.updateWorldMatrix(true, false);
-        const world = new THREE.Vector3();
-        cube.getWorldPosition(world);
+        cube.updateWorldMatrix(true, true);
+        const box = new THREE.Box3().setFromObject(cube);
         const rect = canvas.getBoundingClientRect();
-        const p = project3d({ x: world.x, y: world.y, z: world.z }, lensOf(camera), {
-          width: rect.width,
-          height: rect.height,
-        });
-        return { x: rect.left + p.x, y: rect.top + p.y, key: `${cube.name}#${cube.id}` };
+        const stage = { width: rect.width, height: rect.height };
+        const xs = [];
+        const ys = [];
+        for (const x of [box.min.x, box.max.x])
+          for (const y of [box.min.y, box.max.y])
+            for (const z of [box.min.z, box.max.z]) {
+              const p = project3d({ x, y, z }, lensOf(camera), stage);
+              xs.push(p.x);
+              ys.push(p.y);
+            }
+        // The reader's point is the centre of the drawn box, in viewport CSS px.
+        return {
+          x: rect.left + (Math.min(...xs) + Math.max(...xs)) / 2,
+          y: rect.top + (Math.min(...ys) + Math.max(...ys)) / 2,
+          key: `${cube.name}#${cube.id}`,
+        };
       };
     </script>
   </body>

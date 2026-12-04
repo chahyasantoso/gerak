@@ -48,4 +48,26 @@ describe("E60: a followed node drawn unlike its written pose", () => {
       expect(report.clean).toBe(true);
     });
   }
+
+  it("gives none for a Three.js object hidden by visible while out of view", async () => {
+    const report = await checkPage(ROOT, page("offscreen", "conflict"), followed("orb"));
+
+    expect(report.findings).toEqual([]);
+    expect(report.info).toEqual([]);
+  });
+
+  it("reads a group whose only mesh is hidden as hidden, with no drawn box", async () => {
+    const script = parseScript(
+      JSON.stringify({
+        follow: ["mover", "pod"],
+        bursts: [[{ probe: "start", after: 0 }]],
+        settle: 400,
+      }),
+    );
+    const report = await checkPage(ROOT, page("three", "none"), script);
+    const pod = Object.entries(report.probes?.start ?? {}).find(([key]) => key.startsWith("pod#"));
+
+    expect(pod?.[1]).toEqual(expect.objectContaining({ hidden: true, width: 0, height: 0 }));
+    expect(report.findings).toEqual([]);
+  });
 });
