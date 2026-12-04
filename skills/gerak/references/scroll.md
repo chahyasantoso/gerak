@@ -2,13 +2,14 @@
 
 Read this for anything that follows the scroll position: a progress bar, a pinned scene, parallax, sections that
 reveal as they pass, a scroll-linked mask. Look each export up with `npx gerak docs <name>`; this page says which one
-a need calls for and how they combine.
+a need calls for and how they combine. The engine.md section "Scroll" (and "Values") has the rules.
 
 ## Why a value and not a scroll listener
 
 A scroll event arrives when the browser delivers it, so a listener that writes styles draws at the browser's
 moments and owns the node's `transform`. Scroll as an engine value keeps the engine the one owner of every pose: the
-motion starts and stops continuously, composes with hovers and clicks on the same element, and `npx gerak check` sees it.
+motion starts and stops continuously, composes with hovers and clicks on the same element, and `npx gerak check` sees
+it.
 
 ## What the need calls for
 
@@ -18,37 +19,50 @@ motion starts and stops continuously, composes with hovers and clicks on the sam
 | Progress through one section | `scrollValue(engine, { section, span: "pass" })`, 0 as it enters, 1 as it leaves |
 | A pinned scene (a `position: sticky` child) | `scrollValue(engine, { section, span: "pin" })`: 0 to 1 over the stretch it stays pinned |
 | A scroll area that is not the page | `scrollValue(engine, { container })` |
-| A motion that plays as the number moves | `run` with `{ time: scroll.value }` on a move wrapped in `scrub` |
-| A piecewise-linear map of the number (stops at 0.2, 0.6, 1) | `keyframes`, wrapped in `scrub` when a value run takes it |
-| Something that fires once at a point | `scroll.cross`, a listener for each direction, not a motion |
+| A motion that plays as the number moves | `run` with `{ time: scroll.value }` on a move, wrapped in `scrub` when it can end inside the range |
+| Parallax | a move that returns a pose proportional to the number, run with `{ time: signal }` |
+| A piecewise-linear map of the number | `keyframes` with stops from 0 to 1; wrap it in `scrub` only if a stop ends before 1 |
+| Something that fires once at a point | `scroll.cross(at, listener)`: one listener, called with "forward" or "back" |
 | Smooth, lagging scroll | `engine.smooth` on the value, once |
 | A second section reading the same progress | the same smoothed signal, passed as its run's `{ time }` option |
-| A scroll-linked `clip-path` | a custom key: `createDomWriter({ custom })`, so it is a pose key |
-| Moving the page's own scroll (a scroll to top that can be interrupted) | a custom writer that sets `window.scrollY`, fed by a value run |
+| A scroll-linked `clip-path` | a custom key: `createDomWriter({ custom })`, so the mask is a pose key |
+| Moving the page's own scroll (a scroll to top that can be interrupted) | a custom writer whose write calls `window.scrollTo`, fed by a run; `window.scrollY` is read-only |
 | The user asked for reduced motion | `reducedMotion`; the page decides what to leave out |
 
 ## How the pieces go together
 
-- **Units.** A run on a scroll value measures in the value's units, so `ms: 1` spans the whole travel and each stop's
-  at is between 0 and 1. Wrap the move in `scrub` or scrolling back ends the run instead of playing it backwards.
-- **Stops on a value run.** `scrub(keyframes, { ms: 1 })` takes `{ stops: [{ at: 0.5, to: { x: 100 } }, ...] }` as its
-  params. Properties a stop leaves out hold their last value, and playing the number back down returns each one.
-- **Smooth once.** Several elements read one `engine.smooth(scroll.value)` signal as `{ time: signal }`, so they all agree on
-  where the scroll is; a section that smooths its own copy, or reads the page's rect itself, can switch at a
-  different moment from its neighbour. Keep the raw `scroll.value` for `scroll.cross` and for reads that must not lag.
-- **A clip.** `createDomWriter({ custom: { clip: (node, v) => ... } })` makes the mask a pose key whose function
-  sets the `clip-path` property; a run then drives it with `keyframes` like any other key. The function gets
-  undefined once when a pose stops carrying the key, so put its resting value in the element's rest pose.
-- **Pointer on the same element.** A hover or a spring runs in another lane and combines with the scroll's pose,
-  so a pinned title can still react to the pointer.
-- **A clock run after a value run.** A spring or ease started where a scroll-driven run left off begins at the
-  value's speed through the move, so the hand-over has no jump.
+- **Units.** A run on a scroll value measures in the value's units, so `ms: 1` spans the whole travel and a stop's
+  position is between 0 and 1. A move that can end inside the range (`easeTo`, `arc`) needs `scrub`, or scrolling
+  back ends the run instead of playing it backwards; `keyframes` with stops up to 1 and a move that always returns a
+  pose do not.
+- **Smooth once.** Several elements read one `engine.smooth(scroll.value)` signal as `{ time: signal }`, so they all
+  agree on where the scroll is; a section that smooths its own copy, or reads the page's rect itself, can switch at
+  a different moment from its neighbour. Keep the raw `scroll.value` for `scroll.cross` and for reads that must not
+  lag.
+- **A custom key** takes the pose's number like any other; the rules for when its function is called are in
+  engine.md "Pose" (`createDomWriter`).
+- **Pointer on the same element.** A hover or a spring runs in another lane and combines with the scroll's pose, so a
+  pinned title can still react to the pointer (engine.md "Lanes").
+- **A clock run after a value run** continues at the value's speed only if its move takes the start speed (`springTo`,
+  `kick`, `arc`, `throwOut`); `easeTo` sets its own speed.
+
+## In a module
+
+A motion module reads no browser global, so it cannot call `scrollValue`. The module makes `engine.value(0)` and
+returns an input that sets it, and the page feeds that input from the scroll:
+
+```js
+engine.watch(scroll.value, (n) => motion.progress(n));
+```
+
+The module's value then trails the scroll by one frame: the watch runs after the frame's writes, so its set draws on
+the next frame.
 
 ## What scroll does not cover
 
-- `scrollValue` reads vertical scroll only and runs on the main thread, not on the compositor. A page that
-  scrolls fast shows what is under a fixed canvas for a frame or two; `3d.md` has the details.
-- Input from scroll lands at the browser's moments, so a smoothed scroll can differ by a few px between 60 and 30 fps
-  in `npx gerak replay`; a time-driven motion does not. Read "Same calls, same frames" in engine.md before chasing it.
-- A frame sequence or `<video>` time driven by scroll is a custom writer that draws the frame for the value; give
-  it a `registerReader` if the checks should see it.
+- `scrollValue` reads vertical scroll only and runs on the main thread, not on the compositor. A page that scrolls
+  fast shows what is under a fixed canvas for a frame or two; `3d.md` names the fixed-canvas traps.
+- Input from scroll lands at the browser's moments, so a smoothed scroll can differ by a few px between 60 and 30
+  fps in `npx gerak replay`; a time-driven motion does not (engine.md "Same calls, same frames").
+- A frame sequence or `<video>` time driven by scroll is a custom writer that draws the frame for the value; call
+  `registerReader` from it if the checks should see it.
