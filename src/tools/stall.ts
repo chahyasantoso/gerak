@@ -41,10 +41,8 @@ export interface Guard {
   mark(position: Position): void;
   /** Runs `run`; with no answer in `deadline` ms (default `stall`), closes the tab and throws a `StallError`. */
   call<T>(run: () => Promise<T>, deadline?: number): Promise<T>;
-  /**
-   * Runs a navigation: while it runs the page is asked for an answer every 250 ms, and with none for `stall` ms
-   * the tab closes and a `StallError` is thrown; a page that keeps answering may take `limit` ms.
-   */
+  /** Runs a navigation, asking the page for an answer every 250 ms: none for `stall` ms closes the tab and
+   * throws a `StallError`; a page that keeps answering may take `limit` ms. */
   navigate<T>(run: () => Promise<T>, limit: number): Promise<T>;
   /** Closes the tab, unless a stall closed it. */
   close(): Promise<void>;
