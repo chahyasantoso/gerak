@@ -29,6 +29,10 @@ export interface Script {
   readonly jump?: number;
   /** Settled places further apart than this many px differ; default 8. */
   readonly near?: number;
+  /** A followed node covering text longer than this many ms is held over it; default 300. */
+  readonly holdMs?: number;
+  /** Or covering it while the page scrolls this share of its scroll range; default 0.05. */
+  readonly holdScroll?: number;
 }
 
 export interface Place {
@@ -59,6 +63,10 @@ export interface Frame {
   readonly scrollY?: number;
   /** Every followed element and node, shown or not; virtual sessions read it. */
   readonly drawn?: Readonly<Record<string, Drawn>>;
+  /** Per followed key, the names of the text elements it covers; virtual sessions read it. */
+  readonly covers?: Readonly<Record<string, readonly string[]>>;
+  /** scrollHeight − clientHeight of the page at this read. */
+  readonly scrollRange?: number;
 }
 
 /** The page size every session opens at unless given one. */
@@ -164,7 +172,8 @@ export const VIRTUAL_TIME = `(() => {
 })();`;
 
 /** Gives the page `__gerakRead(track, name, leaving, follow)`, the shown followed centres, `__gerakReadFull`,
- * every followed reader entry, and `__gerakFollow(...)`, which reads once per frame after its callbacks. */
+ * every followed reader entry, `__gerakReadCheck`, that read with the text each node covers and the scroll
+ * range, and `__gerakFollow(...)`, which reads once per frame after its callbacks. */
 export const READ = `(() => {
   const readers = () => {
     const list = globalThis[${JSON.stringify(READERS)}];
@@ -208,13 +217,24 @@ export const READ = `(() => {
       opacity, hidden: !shown, leaving, from: "track",
     };
   };
-  const readFull = (track, name, leaving, follow) => {
+  const surfaceElement = (element) => {
+    for (const reader of readers()) {
+      if (!reader || typeof reader.node !== "function") continue;
+      const entry = reader.node(element);
+      if (entry && typeof entry === "object")
+        return entry.surface instanceof Element ? entry.surface : undefined;
+    }
+    return element;
+  };
+  const readFull = (track, name, leaving, follow, surfaces) => {
     const seen = {};
     if (typeof track === "string" && typeof name === "string") {
       for (const element of document.querySelectorAll(track)) {
         const key = element.getAttribute(name);
         if (key === null) continue;
         seen[key] = ofElement(element, Boolean(leaving) && element.hasAttribute(leaving));
+        const surface = surfaces ? surfaceElement(element) : undefined;
+        if (surface) surfaces.push({ key, surface });
       }
     }
     if (Array.isArray(follow) && follow.length > 0) {
@@ -222,11 +242,98 @@ export const READ = `(() => {
         if (!reader || typeof reader.read !== "function") continue;
         const entries = reader.read(follow);
         if (typeof entries !== "object" || entries === null) continue;
-        for (const [key, entry] of Object.entries(entries))
-          if (entry && typeof entry === "object") seen[key] = full(entry, false, "follow");
+        for (const [key, entry] of Object.entries(entries)) {
+          if (!entry || typeof entry !== "object") continue;
+          seen[key] = full(entry, false, "follow");
+          if (surfaces && entry.surface instanceof Element)
+            surfaces.push({ key, surface: entry.surface });
+        }
       }
     }
     return seen;
+  };
+  const allowed = (element) => element.closest("[data-gerak-allow-overlap]") !== null;
+  const textName = (element, text) => {
+    const words = text.replace(/\\s+/g, " ").trim();
+    const short = words.length > 24 ? words.slice(0, 24) + "\\u2026" : words;
+    return element.tagName.toLowerCase() + (element.id ? "#" + element.id : "") + ' "' + short + '"';
+  };
+  const texts = (inside) => {
+    const own = new Map();
+    const walker = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
+    for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+      const parent = node.parentElement;
+      if (!parent || node.data.trim() === "") continue;
+      if (parent.closest("script, style, noscript, template, canvas")) continue;
+      if (inside.some((surface) => surface.contains(parent))) continue;
+      const list = own.get(parent);
+      if (list) list.push(node);
+      else own.set(parent, [node]);
+    }
+    const out = [];
+    for (const [element, nodes] of own) {
+      if (!domState(element, { width: 1, height: 1 }).shown) continue;
+      let left = Infinity, top = Infinity, right = -Infinity, bottom = -Infinity;
+      let words = "";
+      for (const node of nodes) {
+        const range = document.createRange();
+        range.selectNodeContents(node);
+        const r = range.getBoundingClientRect();
+        words += node.data;
+        if (r.width <= 0 || r.height <= 0) continue;
+        left = Math.min(left, r.left); top = Math.min(top, r.top);
+        right = Math.max(right, r.right); bottom = Math.max(bottom, r.bottom);
+      }
+      if (right <= left || bottom <= top) continue;
+      out.push({ element, left, top, right, bottom, name: textName(element, words) });
+    }
+    return out;
+  };
+  const above = (surface, element, x, y) => {
+    const prior = surface.style.getPropertyValue("pointer-events");
+    const priority = surface.style.getPropertyPriority("pointer-events");
+    surface.style.setProperty("pointer-events", "auto", "important");
+    let list;
+    try {
+      list = document.elementsFromPoint(x, y);
+    } finally {
+      if (prior === "") surface.style.removeProperty("pointer-events");
+      else surface.style.setProperty("pointer-events", prior, priority);
+    }
+    const node = list.indexOf(surface);
+    const text = list.findIndex((at) => at === element || at.contains(element));
+    return node !== -1 && (text === -1 || node < text);
+  };
+  const covering = (seen, surfaces) => {
+    const covers = {};
+    const shown = surfaces.filter(({ key }) => seen[key] && !seen[key].hidden);
+    if (shown.length === 0) return covers;
+    const list = texts(surfaces.map(({ surface }) => surface));
+    for (const { key, surface } of shown) {
+      if (allowed(surface)) continue;
+      const e = seen[key];
+      const left = e.x - e.width / 2, top = e.y - e.height / 2;
+      const right = left + e.width, bottom = top + e.height;
+      for (const text of list) {
+        if (allowed(text.element)) continue;
+        const w = Math.min(right, text.right) - Math.max(left, text.left);
+        const h = Math.min(bottom, text.bottom) - Math.max(top, text.top);
+        if (w <= 0 || h <= 0) continue;
+        const smaller = Math.min(e.width * e.height, (text.right - text.left) * (text.bottom - text.top));
+        if (w * h < smaller / 2) continue;
+        const x = Math.max(left, text.left) + w / 2, y = Math.max(top, text.top) + h / 2;
+        if (!above(surface, text.element, x, y)) continue;
+        (covers[key] ??= []).push(text.name);
+      }
+    }
+    return covers;
+  };
+  const readCheck = (track, name, leaving, follow) => {
+    const surfaces = [];
+    const seen = readFull(track, name, leaving, follow, surfaces);
+    const root = document.scrollingElement;
+    const range = root ? Math.max(0, root.scrollHeight - root.clientHeight) : 0;
+    return { seen, covers: covering(seen, surfaces), range };
   };
   const read = (track, name, leaving, follow) => {
     const seen = {};
@@ -244,6 +351,7 @@ export const READ = `(() => {
     return seen;
   };
   window.__gerakReadFull = readFull;
+  window.__gerakReadCheck = readCheck;
   window.__gerakRead = read;
   window.__gerakProbe = probe;
   window.__gerakFrames = [];
@@ -340,17 +448,29 @@ function shownOf(drawn: Readonly<Record<string, Drawn>>): Seen {
   return seen;
 }
 
-/** Frames read with `__gerakReadFull`: each carries its full read and the shown centres of it. */
+/** Frames read with `__gerakReadCheck`: each carries its full read, the text covered and the shown centres of it. */
 function toDrawnFrames(value: unknown): Frame[] {
   if (!Array.isArray(value)) return [];
   const frames: Frame[] = [];
   for (const entry of value)
     if (isRecord(entry) && typeof entry.t === "number") {
       const scrollY = typeof entry.scrollY === "number" ? entry.scrollY : 0;
-      const drawn = toDrawn(entry.seen);
-      frames.push({ t: entry.t, seen: shownOf(drawn), scrollY, drawn });
+      const read = isRecord(entry.seen) ? entry.seen : {};
+      const drawn = toDrawn(read.seen);
+      const scrollRange = typeof read.range === "number" ? read.range : 0;
+      const covers = toCovers(read.covers);
+      frames.push({ t: entry.t, seen: shownOf(drawn), scrollY, drawn, covers, scrollRange });
     }
   return frames;
+}
+
+function toCovers(value: unknown): Record<string, readonly string[]> {
+  const covers: Record<string, readonly string[]> = {};
+  if (!isRecord(value)) return covers;
+  for (const [key, names] of Object.entries(value))
+    if (Array.isArray(names))
+      covers[key] = names.filter((name): name is string => typeof name === "string");
+  return covers;
 }
 
 function toProbeSeen(value: unknown): Record<string, ProbeEntry> {
@@ -753,7 +873,7 @@ export async function virtualSession(
       const raw: unknown = await page.evaluate(
         ({ start, end, frameStep, track, name, leaving, follow }) => {
           const timeFn: unknown = Reflect.get(window, "__gerakTime");
-          const readFn: unknown = Reflect.get(window, "__gerakReadFull");
+          const readFn: unknown = Reflect.get(window, "__gerakReadCheck");
           if (typeof timeFn !== "function" || typeof readFn !== "function") return [];
           const batch: { t: number; seen: unknown; scrollY: number }[] = [];
           for (let i = start; i <= end; i += 1) {
@@ -785,7 +905,7 @@ export async function virtualSession(
       ...toDrawnFrames([
         {
           t: 0,
-          seen: await callPage(page, "__gerakReadFull", [
+          seen: await callPage(page, "__gerakReadCheck", [
             script.track,
             script.name,
             script.leaving,
@@ -835,7 +955,7 @@ export async function virtualSession(
                 const raw: unknown = await page.evaluate(
                   ({ t, track, name, leaving, follow }) => {
                     const timeFn: unknown = Reflect.get(window, "__gerakTime");
-                    const readFn: unknown = Reflect.get(window, "__gerakReadFull");
+                    const readFn: unknown = Reflect.get(window, "__gerakReadCheck");
                     if (typeof timeFn !== "function" || typeof readFn !== "function") return null;
                     Reflect.apply(timeFn, window, [t, true]);
                     return {

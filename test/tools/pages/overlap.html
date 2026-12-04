@@ -1,0 +1,110 @@
+<!doctype html>
+<html>
+  <head>
+    <meta charset="utf-8" />
+    <style>
+      body {
+        margin: 0;
+        background: #0f172a;
+        color: #e2e8f0;
+        font-family: sans-serif;
+      }
+      #title {
+        position: absolute;
+        left: 600px;
+        top: 40px;
+        margin: 0;
+        font-size: 24px;
+        line-height: 28px;
+      }
+      #card {
+        position: absolute;
+        left: 20px;
+        top: 180px;
+        width: 420px;
+        padding: 20px;
+        background: #1e293b;
+        z-index: 0;
+      }
+      #card.front {
+        z-index: 2;
+      }
+      #para {
+        margin: 0;
+        font-size: 20px;
+        line-height: 24px;
+      }
+      #mover {
+        position: absolute;
+        left: 40px;
+        top: 300px;
+        width: 80px;
+        height: 24px;
+        background: #38bdf8;
+        z-index: 1;
+      }
+      #stage {
+        position: absolute;
+        left: 0;
+        top: 0;
+        width: 1280px;
+        height: 400px;
+        pointer-events: none;
+        z-index: 3;
+      }
+    </style>
+    <script type="importmap">
+      {
+        "imports": {
+          "gerak": "/dist/core/index.js",
+          "gerak/dom": "/dist/dom/index.js",
+          "gerak/moves": "/dist/moves/index.js"
+        }
+      }
+    </script>
+  </head>
+  <body>
+    <h2 id="title">Reef life above the coral shelf</h2>
+    <div id="card"><p id="para">Corals grow slowly in warm shallow water.</p></div>
+    <div id="mover"></div>
+    <canvas id="stage"></canvas>
+    <script type="module">
+      import { createEngine } from "gerak";
+      import { createCanvasWriter, createDomWriter, createFrameClock } from "gerak/dom";
+      import { easeTo } from "gerak/moves";
+
+      // `case`: held (the mover rests on the paragraph), pass (it crosses it within one frame),
+      // allowNode / allowText (held, allowed), behind (held under the card), canvas (a particle on the title).
+      const which = new URLSearchParams(location.search).get("case") ?? "held";
+      const mover = document.getElementById("mover");
+      if (which === "allowNode") mover.setAttribute("data-gerak-allow-overlap", "");
+      if (which === "allowText")
+        document.getElementById("para").setAttribute("data-gerak-allow-overlap", "");
+      if (which === "behind") document.getElementById("card").classList.add("front");
+
+      if (which === "canvas") {
+        const canvas = document.getElementById("stage");
+        canvas.width = 1280;
+        canvas.height = 400;
+        const writer = createCanvasWriter({
+          canvas,
+          draw: (context) => {
+            context.fillStyle = "#f472b6";
+            context.fillRect(-20, -12, 40, 24);
+          },
+          size: () => ({ width: 40, height: 24 }),
+        });
+        const engine = createEngine({ clock: createFrameClock(), writer });
+        const fish = engine.element({ name: "fish" }, { x: 300, y: 340 });
+        engine.draw();
+        fish.run(easeTo, { to: { x: 640, y: 54 }, ms: 100 });
+      } else {
+        const engine = createEngine({ clock: createFrameClock(), writer: createDomWriter() });
+        const node = engine.element(mover, { y: 0 });
+        engine.draw();
+        if (which === "pass") node.run(easeTo, { to: { y: -200 }, ms: 32 });
+        else node.run(easeTo, { to: { y: -100 }, ms: 100 });
+      }
+    </script>
+  </body>
+</html>

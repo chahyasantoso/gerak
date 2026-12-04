@@ -24,6 +24,7 @@ import {
 } from "./page.ts";
 import { coverageOf } from "./coverage.ts";
 import { drawnDiffersIn, rounded } from "./drawn.ts";
+import { heldOverTextIn } from "./held.ts";
 import { serve, type Served } from "./serve.ts";
 import type { Browser } from "playwright-core";
 
@@ -152,6 +153,10 @@ export function parseScript(text: string): Script {
   if (settle !== undefined) script.settle = settle;
   if (jump !== undefined) script.jump = jump;
   if (near !== undefined) script.near = near;
+  const holdMs = optionalNumber(value.holdMs, "holdMs");
+  const holdScroll = optionalNumber(value.holdScroll, "holdScroll");
+  if (holdMs !== undefined) script.holdMs = holdMs;
+  if (holdScroll !== undefined) script.holdScroll = holdScroll;
   return script;
 }
 
@@ -394,6 +399,9 @@ async function runCheck(
     const drawn = drawnDiffersIn(session.frames, pass);
     findings.push(...drawn.findings);
     info.push(...drawn.info);
+    const held = heldOverTextIn(session.frames, pass, script);
+    findings.push(...held.findings);
+    info.push(...held.info);
     for (const jump of jumps(session.frames, limit))
       if (jump.leaving) info.push(jumpFinding(jump, pass));
       else staying.push({ jump, pass });
