@@ -328,6 +328,10 @@ scroll.cross(0.5, (direction) => (direction === "forward" ? openPanel() : closeP
   `unproject3d(place(node, canvas), lensOf(camera), stage, depth)` is the world point drawn at the node's centre,
   `depth` along the view. Every depth draws there; `depth` from `project3d(restPos, lens, stage)` puts the point as far
   from the camera as the object's rest. Subtract the object's rest position (when parented to the scene) for its pose.
+  `depth` runs along the view, not to a world plane: under a tilted camera, one depth used for several px points puts
+  all but one off the plane they stand on. To land on a plane such as `z = 0`, take `q = unproject3d(point, lens,
+  stage, 1)` and go along the ray from the lens `c` (its `x`, `y`, `z`, each default 0) through `q`:
+  `t = c.z / (c.z - q.z)` gives the point `c + (q - c) * t`.
   `viewSize3d(lens, stage, depth).unitsPerPx` times a node's px size is its size in world units.
 - **A fixed canvas under a scrolling page** (the browser, not `gerak`; headless checks show none of these):
   - Size the renderer, camera and `stage` from `document.documentElement.clientWidth` and `clientHeight` or the

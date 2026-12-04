@@ -172,7 +172,7 @@ describe("E46: check and replay follow Three.js objects", () => {
     }
   });
 
-  it("names same-named objects by first write, whatever ids Three.js gave them", async () => {
+  it("E73: names same-named objects by first write, whatever ids Three.js gave them", async () => {
     const served = await serve(ROOT);
     const browser = await launch();
     try {

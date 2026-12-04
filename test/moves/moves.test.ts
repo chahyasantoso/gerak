@@ -94,7 +94,7 @@ describe("kick", () => {
     expect(speedAt(kick, 0, moving, { speed: { x: 400 } }, "x")).toBeCloseTo(300, 0);
   });
 
-  it("settles on `rest` when given, so a knock on a knock still ringing comes back to it", () => {
+  it("E72: settles on `rest` when given, so a knock on a knock still ringing comes back to it", () => {
     const ringing = start({ y: -0.2 }, { y: 3 });
     const knock = { speed: { y: -0.9 }, rest: { y: 0 } };
     const end = endOf(kick, ringing, knock);
