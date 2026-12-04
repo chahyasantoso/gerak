@@ -139,6 +139,7 @@ Spring moves: A unit-mass spring. It rings when damping is below `2 * sqrt(stiff
 - `path(data)`: Reads SVG path data or cubic Béziers and builds the arc-length table once for `along`. Throws a `RangeError` for malformed data, an empty path, or more than one subpath.
 - `stagger(i, count, options)`: Returns `each` times item `i`'s distance from `from` among `count` items.
 - `backEase(options)`: A back curve that pulls back by `amount` before it goes (`"in"`), overshoots by it as it ends (`"out"`), or both (`"inOut"`); `amount: 0` is the cubic.
+- `cubicBezier(x1, y1, x2, y2)`: A CSS `cubic-bezier(x1, y1, x2, y2)` curve from (0, 0) to (1, 1): `x1` and `x2` in [0, 1], `y1` and `y2` may overshoot.
 - `springEase(options)`: A spring from 0 settling on 1, fitted to the span; lower `damping` rings more. As `easeTo`'s `ease` it overshoots and settles within `ms`.
 - `seeded(seed)`: Repeatable random numbers from 0 up to 1 for a seed, so a scattered scene is the same each run; use it, never `Math.random()`.
 - `mix(from, to, share)`: The number `share` of the way from `from` to `to`.
