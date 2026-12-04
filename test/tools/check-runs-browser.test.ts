@@ -84,11 +84,11 @@ describe("E58: check decides clean on virtual passes and reports how it ran", ()
         passes: ["overlapping"],
         diagnostics: { overlapping: { frames: expect.any(Number) } },
       });
-      const gap =
+      const frames =
         isRecord(data) && isRecord(data.diagnostics) && isRecord(data.diagnostics.overlapping)
-          ? data.diagnostics.overlapping.longestGap
+          ? data.diagnostics.overlapping.frames
           : undefined;
-      expect(gap).toBeGreaterThan(0);
+      expect(frames).toBeGreaterThan(0);
     } finally {
       await rm(dir, { recursive: true, force: true });
     }

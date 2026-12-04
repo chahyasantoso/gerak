@@ -60,7 +60,7 @@ describe("E26: scroll, hover and post-scroll clicks in checkPage and replayPage"
     expect(replay.same).toBe(true);
   });
 
-  it("reports longestGap and idleFrames under --diagnostics without affecting clean", async () => {
+  it("reports frame counts and idleFrames under --diagnostics without affecting clean", async () => {
     const report = await checkPage(
       ROOT,
       "test/tools/pages/scroll.html",
@@ -74,9 +74,9 @@ describe("E26: scroll, hover and post-scroll clicks in checkPage and replayPage"
 
     expect(report.clean).toBe(true);
     expect(report.passes).toEqual(["slow", "overlapping", "real"]);
-    expect(report.diagnostics?.slow?.longestGap).toBeGreaterThan(0);
-    expect(report.diagnostics?.overlapping?.longestGap).toBeGreaterThan(0);
-    expect(report.diagnostics?.real?.longestGap).toBeGreaterThan(0);
+    expect(report.diagnostics?.slow?.frames).toBeGreaterThan(0);
+    expect(report.diagnostics?.overlapping?.frames).toBeGreaterThan(0);
+    expect(report.diagnostics?.real?.frames).toBeGreaterThan(0);
     expect(report.diagnostics?.real?.idleFrames).toBe(0);
   });
 

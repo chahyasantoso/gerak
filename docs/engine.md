@@ -484,8 +484,7 @@ with no leading slash. Each command exits 0 when clean, and its check is enough:
   element's moves just before and after it, both in px and in px per 1/60 s; settling elsewhere is beyond `near` px
   (default 8). The page is 1280 by 800, and each clicked or hovered element must be inside it when its step runs.
   `--sizes 1280x800,390x844` checks at each size and reports `{ "clean": ..., "sizes": { "1280x800": ... } }`, clean
-  when every size is. `--diagnostics` adds, per pass, `frames`, `longestGap`, the longest ms between two drawn
-  frames, and on the real session `idleFrames`, the animation frames the page asked for in the last second of its
+  when every size is. `--diagnostics` adds, per pass, `frames` (the drawn frames), and on the real session `idleFrames`, the animation frames the page asked for in the last second of its
   final settle (0 when nothing moves, so the page sleeps); none decides `clean`.
 - **A reel:** `npx gerak render . index.html --ms 3000 --fps 30 --size 640x360 --out frames --verify --sheet sheet.png`
   writes `frame-00000.png` and on, `ms * fps / 1000 + 1` frames, on virtual time, prints JSON and exits 0 when

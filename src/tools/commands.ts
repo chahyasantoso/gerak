@@ -194,7 +194,6 @@ export interface Finding {
 
 export interface PassDiagnostics {
   readonly frames: number;
-  readonly longestGap: number;
   readonly idleFrames?: number;
   /** Frame time per span of the scroll; the real-time session only. */
   readonly spans?: readonly SpanCost[];
@@ -225,7 +224,7 @@ export interface CheckOptions {
   readonly sheet?: string;
   /** Adds a real-time session with the overlapping timing; its findings go to `info`. */
   readonly real?: boolean;
-  /** Adds frame counts, `longestGap` and `idleFrames` per pass, and with `real` its frame time per span. */
+  /** Adds frame counts and `idleFrames` per pass, and with `real` its frame time per span. */
   readonly diagnostics?: boolean;
 }
 
@@ -236,19 +235,6 @@ export interface SizedReport<R> {
 }
 
 const LISTED_JUMPS = 20;
-
-function longestFrameGap(frames: readonly { readonly t: number }[]): number {
-  let longest = 0;
-  for (let i = 1; i < frames.length; i += 1) {
-    const before = frames[i - 1];
-    const after = frames[i];
-    if (before !== undefined && after !== undefined) {
-      const gap = after.t - before.t;
-      if (gap > longest) longest = gap;
-    }
-  }
-  return Math.round(longest);
-}
 
 function jumpFinding(jump: Jump, pass: Pass): Finding {
   return {
@@ -279,7 +265,7 @@ function needsSlow(script: Script): boolean {
 }
 
 function diagnosticsOf(session: Session): PassDiagnostics {
-  const base = { frames: session.frames.length, longestGap: longestFrameGap(session.frames) };
+  const base = { frames: session.frames.length };
   return session.idleFrames === undefined ? base : { ...base, idleFrames: session.idleFrames };
 }
 

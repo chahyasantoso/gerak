@@ -22,7 +22,7 @@ const USAGE = `usage: gerak <render | replay | check | docs>
   gerak check <motion.js|.mjs|.ts> <script.json>   play the motion module on numbers; report jumps, settle and frame rate
   gerak check <folder> <page> <script.json> [--sizes WxH,WxH] [--sheet sheet.png] [--real] [--diagnostics]
       play on virtual time, overlapping and (when a step waits) slow; report jumps
-      --real adds a real-time session reported as info; --diagnostics adds frame counts and gaps,
+      --real adds a real-time session reported as info; --diagnostics adds frame counts,
       and with --real the real frame time per span of the scroll (tenths, or the script's spans)
   gerak replay <folder> <page> <script.json> [--sizes WxH,WxH]   play on virtual time at 60 and 30 fps; compare
   gerak render <folder> <page> --ms <n> [--fps 30] [--out frames] [--size 1280x720] [--verify] [--loop] [--sheet sheet.png]
