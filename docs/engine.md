@@ -1,8 +1,8 @@
 # gerak
 
-gerak moves the elements of a web page or a reel. The app decides when things move; gerak keeps each motion
-continuous when it starts, changes or stops, combines motions on one element, and draws the same frames for the same
-calls. This page is all there is to read.
+gerak moves the elements of a web page or a reel. The app decides when things move; gerak keeps each motion continuous
+when it starts, changes or stops, combines motions on one element, and draws the same frames for the same calls. This
+page is the complete reference; the agent skills (`npx gerak skills`) say which part of it a task needs.
 
 ```js
 import { createEngine } from "gerak";
