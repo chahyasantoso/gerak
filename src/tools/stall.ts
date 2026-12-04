@@ -41,9 +41,17 @@ export interface Guard {
   mark(position: Position): void;
   /** Runs `run`; with no answer in `deadline` ms (default `stall`), closes the tab and throws a `StallError`. */
   call<T>(run: () => Promise<T>, deadline?: number): Promise<T>;
+  /**
+   * Runs a navigation: while it runs the page is asked for an answer every 250 ms, and with none for `stall` ms
+   * the tab closes and a `StallError` is thrown; a page that keeps answering may take `limit` ms.
+   */
+  navigate<T>(run: () => Promise<T>, limit: number): Promise<T>;
   /** Closes the tab, unless a stall closed it. */
   close(): Promise<void>;
 }
+
+/** The ms between the questions a navigation asks the page. */
+const HEARTBEAT_MS = 250;
 
 /** The ms a call into the page may take when the script does not say. */
 export const DEFAULT_STALL = 10_000;
@@ -64,7 +72,7 @@ export async function guardTab(
     page = await open();
     const own = await page.context().newCDPSession(page);
     const { targetInfo } = await own.send("Target.getTargetInfo");
-    return { page, guard: makeGuard(control, targetInfo.targetId, page, pass, stall) };
+    return { page, guard: makeGuard(control, own, targetInfo.targetId, page, pass, stall) };
   } catch (error) {
     await page?.close().catch(() => {});
     await control.detach().catch(() => {});
@@ -74,6 +82,7 @@ export async function guardTab(
 
 function makeGuard(
   control: CDPSession,
+  own: CDPSession,
   targetId: string,
   page: Page,
   pass: string,
@@ -116,6 +125,63 @@ function makeGuard(
           (error: unknown) => {
             clearTimeout(timer);
             if (!late) reject(error instanceof Error ? error : new Error(String(error)));
+          },
+        );
+      });
+    },
+    navigate<T>(run: () => Promise<T>, limit: number): Promise<T> {
+      if (stalled !== undefined) return Promise.reject(stalled);
+      const pending = run();
+      return new Promise<T>((resolve, reject) => {
+        let over = false;
+        let asking = false;
+        let answered = Date.now();
+        const started = answered;
+        const stop = () => {
+          clearInterval(beat);
+          clearTimeout(cap);
+        };
+        const give = (error: Error) => {
+          over = true;
+          stop();
+          closed = true;
+          if (error instanceof StallError) stalled = error;
+          end().then(
+            () => reject(error),
+            () => reject(error),
+          );
+        };
+        const beat = setInterval(() => {
+          if (over) return;
+          if (Date.now() - answered >= stall) {
+            give(new StallError({ pass, ...position }, stall));
+            return;
+          }
+          if (asking) return;
+          asking = true;
+          own.send("Runtime.evaluate", { expression: "1" }).then(
+            () => {
+              asking = false;
+              answered = Date.now();
+            },
+            () => {
+              asking = false;
+              answered = Date.now();
+            },
+          );
+        }, HEARTBEAT_MS);
+        const cap = setTimeout(() => {
+          if (!over)
+            give(new Error(`gerak: the page took over ${Date.now() - started} ms to load`));
+        }, limit);
+        pending.then(
+          (value) => {
+            stop();
+            if (!over) resolve(value);
+          },
+          (error: unknown) => {
+            stop();
+            if (!over) reject(error instanceof Error ? error : new Error(String(error)));
           },
         );
       });

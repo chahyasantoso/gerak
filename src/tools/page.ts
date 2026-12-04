@@ -705,7 +705,7 @@ async function open(
   return [page, errors, guard];
 }
 
-/** A navigation may take this long before it counts as stalled, as under playwright's own limit. */
+/** A navigation of a page that keeps answering may take this long, as under playwright's own limit. */
 const NAVIGATION_MS = 30_000;
 
 /** Opens the page and waits until network, fonts, and window.__gerakReady promises settle. */
@@ -716,9 +716,9 @@ async function loaded(
   errors: string[],
   readyTimeoutMs = 15_000,
 ): Promise<void> {
-  await guard.call(
+  await guard.navigate(
     () => page.goto(url, { waitUntil: "networkidle", timeout: 0 }),
-    Math.max(guard.stall, NAVIGATION_MS),
+    NAVIGATION_MS,
   );
   await guard.call(() => page.evaluate(() => document.fonts.ready.then(() => undefined)));
   const result = await guard.call(

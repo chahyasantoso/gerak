@@ -34,6 +34,12 @@
         while (performance.now() < start + 100) {}
       };
       if (mode === "load") spin();
+      const late = new URLSearchParams(location.search).get("late");
+      if (late !== null) {
+        const script = document.createElement("script");
+        script.src = late;
+        document.head.append(script);
+      }
       document.getElementById("boom").addEventListener("click", () => {
         if (mode === "click" || (mode === "late" && performance.now() >= 250)) spin();
       });

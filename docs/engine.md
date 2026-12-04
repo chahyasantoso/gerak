@@ -525,7 +525,8 @@ with no leading slash. Each command exits 0 when clean, and its check is enough:
     (`--real --diagnostics`). `stall` (default 10000) is the ms a call into the page may take.
   - The tools freeze `performance.now()` between the frames they draw, so a page must never wait on it in a loop
     (`while (performance.now() < t) {}` never returns). A call into the page (a step, a frame batch, a read, a
-    capture) that takes over `stall` ms, or a load that takes over the longer of `stall` and 30 s, closes the tab and
+    capture) that takes over `stall` ms, or a load during which the page answers nothing for `stall` ms (a page
+    waiting on the network may load for up to 30 s), closes the tab and
     ends the command with an error naming the pass, the burst, the step and the time (`... in the overlapping pass, at burst 0, step 1 (click), time 250 ms`). `check` is not
     clean (the error is in `errors`), `replay` is not the same (the error is in `differences`), and `render`
     exits 1, naming the frame; `render` takes `--stall ms`.
