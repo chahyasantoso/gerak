@@ -1,0 +1,46 @@
+<!doctype html>
+<html>
+  <head>
+    <meta charset="utf-8" />
+    <style>
+      body {
+        margin: 0;
+        height: 600px;
+        background: #0f172a;
+      }
+      #box {
+        position: fixed;
+        top: 80px;
+        left: 80px;
+        width: 60px;
+        height: 60px;
+        background: #38bdf8;
+      }
+      #go {
+        position: fixed;
+        top: 10px;
+        left: 10px;
+      }
+    </style>
+  </head>
+  <body>
+    <button id="go">Go</button>
+    <div id="box" data-item="box"></div>
+    <script>
+      // A click starts a move of 1 px per animation frame callback, for three callbacks; the position
+      // depends on how many frames are drawn, not on the time they take.
+      const box = document.getElementById("box");
+      let x = 0;
+      let callbacks = 0;
+      const step = () => {
+        x += 1;
+        callbacks += 1;
+        box.style.transform = `translateX(${x}px)`;
+        if (callbacks < 3) requestAnimationFrame(step);
+      };
+      document.getElementById("go").addEventListener("click", () => {
+        if (callbacks === 0) requestAnimationFrame(step);
+      });
+    </script>
+  </body>
+</html>

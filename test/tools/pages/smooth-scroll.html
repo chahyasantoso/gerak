@@ -1,0 +1,35 @@
+<!doctype html>
+<html>
+  <head>
+    <meta charset="utf-8" />
+    <style>
+      body {
+        margin: 0;
+        height: 2400px;
+        background: #0f172a;
+      }
+      #box {
+        position: fixed;
+        top: 80px;
+        left: 80px;
+        width: 60px;
+        height: 60px;
+        background: #38bdf8;
+      }
+    </style>
+  </head>
+  <body>
+    <div id="box" data-item="box"></div>
+    <script type="module">
+      import { createEngine } from "/dist/core/index.js";
+      import { createDomWriter, createFrameClock, scrollValue } from "/dist/dom/index.js";
+
+      const engine = createEngine({ clock: createFrameClock(), writer: createDomWriter() });
+      const scroll = scrollValue(engine);
+      const smoothed = engine.smooth(scroll.value);
+      const box = engine.element(document.getElementById("box"), { x: 0, y: 0 });
+
+      box.run((t) => ({ x: 200 * t, y: 0 }), {}, { time: smoothed });
+    </script>
+  </body>
+</html>

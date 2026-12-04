@@ -29,6 +29,9 @@ import { heldOverTextIn } from "./held.ts";
 import { serve, type Served } from "./serve.ts";
 import type { Browser } from "playwright-core";
 
+/** The px a settled place may move before it differs, unless the script's `near` says otherwise. */
+const DEFAULT_NEAR = 8;
+
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null;
 }
@@ -425,7 +428,8 @@ async function runCheck(
     .sort((a, b) => b.jump.px - a.jump.px)
     .slice(0, LISTED_JUMPS)
     .map(({ jump, pass }) => jumpFinding(jump, pass));
-  const settledOff = slow === undefined ? [] : settledOffOf(overlapping, slow, script.near ?? 8);
+  const settledOff =
+    slow === undefined ? [] : settledOffOf(overlapping, slow, script.near ?? DEFAULT_NEAR);
   const coverage = coverageOf(
     script,
     played.map((entry) => entry.session),
@@ -521,6 +525,25 @@ export interface ReplayReport {
   readonly differences: readonly string[];
 }
 
+/** Px apart two frame rates may place a followed node: `near` when a step is live input, else 0.5. */
+export function frameRateTolerance(script: Script): number {
+  const live = script.bursts.some((burst) => burst.some((step) => isLiveInput(step)));
+  return live ? (script.near ?? DEFAULT_NEAR) : 0.5;
+}
+
+/** Whether a step's events reach the page with the frames it draws, so their timing differs by frame rate. */
+function isLiveInput(step: Step): boolean {
+  switch (step.kind) {
+    case "scroll":
+    case "hover":
+      return true;
+    case "click":
+    case "probe":
+    case "frame":
+      return false;
+  }
+}
+
 async function runReplay(
   browser: Browser,
   url: string,
@@ -532,6 +555,7 @@ async function runReplay(
     virtualSession(browser, url, script, 60, viewport),
     virtualSession(browser, url, script, 30, viewport),
   ]);
+  const tolerance = frameRateTolerance(script);
   const found: string[] = [];
   first.frames.forEach((frame, i) => {
     const other = again.frames[i];
@@ -541,7 +565,7 @@ async function runReplay(
         found.push(`frame ${i} at ${Math.round(frame.t)} ms, second run: ${d}`);
     const shared = i % 2 === 0 ? half.frames[i / 2] : undefined;
     if (shared !== undefined)
-      for (const d of differences(shared.seen, frame.seen, 0.5))
+      for (const d of differences(shared.seen, frame.seen, tolerance))
         found.push(`frame ${i} at ${Math.round(frame.t)} ms, at 30 fps: ${d}`);
   });
   if (again.frames.length !== first.frames.length)
