@@ -18,7 +18,7 @@ It is JavaScript with types, for a `<script type="module">` under a dev server t
 **Without a bundler:** map `"gerak"`, `"gerak/moves"` and `"gerak/dom"` to `dist/gerak.browser.js` (exported as `gerak/browser`) in a `<script type="importmap">`.
 
 - `createEngine({ clock, writer })` from `gerak` creates an engine (one per page) with `element`, `value`, `smooth`,
-  `draw` and `onCall`.
+  `watch`, `time`, `draw` and `onCall`.
 - `createFrameClock()` from `gerak/dom` returns a `Clock` backed by `performance.now()` and `requestAnimationFrame`.
 
 ## Pose
@@ -121,7 +121,7 @@ const nudge = (t, start, { by, ms }) => (t > ms ? null : { x: start.pose.x + by 
 <!-- moves: written from the source by npm run reference -->
 
 - **`springTo`** `{ to, stiffness?, damping? }`. Springs each property of `to` there, from where it is and as fast as it is moving. `to`: Where each named property goes. `stiffness`: Pull towards the target per second squared, per unit away; above 0. Default 170. `damping`: Drag on the speed per second; above 0. Default 26.
-- **`easeTo`** `{ to, ms, ease? }`. Eases each property of `to` there over `ms`, from where it is; it sets its own speed. `ms`: How long it takes, in ms; above 0. `ease`: A curve from `ease`, `backEase` or `springEase`, or any (u) => number; default `ease.cubicInOut`.
+- **`easeTo`** `{ to, ms, ease? }`. Eases each property of `to` there over `ms`, from where it is; it sets its own speed. `ms`: How long it takes, in ms; above 0. `ease`: A curve from `ease`, `backEase`, `springEase` or `cubicBezier`, or any (u) => number; default `ease.cubicInOut`.
 - **`arc`** `{ to, ms, height }`. Travels to `to` over `ms` along a path lifted by `height`, leaving at the speed it had and arriving at rest. It always moves `y`, so it takes `y` over even when `to` has none. `to`: Where each named property goes; a `y` left out stays where it is, but the path still lifts. `height`: How far the path's middle sits off the straight line toward negative `y`, in `y`'s units: up on the DOM; a Three.js lift, `y` up, is a negative height.
 - **`kick`** `{ speed, stiffness?, damping? }`. Adds `speed` to each named property's speed and springs it back to where it began: a knock that rings and settles, for an `add` lane or on top of a pose at rest. `speed`: Units per second added to each property's speed; the spring brings it back to where it began.
 - **`shift`** `{ by, stiffness?, damping? }`. Adds `by` to `x` and `y` at the start and springs each back to 0, keeping the speed it had. `by`: Offset in px added to `x` and/or `y` at the start, then sprung back to 0.
@@ -139,6 +139,7 @@ Spring moves: A unit-mass spring. It rings when damping is below `2 * sqrt(stiff
 - `path(data)`: Reads SVG path data or cubic Béziers and builds the arc-length table once for `along`. Throws a `RangeError` for malformed data, an empty path, or more than one subpath.
 - `stagger(i, count, options)`: Returns `each` times item `i`'s distance from `from` among `count` items.
 - `backEase(options)`: A back curve that pulls back by `amount` before it goes (`"in"`), overshoots by it as it ends (`"out"`), or both (`"inOut"`); `amount: 0` is the cubic.
+- `cubicBezier(x1, y1, x2, y2)`: A CSS `cubic-bezier(x1, y1, x2, y2)` curve from (0, 0) to (1, 1): `x1` and `x2` in [0, 1], `y1` and `y2` may overshoot.
 - `springEase(options)`: A spring from 0 settling on 1, fitted to the span; lower `damping` rings more. As `easeTo`'s `ease` it overshoots and settles within `ms`.
 - `seeded(seed)`: Repeatable random numbers from 0 up to 1 for a seed, so a scattered scene is the same each run; use it, never `Math.random()`.
 - `mix(from, to, share)`: The number `share` of the way from `from` to `to`.
@@ -186,6 +187,25 @@ card.run((t) => ({ x: t * 24 }), {}, { lane: "parallax", time: pointer });
 A smoothed value drives a run and weights a lane as a value does, and the loop runs until it lands. It never ends a
 run: a move it drives returns a pose for every number (wrap a timed move in `scrub`), and one that returns `null`
 throws. The app's own value stays unsmoothed beside it, for `scroll.cross` and for reads that must not lag.
+
+`engine.watch(signal, fn)` calls `fn(value)` once per tick in which the signal's value changed, after the poses are
+written and before the writers flush; the first tick after `watch` calls it with the current value, and a tick with no
+change never calls it. A tick in which a watch fired flushes the writers even if no pose was written. A watched
+smoothed value keeps the loop ticking until it lands, and `engine.time()` keeps it ticking always. `watch` returns a
+function that stops it. A `fn` that throws is stopped; the other watches and the flush still run, and the error is
+rethrown after the tick. `fn` writes no pose and adds no call, so `record` and `replay` see the same poses with or
+without it.
+
+`engine.time()` is a read-only value of the engine clock's time in ms (`speed` 1000), the same object on every call,
+for a uniform that runs with time; a manual clock moves it. It cannot be a run's `time` or a lane's `weight`: passing
+it throws a `TypeError`.
+
+```js
+engine.watch(engine.time(), (ms) => (material.uniforms.uTime.value = ms / 1000));
+```
+
+The Three.js writer renders only on a tick it wrote, so a `watch` that sets a uniform must also make the renderer
+draw: `renderOnce` in `gerak/three` gives a `mark()` for that (see 3D, `renderOnce`).
 
 ## Scroll
 
@@ -237,26 +257,42 @@ scroll.cross(0.5, (direction) => (direction === "forward" ? openPanel() : closeP
 
 ## 3D
 
-- `createThreeWriter({ render, view? })` from `gerak/three` writes `Object3D` poses (`three` is an optional peer
-  dependency; `gerak/browser` leaves it out):
-  - **Rest:** the first write captures `position`, `quaternion`, `scale` and `visible`; poses are offsets from rest,
+- `createThreeWriter({ render, view?, custom? })` from `gerak/three` writes `Object3D` poses (`three` is an optional
+  peer dependency; `gerak/browser` leaves it out):
+  - **Custom keys:** `custom: { [key]: (object, value) => void }` (`ThreePropertyWriter`). A custom key goes to its
+    function only, never read as a transform or opacity; one named like a built-in (`x`, `opacity`) replaces it, so
+    that built-in reads as absent and a custom `opacity` leaves materials and `visible` untouched. The function is
+    called only when the value differs from the last one written for that object, and never for a non-finite value.
+    When a pose stops carrying the key, it is called once with the value of the object's first write carrying it, never
+    `undefined`; put a uniform's resting value in the element's rest so it is never dropped. A uniform's home
+    (`material.uniforms.uHorizon.value`, an object field) is the function's choice.
+  - **Rest:** the first write captures `position`, `quaternion` and `scale`; poses are offsets from rest,
     so `engine.element(object, {})` leaves the object where the app put it.
   - **Transform:** every write sets from rest (dropped keys return to rest). `x`, `y`, `z` add to position in the
     parent's units and axes (`y` up, `z` toward the viewer). `rotateX`, `rotateY`, `rotate` (degrees, order
     `EULER_ORDER_3D` = `"ZXY"`) multiply after rest in the object's own axes (`rotate` counter-clockwise from `+z`).
     `scale` × (`scaleX`, `scaleY`, `scaleZ`) multiplies rest scale. Other keys are ignored.
-  - **Opacity:** clamps `opacity` to `[0, 1]`. The first write carrying `opacity` clones every material of the
-    object's meshes (`Material[]` element by element), skipping any descendant this writer also writes. Only `Mesh` materials fade; `Points`, `Line` and `Sprite` only hide
-    at 0. Each clone
-    gets `opacity = captured * u` and `transparent = captured || u < 1` (setting `needsUpdate` when `transparent`
-    changes); dropping `opacity` restores both. A mesh whose material the app replaced is captured again. `visible`
-    is rest `visible` and not (`opacity` given and `u === 0`). `detach` removes the object from its parent and
-    disposes its clones.
+  - **Opacity:** clamps `opacity` to `[0, 1]`; a non-finite `opacity` counts as dropped, and a custom key never
+    reaches the reader's opacity. The first write carrying `opacity` clones every material of the object's meshes
+    (`Material[]` element by element), skipping any descendant this writer also writes. Only `Mesh` materials fade;
+    `Points`, `Line` and `Sprite` only hide at 0. Each clone gets `opacity = captured * u` and
+    `transparent = captured || u < 1` (setting `needsUpdate` when `transparent` changes); dropping `opacity` restores
+    both. A mesh whose material the app replaced is captured again. `detach`
+    removes the object from its parent and disposes its clones.
+  - **Visible:** the writer writes `visible` only when an object crosses opacity 0: at `u === 0` it remembers
+    `visible` and sets it `false`; once `u > 0` or `opacity` is dropped, it puts the remembered value back, unless
+    `visible` is already `true` (the page showed it). Writes that stay at 0 or above 0, and poses without `opacity`,
+    never touch `visible`, so the page can show or hide an object the engine moves. Limit: a page that hides an
+    object while the writer has it hidden is not told apart from the writer's own hide, and it comes back on.
   - **Flush and resize:** `flush` calls `render()` once per tick that wrote or detached anything. Resizing a canvas
     clears it without a pose change, so call `render()` after `renderer.setSize(...)`.
   - **View:** with `view: { camera, canvas }`, the writer registers a reader (`registerReader`): `gerak check` and
     `gerak replay` follow written objects by `name` at their world position projected onto the canvas in CSS px,
     keyed `name#id`, and skip them while hidden, behind the camera, or detached.
+- `renderOnce(render)` from `gerak/three` returns a writer that writes nothing, plus a bound `mark()`, so
+  `render: frame.mark` works. Its `flush` calls `render()` once when `mark` ran since the last flush. Writers sharing a
+  renderer take `render: frame.mark`, a `watch` that sets a uniform calls `frame.mark()`, and the page puts the frame
+  last: `composeWriters(routeWriters(is, a, b), frame)`. A tick with no write and no mark never renders.
 - `lensOf(camera)` from `gerak/three` updates `camera`'s world matrix and returns a `Lens3d` (`x`, `y`, `z`, `rotate`,
   `rotateX`, `rotateY` in `EULER_ORDER_3D` degrees, `fov: camera.getEffectiveFOV()`, `aspect: camera.aspect`) for
   `project3d`, `unproject3d` and `viewSize3d` from `gerak/moves`. It reads those and nothing else, so a camera with a
@@ -486,7 +522,14 @@ with no leading slash. Each command exits 0 when clean, and its check is enough:
     a move is a jump when it is also over 3 times the node's moves just before and after it. `near` (default 8)
     is how far apart two settled places may be. `holdMs` (default 300) and `holdScroll` (default 0.05, a share of
     the scroll range) bound a hold over text. `spans` is a list of selectors, the spans of the frame cost
-    (`--real --diagnostics`).
+    (`--real --diagnostics`). `stall` (default 10000) is the ms a call into the page may take.
+  - The tools freeze `performance.now()` between the frames they draw, so a page must never wait on it in a loop
+    (`while (performance.now() < t) {}` never returns). A call into the page (a step, a frame batch, a read, a
+    capture) that takes over `stall` ms, or a load during which the page answers nothing for `stall` ms (a page
+    waiting on the network may load for up to 30 s), closes the tab and ends the command with an error naming the
+    pass, the burst, the step and the time (`... in the overlapping pass, at burst 0, step 1 (click), time 250 ms`).
+    `check` is not clean (the error is in `errors`), `replay` is not the same (the error is in `differences`), and
+    `render` exits 1, naming the frame; `render` takes `--stall ms`.
   - The page is 1280 by 800. `--sizes 1280x800,390x844` checks at each size and reports
     `{ "clean": ..., "sizes": { "1280x800": ... } }`, clean when every size is.
 - **The report** is JSON. Exit 0 when `clean`.

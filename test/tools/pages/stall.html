@@ -1,0 +1,54 @@
+<!doctype html>
+<html>
+  <head>
+    <meta charset="utf-8" />
+    <style>
+      body {
+        margin: 0;
+      }
+      #boom {
+        position: fixed;
+        left: 200px;
+        top: 10px;
+        width: 80px;
+        height: 30px;
+      }
+      #box {
+        position: absolute;
+        left: 20px;
+        top: 60px;
+        width: 30px;
+        height: 30px;
+        background: #258;
+      }
+    </style>
+  </head>
+  <body>
+    <button id="boom" type="button">Boom</button>
+    <div id="box" data-box="a"></div>
+    <script>
+      const mode = new URLSearchParams(location.search).get("spin");
+      const box = document.getElementById("box");
+      const spin = () => {
+        const start = performance.now();
+        while (performance.now() < start + 100) {}
+      };
+      if (mode === "load") spin();
+      const late = new URLSearchParams(location.search).get("late");
+      if (late !== null) {
+        const script = document.createElement("script");
+        script.src = late;
+        document.head.append(script);
+      }
+      document.getElementById("boom").addEventListener("click", () => {
+        if (mode === "click" || (mode === "late" && performance.now() >= 250)) spin();
+      });
+      const frame = (now) => {
+        box.style.transform = `translate(${Math.min(now, 300) / 3}px, 0px)`;
+        if (mode === "time" && now >= 400) spin();
+        requestAnimationFrame(frame);
+      };
+      requestAnimationFrame(frame);
+    </script>
+  </body>
+</html>

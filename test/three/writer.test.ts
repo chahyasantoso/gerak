@@ -273,3 +273,105 @@ describe("E36: createThreeWriter", () => {
     expect(Reflect.get(globalThis, "__gerakThree")).toBe(before);
   });
 });
+
+describe("E66: visible stays the page's", () => {
+  const make = () => {
+    const writer = createThreeWriter({ render: () => {} });
+    const obj = new Mesh(new BoxGeometry(), new MeshBasicMaterial());
+    return { writer, obj };
+  };
+
+  it("keeps a page's show after the first write under moving poses", () => {
+    const { writer, obj } = make();
+    obj.visible = false;
+    writer.write(obj, {});
+    obj.visible = true;
+    writer.write(obj, { x: 1 });
+    writer.write(obj, { x: 2 });
+    expect(obj.visible).toBe(true);
+  });
+
+  it("keeps a page's hide under poses without opacity and with opacity 0.5", () => {
+    const { writer, obj } = make();
+    writer.write(obj, {});
+    obj.visible = false;
+    writer.write(obj, { x: 1 });
+    writer.write(obj, { opacity: 0.5 });
+    writer.write(obj, { opacity: 0.7 });
+    expect(obj.visible).toBe(false);
+  });
+
+  it("hides at 0 and returns to the value found when back above 0", () => {
+    const { writer, obj } = make();
+    writer.write(obj, { opacity: 1 });
+    writer.write(obj, { opacity: 0 });
+    expect(obj.visible).toBe(false);
+    writer.write(obj, { opacity: 0 });
+    expect(obj.visible).toBe(false);
+    writer.write(obj, { opacity: 0.5 });
+    expect(obj.visible).toBe(true);
+  });
+
+  it("does not rewrite visible on writes that stay at 0", () => {
+    const { writer, obj } = make();
+    writer.write(obj, { opacity: 0 });
+    obj.visible = true;
+    writer.write(obj, { opacity: 0 });
+    expect(obj.visible).toBe(true);
+  });
+
+  it("leaves visible false when the page had it false at the crossing", () => {
+    const { writer, obj } = make();
+    obj.visible = false;
+    writer.write(obj, { opacity: 0 });
+    writer.write(obj, { opacity: 0.5 });
+    expect(obj.visible).toBe(false);
+  });
+
+  it("leaves visible true when the page showed it while the writer had it hidden", () => {
+    const { writer, obj } = make();
+    obj.visible = false;
+    writer.write(obj, { opacity: 0 });
+    obj.visible = true;
+    writer.write(obj, { opacity: 0.5 });
+    expect(obj.visible).toBe(true);
+  });
+
+  it("restores the found value when opacity is dropped while hidden", () => {
+    const { writer, obj } = make();
+    writer.write(obj, { opacity: 0 });
+    expect(obj.visible).toBe(false);
+    writer.write(obj, { x: 1 });
+    expect(obj.visible).toBe(true);
+  });
+});
+
+describe("E66: hide cycles and detach", () => {
+  const make = () => ({
+    writer: createThreeWriter({ render: () => {} }),
+    obj: new Mesh(new BoxGeometry(), new MeshBasicMaterial()),
+  });
+
+  it("captures the found value again on each hide", () => {
+    const { writer, obj } = make();
+    writer.write(obj, { opacity: 0 });
+    writer.write(obj, { opacity: 0.5 });
+    expect(obj.visible).toBe(true);
+    obj.visible = false;
+    writer.write(obj, { opacity: 0 });
+    writer.write(obj, { opacity: 0.5 });
+    expect(obj.visible).toBe(false);
+    obj.visible = true;
+    writer.write(obj, { opacity: 0 });
+    writer.write(obj, { opacity: 0.5 });
+    expect(obj.visible).toBe(true);
+  });
+
+  it("puts back the found value on detach", () => {
+    const { writer, obj } = make();
+    writer.write(obj, { opacity: 0 });
+    expect(obj.visible).toBe(false);
+    writer.detach(obj);
+    expect(obj.visible).toBe(true);
+  });
+});

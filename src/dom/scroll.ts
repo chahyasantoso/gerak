@@ -13,7 +13,7 @@ export interface ScrollOptions {
 }
 
 /** A scroll-driven `Value` with threshold crossing listeners and a `stop` teardown. */
-export interface Scroll {
+export interface ScrollValue {
   /** The number in `[0, 1]`, set only when it changes; a move on it spans the travel with `ms: 1`. */
   readonly value: Value;
   /** Calls `listener("forward")` when the number goes from below `at` to `at` or above, `"back"` the other way;
@@ -66,7 +66,7 @@ function readScroll(options?: ScrollOptions): number {
 export function scrollValue(
   engine: { value(initial: number): Value },
   options?: ScrollOptions,
-): Scroll {
+): ScrollValue {
   let current = readScroll(options);
   const value = engine.value(current);
   const crossings = new Set<Crossing>();

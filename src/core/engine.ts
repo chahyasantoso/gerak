@@ -49,6 +49,14 @@ import {
 const MAIN = "main";
 const FULL: LaneWeight = { kind: "fixed", n: 1 };
 
+type Watched = { readonly kind: "value"; readonly state: ValueState } | { readonly kind: "time" };
+
+interface Watcher {
+  readonly source: Watched;
+  readonly fn: (value: number) => void;
+  passed: { readonly n: number } | undefined;
+}
+
 function samePose(a: Pose, b: Pose): boolean {
   const names = Object.keys(a);
   if (names.length !== Object.keys(b).length) return false;
@@ -132,7 +140,21 @@ export function createEngine<N>(options: EngineOptions<N>): Engine<N> {
     clock.schedule(tick);
   };
 
+  const watchers = new Set<Watcher>();
+  const timeSignal: Signal = {
+    get current() {
+      return clock.now();
+    },
+    get speed() {
+      return 1000;
+    },
+  };
+
   const stateOf = (value: Signal): ValueState => {
+    if (value === timeSignal)
+      throw new TypeError(
+        "gerak: engine.time() cannot be a run's time, a lane's weight or a smooth source",
+      );
     const state = values.get(value);
     if (state === undefined) throw new TypeError("gerak: this value was not made by this engine");
     return state;
@@ -252,6 +274,62 @@ export function createEngine<N>(options: EngineOptions<N>): Engine<N> {
     }
   };
 
+  const watchedAt = (source: Watched, now: number): number => {
+    switch (source.kind) {
+      case "value":
+        return valueAt(source.state, now);
+      case "time":
+        return now;
+    }
+  };
+
+  const watchedMoving = (source: Watched, now: number): boolean => {
+    switch (source.kind) {
+      case "value":
+        return settling(source.state, now);
+      case "time":
+        return true;
+    }
+  };
+
+  /** Calls each watcher whose value changed since it last passed one; a throwing watcher is stopped. */
+  const runWatchers = (now: number, onError: (error: unknown) => void): boolean => {
+    let fired = false;
+    for (const watcher of [...watchers]) {
+      if (!watchers.has(watcher)) continue;
+      const n = watchedAt(watcher.source, now);
+      const last = watcher.passed;
+      if (last !== undefined && (last.n === n || (Number.isNaN(last.n) && Number.isNaN(n))))
+        continue;
+      watcher.passed = { n };
+      fired = true;
+      try {
+        watcher.fn(n);
+      } catch (error) {
+        watchers.delete(watcher);
+        onError(error);
+      }
+    }
+    return fired;
+  };
+
+  const watch = (signal: Signal, fn: (value: number) => void): (() => void) => {
+    const source: Watched =
+      signal === timeSignal ? { kind: "time" } : { kind: "value", state: watchedState(signal) };
+    const watcher: Watcher = { source, fn, passed: undefined };
+    watchers.add(watcher);
+    schedule();
+    return () => {
+      watchers.delete(watcher);
+    };
+  };
+
+  const watchedState = (signal: Signal): ValueState => {
+    const state = values.get(signal);
+    if (state === undefined) throw new TypeError("gerak: this value was not made by this engine");
+    return state;
+  };
+
   function draw(): void {
     failed = undefined;
     const now = clock.now();
@@ -261,6 +339,9 @@ export function createEngine<N>(options: EngineOptions<N>): Engine<N> {
     const onError = (error: unknown): void => {
       caught ??= { error };
       again = true;
+    };
+    const onWatchError = (error: unknown): void => {
+      caught ??= { error };
     };
     const leaving: ElementState<N>[] = [];
     for (const element of [...elements]) {
@@ -287,6 +368,8 @@ export function createEngine<N>(options: EngineOptions<N>): Engine<N> {
     for (const element of leaving) detach(element);
     for (const element of elements) recover(now, () => prune(element, now - 1), onError);
     horizon = now - 1;
+    if (runWatchers(now, onWatchError)) dirty = true;
+    for (const watcher of watchers) if (watchedMoving(watcher.source, now)) again = true;
     if (dirty) {
       dirty = false;
       writer.flush?.();
@@ -624,6 +707,8 @@ export function createEngine<N>(options: EngineOptions<N>): Engine<N> {
     value,
     smooth,
     draw,
+    watch,
+    time: () => timeSignal,
     onCall: (listener) => {
       listeners.add(listener);
       return () => {

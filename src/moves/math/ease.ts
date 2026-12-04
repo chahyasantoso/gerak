@@ -60,6 +60,52 @@ export function springEase(options: SpringOptions): Ease {
     u <= 0 ? 0 : u >= 1 ? 1 : 1 + spring(-1, 0, u * settle, options).offset - u * left;
 }
 
+type Poly = { readonly a: number; readonly b: number; readonly c: number };
+
+/** A CSS `cubic-bezier(x1, y1, x2, y2)` curve from (0, 0) to (1, 1): `x1` and `x2` in [0, 1], `y1` and `y2` may overshoot. */
+export function cubicBezier(x1: number, y1: number, x2: number, y2: number): Ease {
+  if (![x1, x2].every((x) => x >= 0 && x <= 1))
+    throw new RangeError("cubicBezier: x1 and x2 must be in [0, 1].");
+  if (!Number.isFinite(y1) || !Number.isFinite(y2))
+    throw new RangeError("cubicBezier: y1 and y2 must be finite.");
+  const coefficients = (p1: number, p2: number): Poly => {
+    const c = 3 * p1;
+    const b = 3 * (p2 - p1) - c;
+    return { a: 1 - c - b, b, c };
+  };
+  const X = coefficients(x1, x2);
+  const Y = coefficients(y1, y2);
+  const sample = (k: Poly, t: number): number => ((k.a * t + k.b) * t + k.c) * t;
+  const slope = (t: number): number => (3 * X.a * t + 2 * X.b) * t + X.c;
+  const solve = (u: number): number => {
+    let t = u;
+    for (let i = 0; i < 8; i++) {
+      const error = sample(X, t) - u;
+      const d = slope(t);
+      if (Math.abs(d) < 1e-6) break;
+      const next = t - error / d;
+      if (!(next >= 0 && next <= 1)) break;
+      if (Math.abs(next - t) < 1e-12) return next;
+      t = next;
+    }
+    let lo = 0;
+    let hi = 1;
+    t = u;
+    for (let i = 0; i < 60; i++) {
+      const error = sample(X, t) - u;
+      if (error < 0) lo = t;
+      else hi = t;
+      t = (lo + hi) / 2;
+    }
+    return t;
+  };
+  return (u) => {
+    if (u <= 0) return 0;
+    if (u >= 1) return 1;
+    return sample(Y, solve(u));
+  };
+}
+
 const elasticOut: Ease = (u) =>
   u === 0 || u === 1 ? u : 2 ** (-10 * u) * Math.sin((u * 10 - 0.75) * ((2 * Math.PI) / 3)) + 1;
 

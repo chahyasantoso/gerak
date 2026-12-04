@@ -26,6 +26,7 @@ const FUNCTIONS = [
   "path",
   "stagger",
   "backEase",
+  "cubicBezier",
   "springEase",
   "seeded",
   "mix",

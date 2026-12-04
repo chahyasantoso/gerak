@@ -29,6 +29,7 @@ import { findingOf, rounded, type Finding, type Pass } from "./finding.ts";
 import { spanCosts, type SpanCost } from "./frames.ts";
 import { heldOverTextIn } from "./held.ts";
 import { serve, type Served } from "./serve.ts";
+import { StallError } from "./stall.ts";
 import type { Browser } from "playwright-core";
 
 function isRecord(value: unknown): value is Record<string, unknown> {
@@ -156,6 +157,11 @@ export function parseScript(text: string): Script {
   if (settle !== undefined) script.settle = settle;
   if (jump !== undefined) script.jump = jump;
   if (near !== undefined) script.near = near;
+  const stall = optionalNumber(value.stall, "stall");
+  if (stall !== undefined) {
+    if (stall <= 0) throw new TypeError("gerak: the script's stall must be a number above 0");
+    script.stall = stall;
+  }
   const holdMs = optionalNumber(value.holdMs, "holdMs");
   const holdScroll = optionalNumber(value.holdScroll, "holdScroll");
   if (holdMs !== undefined) script.holdMs = holdMs;
@@ -351,8 +357,35 @@ function followedIn(session: Session): { elements: number; nodes: number } {
   return { elements, nodes };
 }
 
-/** One check at one viewport: the virtual passes decide `clean`; `real` adds an info-only session. */
+/** One check at one viewport: a page that stops answering is a report that is not clean. */
 async function runCheck(
+  browser: Browser,
+  url: string,
+  script: Script,
+  viewport?: Viewport,
+  options?: CheckOptions,
+): Promise<{ readonly report: CheckReport; readonly shots: readonly Shot[] }> {
+  try {
+    return await playCheck(browser, url, script, viewport, options);
+  } catch (error) {
+    if (!(error instanceof StallError)) throw error;
+    const report: CheckReport = {
+      clean: false,
+      followed: { elements: 0, nodes: 0, moved: 0 },
+      passes: [],
+      renderer: "none",
+      jumps: [],
+      settledOff: [],
+      findings: [],
+      info: [],
+      errors: [error.message],
+    };
+    return { report, shots: [] };
+  }
+}
+
+/** The virtual passes decide `clean`; `real` adds an info-only session. */
+async function playCheck(
   browser: Browser,
   url: string,
   script: Script,
@@ -522,6 +555,20 @@ async function runReplay(
   script: Script,
   viewport?: Viewport,
 ): Promise<ReplayReport> {
+  try {
+    return await playReplay(browser, url, script, viewport);
+  } catch (error) {
+    if (!(error instanceof StallError)) throw error;
+    return { same: false, frames: 0, differences: [error.message] };
+  }
+}
+
+async function playReplay(
+  browser: Browser,
+  url: string,
+  script: Script,
+  viewport?: Viewport,
+): Promise<ReplayReport> {
   const [first, again, half] = await Promise.all([
     virtualSession(browser, url, script, 60, viewport),
     virtualSession(browser, url, script, 60, viewport),
@@ -631,6 +678,8 @@ export async function renderPage(
     readonly loop?: boolean;
     readonly sheet?: string;
     readonly readyTimeoutMs?: number;
+    /** ms a call into the page may take before it counts as stopped; default 10000. */
+    readonly stall?: number;
   },
 ): Promise<RenderReport> {
   await mkdir(options.out, { recursive: true });

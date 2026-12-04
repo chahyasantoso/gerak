@@ -139,6 +139,39 @@ describe("E46: check and replay follow Three.js objects", () => {
     }
   });
 
+  it("reads a hidden object's differs from the raw pose opacity, ignoring custom keys", async () => {
+    const served = await serve(ROOT);
+    const browser = await launch();
+    try {
+      const page = await browser.newPage({ viewport: { width: 1280, height: 800 } });
+      await page.goto(new URL("test/tools/pages/three-reader.html", served.url).href, {
+        waitUntil: "networkidle",
+      });
+      const differs = await page.evaluate(() => {
+        const list: unknown = Reflect.get(globalThis, "__gerakReaders");
+        if (!Array.isArray(list)) return null;
+        const out: Record<string, boolean> = {};
+        for (const item of list) {
+          const read: unknown = Reflect.get(item, "read");
+          if (typeof read !== "function") continue;
+          const entries: unknown = Reflect.apply(read, item, [["nan", "custom"]]);
+          if (typeof entries !== "object" || entries === null) continue;
+          for (const [key, entry] of Object.entries(entries))
+            out[key.split("#")[0] ?? key] =
+              typeof entry === "object" &&
+              entry !== null &&
+              typeof Reflect.get(entry, "differs") === "string";
+        }
+        return out;
+      });
+      expect(differs).toEqual({ nan: false, custom: true });
+      await page.close();
+    } finally {
+      await browser.close();
+      await served.close();
+    }
+  });
+
   it("checkPage reports a jump on snap and is clean on ease", async () => {
     const script = parseScript(
       JSON.stringify({ three: ["cube"], bursts: [[["#go", 0]]], settle: 900 }),

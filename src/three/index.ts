@@ -1,2 +1,8 @@
 export { lensOf } from "./lens.ts";
-export { createThreeWriter, type ThreeView, type ThreeWriterOptions } from "./writer.ts";
+export { renderOnce, type RenderOnce } from "./render-once.ts";
+export {
+  createThreeWriter,
+  type ThreePropertyWriter,
+  type ThreeView,
+  type ThreeWriterOptions,
+} from "./writer.ts";

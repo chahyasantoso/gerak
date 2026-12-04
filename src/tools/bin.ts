@@ -25,7 +25,7 @@ const USAGE = `usage: gerak <render | replay | check | docs>
       --real adds a real-time session reported as info; --diagnostics adds frame counts,
       and with --real the real frame time per span of the scroll (tenths, or the script's spans)
   gerak replay <folder> <page> <script.json> [--sizes WxH,WxH]   play on virtual time at 60 and 30 fps; compare
-  gerak render <folder> <page> --ms <n> [--fps 30] [--out frames] [--size 1280x720] [--verify] [--loop] [--sheet sheet.png]
+  gerak render <folder> <page> --ms <n> [--fps 30] [--out frames] [--size 1280x720] [--verify] [--loop] [--sheet sheet.png] [--stall ms]
   gerak docs [name]    print the engine.md entry that defines name, or list the names`;
 
 const ENGINE_DOC = new URL("../../docs/engine.md", import.meta.url);
@@ -175,6 +175,7 @@ async function main(args: readonly string[]): Promise<number> {
         height,
         verify: hasFlag(args, "verify"),
         loop: hasFlag(args, "loop"),
+        ...(flag(args, "stall") === undefined ? {} : { stall: numberFlag(args, "stall", 0) }),
       };
       const report = await renderPage(
         folder,

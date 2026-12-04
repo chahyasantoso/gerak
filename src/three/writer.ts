@@ -27,6 +27,16 @@ export interface ThreeView {
 export interface ThreeWriterOptions {
   readonly render: () => void;
   readonly view?: ThreeView;
+  readonly custom?: Readonly<Record<string, ThreePropertyWriter>>;
+}
+
+/** Writes one custom pose key's finite value onto an object. */
+export type ThreePropertyWriter = (object: Object3D, value: number) => void;
+
+interface CustomRecord {
+  readonly first: number;
+  last: number;
+  carried: boolean;
 }
 
 interface ClonedMaterial {
@@ -45,8 +55,11 @@ interface ObjectState {
   readonly position: Vector3;
   readonly quaternion: Quaternion;
   readonly scale: Vector3;
-  readonly visible: boolean;
   readonly meshes: Map<Mesh, MeshRecord>;
+  readonly customs: Map<string, CustomRecord>;
+  shows: boolean;
+  hidden: boolean;
+  foundVisible: boolean;
   opacity: number;
   pose: Pose;
 }
@@ -166,9 +179,17 @@ function restoreOpacity(record: MeshRecord): void {
   }
 }
 
+/** Ends the writer's hide: puts back the `visible` it found, unless the page showed the object since. */
+function showAgain(object: Object3D, state: ObjectState): void {
+  if (!state.hidden) return;
+  state.hidden = false;
+  if (!object.visible) object.visible = state.foundVisible;
+}
+
 /** A writer for Three.js `Object3D`s: offsets from captured rest, clones materials for opacity,
  * removes on detach, and calls `render()` once per dirty flush. */
 export function createThreeWriter(options: ThreeWriterOptions): Writer<Object3D> {
+  const customNames = options.custom === undefined ? [] : Object.keys(options.custom);
   const states = new WeakMap<Object3D, ObjectState>();
   const owners = new WeakMap<Mesh, ObjectState>();
   const scratchEuler = new Euler(0, 0, 0, EULER_ORDER_3D);
@@ -216,7 +237,7 @@ export function createThreeWriter(options: ThreeWriterOptions): Writer<Object3D>
             if (ownBox(node, scratchBox)) box.union(scratchBox);
           });
         const drawn = projectedRect(box, lens, stage);
-        const shows = pose.opacity === undefined || pose.opacity > 0;
+        const shows = state?.shows ?? true;
         const inView =
           whole !== undefined &&
           rect.left + whole.minX < Math.min(rect.right, window.innerWidth) &&
@@ -267,14 +288,18 @@ export function createThreeWriter(options: ThreeWriterOptions): Writer<Object3D>
 
   return {
     write: (object: Object3D, pose: Pose) => {
+      const { custom } = options;
       let state = states.get(object);
       if (state === undefined) {
         state = {
           position: object.position.clone(),
           quaternion: object.quaternion.clone(),
           scale: object.scale.clone(),
-          visible: object.visible,
           meshes: new Map(),
+          customs: new Map(),
+          shows: true,
+          hidden: false,
+          foundVisible: true,
           opacity: 1,
           pose: {},
         };
@@ -285,6 +310,11 @@ export function createThreeWriter(options: ThreeWriterOptions): Writer<Object3D>
       }
 
       state.pose = { ...pose };
+      if (customNames.some((name) => Object.hasOwn(pose, name))) {
+        pose = { ...pose };
+        for (const name of customNames) delete pose[name];
+      }
+      state.shows = pose.opacity === undefined || pose.opacity > 0;
       const x = finiteOr(pose.x, 0);
       const y = finiteOr(pose.y, 0);
       const z = finiteOr(pose.z, 0);
@@ -328,7 +358,13 @@ export function createThreeWriter(options: ThreeWriterOptions): Writer<Object3D>
           }
           if (record !== undefined) applyOpacity(record, u);
         }
-        object.visible = state.visible && u !== 0;
+        if (u === 0) {
+          if (!state.hidden) {
+            state.foundVisible = object.visible;
+            state.hidden = true;
+            object.visible = false;
+          }
+        } else showAgain(object, state);
       } else {
         state.opacity = 1;
         for (const [mesh, record] of state.meshes) {
@@ -338,7 +374,32 @@ export function createThreeWriter(options: ThreeWriterOptions): Writer<Object3D>
             restoreOpacity(record);
           }
         }
-        object.visible = state.visible;
+        showAgain(object, state);
+      }
+
+      if (custom !== undefined) {
+        for (const name of customNames) {
+          const fn = custom[name];
+          if (fn === undefined) continue;
+          const value = state.pose[name];
+          const record = state.customs.get(name);
+          if (value === undefined) {
+            if (record !== undefined && record.carried) {
+              fn(object, record.first);
+              record.carried = false;
+              record.last = record.first;
+            }
+          } else if (Number.isFinite(value)) {
+            if (record === undefined) {
+              fn(object, value);
+              state.customs.set(name, { first: value, last: value, carried: true });
+            } else {
+              if (record.last !== value) fn(object, value);
+              record.carried = true;
+              record.last = value;
+            }
+          }
+        }
       }
 
       if (written !== undefined) written.add(object);
@@ -349,6 +410,7 @@ export function createThreeWriter(options: ThreeWriterOptions): Writer<Object3D>
       if (written !== undefined) written.delete(object);
       const state = states.get(object);
       if (state !== undefined) {
+        showAgain(object, state);
         for (const mesh of [...state.meshes.keys()]) release(mesh);
         states.delete(object);
       }

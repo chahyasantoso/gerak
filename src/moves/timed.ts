@@ -8,7 +8,7 @@ export interface EaseToParams {
   readonly to: Pose;
   /** How long it takes, in ms; above 0. */
   readonly ms: number;
-  /** A curve from `ease`, `backEase` or `springEase`, or any (u) => number; default `ease.cubicInOut`. */
+  /** A curve from `ease`, `backEase`, `springEase` or `cubicBezier`, or any (u) => number; default `ease.cubicInOut`. */
   readonly ease?: Ease;
 }
 
