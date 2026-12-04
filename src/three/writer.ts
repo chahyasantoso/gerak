@@ -310,7 +310,7 @@ export function createThreeWriter(options: ThreeWriterOptions): Writer<Object3D>
       }
 
       state.pose = { ...pose };
-      if (customNames.some((name) => name in pose)) {
+      if (customNames.some((name) => Object.hasOwn(pose, name))) {
         pose = { ...pose };
         for (const name of customNames) delete pose[name];
       }
