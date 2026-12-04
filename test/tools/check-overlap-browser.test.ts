@@ -29,7 +29,15 @@ describe("E61: a followed node held over text", () => {
     expect(report.clean).toBe(true);
   });
 
-  for (const which of ["allowNode", "allowText", "behind"]) {
+  it("gives none for an icon moving inside its own line of text", async () => {
+    const report = await checkPage(ROOT, page("inline"), followed("icon"));
+
+    expect(report.errors).toEqual([]);
+    expect(report.findings).toEqual([]);
+    expect(report.info.filter((f) => f.kind === "heldOverText")).toEqual([]);
+  });
+
+  for (const which of ["allowNode", "allowText", "behind", "behindQuiet"]) {
     it(`gives none when held but ${which}`, async () => {
       const report = await checkPage(ROOT, page(which), followed("mover"));
 

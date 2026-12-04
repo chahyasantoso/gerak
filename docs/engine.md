@@ -500,7 +500,7 @@ with no leading slash. Each command exits 0 when clean, and its check is enough:
   - `settledOff` lists the nodes whose settled place at the end of a burst differs by more than `near` between the
     slow and the overlapping pass. It is empty when only the overlapping pass plays.
   - `findings` are "drawn differs" and "held over text" findings, in the same shape.
-  - `info` holds leaving jumps, jumps and findings of the `--real` session, and states too short to be findings.
+  - `info` holds leaving jumps, the jumps of the `--real` session, and states too short to be findings.
   - `errors` hold page errors, probe and frame errors, each prefixed by its pass, and the coverage errors below.
   - `probes` is each probe's label with, per followed node, `x`, `y`, `width`, `height` (CSS px), `opacity`
     (multiplied by its ancestors' on the DOM) and `hidden`.
@@ -533,8 +533,8 @@ with no leading slash. Each command exits 0 when clean, and its check is enough:
     `data-gerak-allow-overlap` on either element.
   - A state seen at one read only (a drawn-differs read, a hold within `holdMs` and `holdScroll`) is `info`, not a
     finding.
-- **`--real`** adds one real-time session at the overlapping timing. Its jumps and findings are `info`, its page
-  errors `realErrors`; it never decides `clean`.
+- **`--real`** adds one real-time session at the overlapping timing. Its jumps are `info`, its page
+  errors, or the error that stopped it, `realErrors`; it plays after the virtual passes and never decides `clean`.
 - **`--diagnostics`** adds `diagnostics`. With `--real` it also reports the frame cost per span of the scroll, in
   `diagnostics.real.spans`: each tenth of the scroll range, or the element each `spans` selector names (the span
   its box holds at the viewport's middle). A span has `span`, `frames`, `medianMs`, `p95Ms` and `over33` (frames

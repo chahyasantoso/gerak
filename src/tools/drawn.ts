@@ -1,28 +1,16 @@
-import type { Finding, Pass } from "./commands.ts";
+import { findingOf, type Finding, type Pass } from "./finding.ts";
 import type { Drawn, Frame } from "./page.ts";
 
-/** Rounds to `step`, dropping float noise and `-0`. */
-export function rounded(value: number, step: number): number {
-  const result = Math.round(value / step) * step;
-  const fixed = Number(result.toFixed(2));
-  return Object.is(fixed, -0) ? 0 : fixed;
-}
-
 function differsFinding(key: string, entry: Drawn, frame: Frame, pass: Pass): Finding {
-  return {
-    kind: "drawnDiffers",
+  return findingOf(
+    "drawnDiffers",
     pass,
-    node: key,
-    box: {
-      x: rounded(entry.x - entry.width / 2, 0.1),
-      y: rounded(entry.y - entry.height / 2, 0.1),
-      width: rounded(entry.width, 0.1),
-      height: rounded(entry.height, 0.1),
-    },
-    at: frame.t,
-    scrollY: frame.scrollY ?? 0,
-    detail: entry.differs ?? "",
-  };
+    key,
+    entry,
+    frame.t,
+    frame.scrollY ?? 0,
+    entry.differs ?? "",
+  );
 }
 
 /** Each continuous run of reads in which a key's drawn state differs from its written pose: a run of

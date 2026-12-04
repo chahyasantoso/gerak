@@ -24,8 +24,13 @@ function frames(reads: readonly [number, number, readonly string[]][]): Frame[] 
     scrollY,
     scrollRange: 1000,
     drawn: { a: ENTRY },
-    covers: texts.length === 0 ? {} : { a: texts },
+    covers: texts.length === 0 ? {} : { a: texts.map((name) => ({ id: idOf(name), name })) },
   }));
+}
+
+/** Each text name stands for one element, by a fixed id. */
+function idOf(name: string): number {
+  return [TITLE, BODY].indexOf(name);
 }
 
 describe("heldOverTextIn: a followed node covering text, held across reads", () => {
@@ -67,6 +72,21 @@ describe("heldOverTextIn: a followed node covering text, held across reads", () 
     expect(info).toEqual([]);
     expect(findings.map((f) => f.detail)).toEqual([
       `held over ${TITLE} for 50 ms, 8% of the scroll`,
+    ]);
+  });
+
+  it("sums the scroll travelled read to read, so down and back counts both ways", () => {
+    const { findings } = heldOverTextIn(
+      frames([
+        [0, 0, [TITLE]],
+        [30, 40, [TITLE]],
+        [60, 0, [TITLE]],
+      ]),
+      "overlapping",
+      {},
+    );
+    expect(findings.map((f) => f.detail)).toEqual([
+      `held over ${TITLE} for 60 ms, 8% of the scroll`,
     ]);
   });
 

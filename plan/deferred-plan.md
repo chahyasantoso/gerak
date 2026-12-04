@@ -58,6 +58,7 @@ Built items keep their row; git and the pull request hold their spec. Build-next
 | D33 | Agents do not find what `gerak` has: agent skills instead of one long document | plan only | Build next: [skills-plan.md](skills-plan.md) |
 | D34 | `check` passes motion that is smooth but wrong | plan only | Build next: [check-plan.md](check-plan.md) (derived rules; `expect` later) |
 | D35 | The browser `check` sees only DOM boxes and `createThreeWriter` | plan only | Build next: [check-plan.md](check-plan.md) (first) |
+| D36 | A writer's reader stays registered for the page's life | plan only | On a brief |
 
 Build order: [check-plan.md](check-plan.md), then [writers-plan.md](writers-plan.md), then
 [skills-plan.md](skills-plan.md).
@@ -123,6 +124,20 @@ Status:
 
 - [x] `engine.md` (Timeline) states it and the way to leave a scene.
 - [ ] Built when a reel needs it.
+
+### D36: a writer's reader stays registered for the page's life
+
+`createDomWriter`, `createCanvasWriter` and `createThreeWriter` with `view` each register a reader on
+`globalThis`, and nothing removes it, so a page that drops a writer keeps its reader, the canvas or camera it
+holds, and its reads in every `check` frame.
+
+- **Case for.** A page that rebuilds its engine (a route change, hot reload) keeps reading the old writers.
+- **Case against.** Pages so far build one engine for their life; a writer has no `dispose` to hang it on.
+- **Trigger.** A page that rebuilds its engine and shows stale reads or held memory.
+
+Status:
+
+- [ ] Built when a page rebuilds its engine.
 
 ## Limits
 

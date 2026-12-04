@@ -4,6 +4,7 @@ import { dirname, join } from "node:path";
 import {
   contactSheet,
   DEFAULT_VIEWPORT,
+  DEFAULTS,
   differences,
   frameCount,
   jumps,
@@ -23,14 +24,12 @@ import {
   type Viewport,
 } from "./page.ts";
 import { coverageOf } from "./coverage.ts";
-import { drawnDiffersIn, rounded } from "./drawn.ts";
+import { drawnDiffersIn } from "./drawn.ts";
+import { findingOf, rounded, type Finding, type Pass } from "./finding.ts";
 import { spanCosts, type SpanCost } from "./frames.ts";
 import { heldOverTextIn } from "./held.ts";
 import { serve, type Served } from "./serve.ts";
 import type { Browser } from "playwright-core";
-
-/** The px a settled place may move before it differs, unless the script's `near` says otherwise. */
-const DEFAULT_NEAR = 8;
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null;
@@ -173,24 +172,7 @@ export function parseScript(text: string): Script {
   return script;
 }
 
-/** A pass `check` plays: slow and overlapping on virtual time decide `clean`; real is info only. */
-export type Pass = "slow" | "overlapping" | "real";
-
-export interface Finding {
-  readonly kind: "jump" | "drawnDiffers" | "heldOverText";
-  readonly pass: Pass;
-  readonly node: string;
-  /** The node's drawn box, top-left and size, in viewport CSS px. */
-  readonly box: {
-    readonly x: number;
-    readonly y: number;
-    readonly width: number;
-    readonly height: number;
-  };
-  readonly at: number;
-  readonly scrollY: number;
-  readonly detail: string;
-}
+export type { Finding, Pass } from "./finding.ts";
 
 export interface PassDiagnostics {
   readonly frames: number;
@@ -237,20 +219,15 @@ export interface SizedReport<R> {
 const LISTED_JUMPS = 20;
 
 function jumpFinding(jump: Jump, pass: Pass): Finding {
-  return {
-    kind: "jump",
+  return findingOf(
+    "jump",
     pass,
-    node: jump.name,
-    box: {
-      x: rounded(jump.box.x, 0.1),
-      y: rounded(jump.box.y, 0.1),
-      width: rounded(jump.box.width, 0.1),
-      height: rounded(jump.box.height, 0.1),
-    },
-    at: jump.at,
-    scrollY: jump.scrollY,
-    detail: `moved ${jump.px} px in one frame${jump.leaving ? " while leaving" : ""}`,
-  };
+    jump.name,
+    jump.centred,
+    jump.at,
+    jump.scrollY,
+    `moved ${jump.px} px in one frame${jump.leaving ? " while leaving" : ""}`,
+  );
 }
 
 function settledOffOf(session: Session, reference: Session, near: number): string[] {
@@ -382,12 +359,20 @@ async function runCheck(
   viewport?: Viewport,
   options?: CheckOptions,
 ): Promise<{ readonly report: CheckReport; readonly shots: readonly Shot[] }> {
-  const [overlapping, slow, real] = await Promise.all([
+  const [overlapping, slow] = await Promise.all([
     virtualSession(browser, url, script, 60, viewport),
     needsSlow(script) ? virtualSession(browser, url, script, 60, viewport, true) : undefined,
-    options?.real === true ? realSession(browser, url, script, false, viewport) : undefined,
   ]);
-  const limit = script.jump ?? 40;
+  // The real session plays alone, after the virtual passes, so its frame times are its own.
+  let real: Session | undefined;
+  let realStopped: string | undefined;
+  if (options?.real === true)
+    try {
+      real = await realSession(browser, url, script, false, viewport);
+    } catch (error) {
+      realStopped = `the real session stopped: ${error instanceof Error ? error.message : String(error)}`;
+    }
+  const limit = script.jump ?? DEFAULTS.jump;
   const played: { readonly pass: Pass; readonly session: Session }[] = [
     { pass: "overlapping", session: overlapping },
   ];
@@ -415,7 +400,7 @@ async function runCheck(
     .slice(0, LISTED_JUMPS)
     .map(({ jump, pass }) => jumpFinding(jump, pass));
   const settledOff =
-    slow === undefined ? [] : settledOffOf(overlapping, slow, script.near ?? DEFAULT_NEAR);
+    slow === undefined ? [] : settledOffOf(overlapping, slow, script.near ?? DEFAULTS.near);
   const coverage = coverageOf(
     script,
     played.map((entry) => entry.session),
@@ -444,6 +429,7 @@ async function runCheck(
     errors,
   };
   if (real !== undefined) report.realErrors = real.errors;
+  else if (realStopped !== undefined) report.realErrors = [realStopped];
   const probes = probesOf(overlapping);
   if (probes !== undefined) report.probes = probes;
   if (options?.diagnostics === true) {
@@ -514,7 +500,7 @@ export interface ReplayReport {
 /** Px apart two frame rates may place a followed node: `near` when a step is live input, else 0.5. */
 export function frameRateTolerance(script: Script): number {
   const live = script.bursts.some((burst) => burst.some((step) => isLiveInput(step)));
-  return live ? (script.near ?? DEFAULT_NEAR) : 0.5;
+  return live ? (script.near ?? DEFAULTS.near) : 0.5;
 }
 
 /** Whether a step's events reach the page with the frames it draws, so their timing differs by frame rate. */

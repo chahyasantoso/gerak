@@ -1,3 +1,4 @@
+import { HIDDEN_OPACITY } from "../core/reader.ts";
 import {
   Box3,
   Euler,
@@ -234,7 +235,7 @@ export function createThreeWriter(options: ThreeWriterOptions): Writer<Object3D>
           width: drawn === undefined ? 0 : drawn.maxX - drawn.minX,
           height: drawn === undefined ? 0 : drawn.maxY - drawn.minY,
           opacity,
-          hidden: chainHidden || drawn === undefined || !p.visible,
+          hidden: chainHidden || drawn === undefined || !p.visible || opacity < HIDDEN_OPACITY,
           pose,
           surface,
           ...(differs === undefined ? {} : { differs }),

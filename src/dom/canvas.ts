@@ -1,3 +1,4 @@
+import { HIDDEN_OPACITY } from "../core/reader.ts";
 import { registerReader, type Pose, type ReaderEntry, type Writer } from "../core/index.ts";
 import { clamp } from "../moves/math/numbers.ts";
 
@@ -70,7 +71,7 @@ export function createCanvasWriter<N extends object>(
       width: drawn.width,
       height: drawn.height,
       opacity,
-      hidden: !shown || opacity < 0.05,
+      hidden: !shown || opacity < HIDDEN_OPACITY,
       pose: { ...pose },
       surface: canvas,
     };

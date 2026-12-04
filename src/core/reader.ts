@@ -3,6 +3,9 @@ import type { Pose } from "./types.ts";
 /** Global key holding the list of page-side readers for `gerak check`, `replay` and probes. */
 export const READERS = "__gerakReaders";
 
+/** A node drawn at an opacity below this reads hidden, for every reader and the page check. */
+export const HIDDEN_OPACITY = 0.05;
+
 /** How one written node is drawn, as its writer reads it. */
 export interface ReaderEntry {
   /** Centre of the drawn box, in viewport CSS px. */

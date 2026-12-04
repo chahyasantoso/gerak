@@ -29,6 +29,23 @@
       #card.front {
         z-index: 2;
       }
+      #card.quiet {
+        pointer-events: none;
+      }
+      #line {
+        position: absolute;
+        left: 20px;
+        top: 460px;
+        margin: 0;
+        font-size: 20px;
+        line-height: 24px;
+      }
+      #icon {
+        display: inline-block;
+        width: 16px;
+        height: 16px;
+        background: #f59e0b;
+      }
       #para {
         margin: 0;
         font-size: 20px;
@@ -67,6 +84,7 @@
     <h2 id="title">Reef life above the coral shelf</h2>
     <div id="card"><p id="para">Corals grow slowly in warm shallow water.</p></div>
     <div id="mover"></div>
+    <p id="line">Read the tide <span id="icon"></span> before the shelf drops away.</p>
     <canvas id="stage"></canvas>
     <script type="module">
       import { createEngine } from "gerak";
@@ -74,13 +92,16 @@
       import { easeTo } from "gerak/moves";
 
       // `case`: held (the mover rests on the paragraph), pass (it crosses it within one frame),
-      // allowNode / allowText (held, allowed), behind (held under the card), canvas (a particle on the title).
+      // allowNode / allowText (held, allowed), behind (held under the card), behindQuiet (under a card
+      // that takes no pointer events), inline (an icon moving inside its own line), canvas (a particle on the title).
       const which = new URLSearchParams(location.search).get("case") ?? "held";
       const mover = document.getElementById("mover");
       if (which === "allowNode") mover.setAttribute("data-gerak-allow-overlap", "");
       if (which === "allowText")
         document.getElementById("para").setAttribute("data-gerak-allow-overlap", "");
-      if (which === "behind") document.getElementById("card").classList.add("front");
+      if (which === "behind" || which === "behindQuiet")
+        document.getElementById("card").classList.add("front");
+      if (which === "behindQuiet") document.getElementById("card").classList.add("quiet");
 
       if (which === "canvas") {
         const canvas = document.getElementById("stage");
@@ -98,6 +119,11 @@
         const fish = engine.element({ name: "fish" }, { x: 300, y: 340 });
         engine.draw();
         fish.run(easeTo, { to: { x: 640, y: 54 }, ms: 100 });
+      } else if (which === "inline") {
+        const engine = createEngine({ clock: createFrameClock(), writer: createDomWriter() });
+        const icon = engine.element(document.getElementById("icon"), { x: 0 });
+        engine.draw();
+        icon.run(easeTo, { to: { x: 6 }, ms: 100 });
       } else {
         const engine = createEngine({ clock: createFrameClock(), writer: createDomWriter() });
         const node = engine.element(mover, { y: 0 });

@@ -1,4 +1,4 @@
-import { rounded } from "./drawn.ts";
+import { rounded } from "./finding.ts";
 import type { Frame } from "./page.ts";
 
 /** The frame cost of one span of the scroll, in ms rounded to 0.1. */

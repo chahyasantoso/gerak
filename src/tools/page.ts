@@ -1,7 +1,8 @@
+import type { Centred } from "./finding.ts";
 import type { SpanBox } from "./frames.ts";
 import { jumpsIn, type JumpStep } from "./jumps.ts";
 import type { Browser, CDPSession, Page } from "playwright-core";
-import { READERS } from "../core/reader.ts";
+import { HIDDEN_OPACITY, READERS } from "../core/reader.ts";
 
 export type Step =
   | { readonly kind: "click"; readonly selector: string; readonly after: number }
@@ -38,6 +39,15 @@ export interface Script {
   readonly spans?: readonly string[];
 }
 
+/** Every script default, in one place. */
+export const DEFAULTS = {
+  settle: 2500,
+  jump: 40,
+  near: 8,
+  holdMs: 300,
+  holdScroll: 0.05,
+} as const;
+
 export interface Place {
   readonly x: number;
   readonly y: number;
@@ -59,6 +69,12 @@ export interface Drawn extends Place {
 /** Where each followed element's centre is, by its name. */
 export type Seen = Record<string, Place>;
 
+/** A text element a followed node covers: `id` is the element's for the session, `name` its tag and words. */
+export interface CoveredText {
+  readonly id: number;
+  readonly name: string;
+}
+
 export interface Frame {
   readonly t: number;
   /** The shown followed centres; jumps read these only. */
@@ -66,8 +82,8 @@ export interface Frame {
   readonly scrollY?: number;
   /** Every followed element and node, shown or not; virtual sessions read it. */
   readonly drawn?: Readonly<Record<string, Drawn>>;
-  /** Per followed key, the names of the text elements it covers; virtual sessions read it. */
-  readonly covers?: Readonly<Record<string, readonly string[]>>;
+  /** Per followed key, the text elements it covers; virtual sessions read it. */
+  readonly covers?: Readonly<Record<string, readonly CoveredText[]>>;
   /** scrollHeight − clientHeight of the page at this read. */
   readonly scrollRange?: number;
   /** scrollY plus half the viewport height; real sessions read it. */
@@ -193,8 +209,9 @@ export const READ = `(() => {
       const style = getComputedStyle(node);
       const own = Number(style.opacity);
       if (Number.isFinite(own)) opacity *= own;
-      if (style.display === "none" || style.visibility === "hidden" || own < 0.05) shown = false;
+      if (style.display === "none" || style.visibility === "hidden") shown = false;
     }
+    if (opacity < ${HIDDEN_OPACITY}) shown = false;
     return { shown, opacity };
   };
   const surfaceOf = (surface) =>
@@ -260,6 +277,17 @@ export const READ = `(() => {
     return seen;
   };
   const allowed = (element) => element.closest("[data-gerak-allow-overlap]") !== null;
+  const textIds = new WeakMap();
+  let nextTextId = 0;
+  const textId = (element) => {
+    let id = textIds.get(element);
+    if (id === undefined) {
+      id = nextTextId;
+      nextTextId += 1;
+      textIds.set(element, id);
+    }
+    return id;
+  };
   const textName = (element, text) => {
     const words = text.replace(/\\s+/g, " ").trim();
     const short = words.length > 24 ? words.slice(0, 24) + "\\u2026" : words;
@@ -292,20 +320,34 @@ export const READ = `(() => {
         right = Math.max(right, r.right); bottom = Math.max(bottom, r.bottom);
       }
       if (right <= left || bottom <= top) continue;
-      out.push({ element, left, top, right, bottom, name: textName(element, words) });
+      out.push({
+        element, left, top, right, bottom, id: textId(element), name: textName(element, words),
+      });
     }
     return out;
   };
+  const hittable = (element) => {
+    const prior = element.style.getPropertyValue("pointer-events");
+    const priority = element.style.getPropertyPriority("pointer-events");
+    element.style.setProperty("pointer-events", "auto", "important");
+    return () => {
+      if (prior === "") element.style.removeProperty("pointer-events");
+      else element.style.setProperty("pointer-events", prior, priority);
+    };
+  };
+  // Both elements take hits for the call, so pointer-events: none on either leaves the order true.
   const above = (surface, element, x, y) => {
-    const prior = surface.style.getPropertyValue("pointer-events");
-    const priority = surface.style.getPropertyPriority("pointer-events");
-    surface.style.setProperty("pointer-events", "auto", "important");
+    const restoreSurface = hittable(surface);
     let list;
     try {
-      list = document.elementsFromPoint(x, y);
+      const restoreText = hittable(element);
+      try {
+        list = document.elementsFromPoint(x, y);
+      } finally {
+        restoreText();
+      }
     } finally {
-      if (prior === "") surface.style.removeProperty("pointer-events");
-      else surface.style.setProperty("pointer-events", prior, priority);
+      restoreSurface();
     }
     const node = list.indexOf(surface);
     const text = list.findIndex((at) => at === element || at.contains(element));
@@ -322,7 +364,7 @@ export const READ = `(() => {
       const left = e.x - e.width / 2, top = e.y - e.height / 2;
       const right = left + e.width, bottom = top + e.height;
       for (const text of list) {
-        if (allowed(text.element)) continue;
+        if (allowed(text.element) || text.element.contains(surface)) continue;
         const w = Math.min(right, text.right) - Math.max(left, text.left);
         const h = Math.min(bottom, text.bottom) - Math.max(top, text.top);
         if (w <= 0 || h <= 0) continue;
@@ -330,7 +372,7 @@ export const READ = `(() => {
         if (w * h < smaller / 2) continue;
         const x = Math.max(left, text.left) + w / 2, y = Math.max(top, text.top) + h / 2;
         if (!above(surface, text.element, x, y)) continue;
-        (covers[key] ??= []).push(text.name);
+        (covers[key] ??= []).push({ id: text.id, name: text.name });
       }
     }
     return covers;
@@ -433,7 +475,8 @@ function toDrawn(value: unknown): Record<string, Drawn> {
       typeof width !== "number" ||
       typeof height !== "number" ||
       typeof opacity !== "number" ||
-      typeof hidden !== "boolean"
+      typeof hidden !== "boolean" ||
+      (from !== "follow" && from !== "track")
     )
       continue;
     const place: Drawn = {
@@ -444,7 +487,7 @@ function toDrawn(value: unknown): Record<string, Drawn> {
       opacity,
       hidden,
       leaving: leaving === true,
-      from: from === "follow" ? "follow" : "track",
+      from,
     };
     drawn[name] = typeof differs === "string" ? { ...place, differs } : place;
   }
@@ -475,12 +518,17 @@ function toDrawnFrames(value: unknown): Frame[] {
   return frames;
 }
 
-function toCovers(value: unknown): Record<string, readonly string[]> {
-  const covers: Record<string, readonly string[]> = {};
+function toCovers(value: unknown): Record<string, readonly CoveredText[]> {
+  const covers: Record<string, readonly CoveredText[]> = {};
   if (!isRecord(value)) return covers;
-  for (const [key, names] of Object.entries(value))
-    if (Array.isArray(names))
-      covers[key] = names.filter((name): name is string => typeof name === "string");
+  for (const [key, texts] of Object.entries(value)) {
+    if (!Array.isArray(texts)) continue;
+    const list: CoveredText[] = [];
+    for (const text of texts)
+      if (isRecord(text) && typeof text.id === "number" && typeof text.name === "string")
+        list.push({ id: text.id, name: text.name });
+    covers[key] = list;
+  }
   return covers;
 }
 
@@ -547,21 +595,16 @@ export interface Jump {
   readonly px: number;
   readonly at: number;
   readonly leaving: boolean;
-  /** The scroll and the drawn box at the frame the jump lands on; the box is 0 by 0 when unread. */
+  /** The scroll and the drawn box, by its centre, at the frame the jump lands on; 0 by 0 when unread. */
   readonly scrollY: number;
-  readonly box: {
-    readonly x: number;
-    readonly y: number;
-    readonly width: number;
-    readonly height: number;
-  };
+  readonly centred: Centred;
 }
 
 interface FrameStep extends JumpStep {
   readonly at: number;
   readonly leaving: boolean;
   readonly scrollY: number;
-  readonly box: Jump["box"];
+  readonly centred: Centred;
 }
 
 /** The jumps of followed elements by `jumpsIn`, each step allowed `limit` px per 1/60 s plus the scroll
@@ -590,16 +633,14 @@ export function jumps(frames: readonly Frame[], limit: number): Jump[] {
       const drawn = after.drawn?.[name];
       const width = drawn?.width ?? 0;
       const height = drawn?.height ?? 0;
-      const box = { x: now.x - width / 2, y: now.y - height / 2, width, height };
-      const scrollY = after.scrollY ?? 0;
       steps.push({
         size: px,
         frameLength,
         allowed,
         at: after.t,
         leaving: now.leaving,
-        scrollY,
-        box,
+        scrollY: after.scrollY ?? 0,
+        centred: { x: now.x, y: now.y, width, height },
       });
       stepped.add(name);
     }
@@ -616,7 +657,7 @@ export function jumps(frames: readonly Frame[], limit: number): Jump[] {
           at: Math.round(step.at),
           leaving: step.leaving,
           scrollY: Math.round(step.scrollY),
-          box: step.box,
+          centred: step.centred,
         });
     }
   return found.sort((a, b) => a.at - b.at);
@@ -810,7 +851,7 @@ export async function realSession(
       followOf(script),
     ]);
     await page.waitForTimeout(1000);
-    const settle = script.settle ?? 2500;
+    const settle = script.settle ?? DEFAULTS.settle;
     const settled: Seen[] = [];
     let settleStart = 0;
     for (const burst of script.bursts) {
@@ -946,7 +987,7 @@ export async function virtualSession(
         },
       ]),
     );
-    const settle = script.settle ?? 2500;
+    const settle = script.settle ?? DEFAULTS.settle;
     let at = 0;
     for (const burst of script.bursts) {
       for (const step of burst) {

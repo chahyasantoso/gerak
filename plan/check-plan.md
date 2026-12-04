@@ -38,8 +38,8 @@ Backlog entries: `deferred-plan.md` D20, D28, D32, D34, D35.
 ### How `check` runs (D32)
 
 - **Virtual time decides `clean`.** The slow and overlapping passes play on virtual time at 60 fps, each step at its
-  own time, read after every frame. Real-time play is gone from the gate; `--real` adds one real-time session whose
-  findings are reported as info and its page errors as `realErrors`.
+  own time, read after every frame. Real-time play is gone from the gate; `--real` adds one real-time session, played after
+  them, whose jumps are reported as info and whose page errors, or the error that stopped it, as `realErrors`.
 - **No duplicate pass.** The slow pass plays only when a click, hover or scroll step has `after` above 0; otherwise
   it would equal the overlapping pass. The report lists the passes played. Probes and frames are taken in the
   overlapping pass.
@@ -69,7 +69,7 @@ Backlog entries: `deferred-plan.md` D20, D28, D32, D34, D35.
 - **Persistence.** "Drawn differs" needs the state on two reads in a row, and "held over text" beyond `holdMs` or
   `holdScroll`; a shorter run is reported as info. A jump stays a one-frame finding by its own rule.
 - **In view.** A Three.js object's drawn box is its visible descendants' geometry, so a group whose meshes are all
-  hidden reads hidden; `visible` false under a shown pose differs only while its whole box is in the viewport.
+  hidden reads hidden; `visible` false under a shown pose differs only while its box is in the viewport.
 
 ### Frame cost on the real clock (D20)
 

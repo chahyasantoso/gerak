@@ -1,3 +1,4 @@
+import { HIDDEN_OPACITY } from "../core/reader.ts";
 import {
   registerReader,
   type Clock,
@@ -123,8 +124,9 @@ function readDom(node: Element, record: DomRecord): ReaderEntry {
     const own = Number(style.opacity);
     if (Number.isFinite(own)) opacity *= own;
     if (style.display === "none") undisplayed = true;
-    if (style.display === "none" || style.visibility === "hidden" || own < 0.05) shown = false;
+    if (style.display === "none" || style.visibility === "hidden") shown = false;
   }
+  if (opacity < HIDDEN_OPACITY) shown = false;
   const style = getComputedStyle(node);
   const reasons: string[] = [];
   const wrote = record.styled.opacity;
