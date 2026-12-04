@@ -93,6 +93,22 @@ describe("kick", () => {
     const moving = start({ x: 0 }, { x: -100 });
     expect(speedAt(kick, 0, moving, { speed: { x: 400 } }, "x")).toBeCloseTo(300, 0);
   });
+
+  it("E72: settles on `rest` when given, so a knock on a knock still ringing comes back to it", () => {
+    const ringing = start({ y: -0.2 }, { y: 3 });
+    const knock = { speed: { y: -0.9 }, rest: { y: 0 } };
+    const end = endOf(kick, ringing, knock);
+    expect(at(kick, 0, ringing, knock)).toEqual({ y: -0.2 });
+    expect(at(kick, end - 1, ringing, knock)).toEqual({ y: 0 });
+    expect(
+      at(kick, endOf(kick, ringing, { speed: { y: -0.9 } }) - 1, ringing, { speed: { y: -0.9 } }),
+    ).toEqual({ y: -0.2 });
+  });
+
+  it("ignores `rest` keys it does not kick", () => {
+    const end = endOf(kick, from, { ...params, rest: { x: 5 } });
+    expect(at(kick, end - 1, from, { ...params, rest: { x: 5 } })).toEqual({ rotate: 4 });
+  });
 });
 
 describe("easeTo", () => {
@@ -169,6 +185,9 @@ describe("bad params", () => {
   it("refuse numbers that are not finite, instead of drawing NaN", () => {
     expect(() => springTo(0, from, { to: { x: Number.NaN } }, NO_WORLD)).toThrow(RangeError);
     expect(() => kick(0, from, { speed: { x: Number.POSITIVE_INFINITY } }, NO_WORLD)).toThrow(
+      RangeError,
+    );
+    expect(() => kick(0, from, { speed: { x: 1 }, rest: { x: Number.NaN } }, NO_WORLD)).toThrow(
       RangeError,
     );
     expect(() => easeTo(0, from, { to: { x: Number.NaN }, ms: 100 }, NO_WORLD)).toThrow(RangeError);

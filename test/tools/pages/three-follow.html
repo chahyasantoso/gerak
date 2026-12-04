@@ -105,11 +105,12 @@
               xs.push(p.x);
               ys.push(p.y);
             }
-        // The reader's point is the centre of the drawn box, in viewport CSS px.
+        // The reader's point is the centre of the drawn box, in viewport CSS px; the cube is the
+        // writer's first write, so it reads as `cube#1`.
         return {
           x: rect.left + (Math.min(...xs) + Math.max(...xs)) / 2,
           y: rect.top + (Math.min(...ys) + Math.max(...ys)) / 2,
-          key: `${cube.name}#${cube.id}`,
+          key: `${cube.name}#1`,
         };
       };
     </script>

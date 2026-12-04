@@ -62,6 +62,10 @@ Built items keep their row; git and the pull request hold their spec. Build-next
 | D37 | A page that busy-waits on the frozen `performance.now()` hangs the page tools and leaves a renderer spinning | `engine.md` (Checking a page) | Built ([writers-plan.md](writers-plan.md), `E71`) |
 | D38 | A time value that pauses and resumes with its elapsed time kept | plan only | On a brief |
 | D39 | A motion module fed by `scrollValue` trails the scroll by one frame | `gerak` skill (scroll reference) | On a brief |
+| D40 | A 3D object's drawn box counts a shadow catcher under it | plan only | On a brief |
+| D41 | A `kick` on a `kick` still ringing settles away from rest | `engine.md` (Moves, `kick`'s `rest`) | Built (`E72`) |
+| D42 | The Three.js reader keys an object by its Three.js id, which a loader assigns in arrival order | `engine.md` (3D, View) | Built (`E73`) |
+| D43 | A px point on a world plane under a tilted camera: `unproject3d` takes a depth along the view | `engine.md` (3D), `gerak` skill (3d reference) | Fact |
 
 Every plan named here is built; the items left wait on their trigger.
 
@@ -73,6 +77,11 @@ a frame scrub, built on `gerak` with no change to `gerak`. Its 37 findings rows 
 that need nothing from `gerak`: `playwright-core` is already an optional peer dependency, and lazy asset loading, a
 memory-bounded decode window, a 2D caustic canvas, a buoyant-rise `Move` and a mesh handed between two canvases are
 the site's own job. Decisions by the owner, 2026-12-04.
+
+## From the cookie site
+
+D40–D43 come from the Warm Batch cookie site (`C:\Data\dev\gerak-cookie`, `findings.md`), a rebuild of motion5's
+cookie piece on `gerak`: a Three.js scroll site with a jar builder. D41–D43 are the owner's, 2026-12-04.
 
 ## On a brief
 
@@ -169,6 +178,20 @@ Status:
 
 - [x] The scroll reference of the `gerak` skill states the lag.
 - [ ] Built when a page shows it.
+
+### D40: a 3D object's drawn box counts a shadow catcher under it
+
+The Three.js reader's box is `Box3.setFromObject`, so a `ShadowMaterial` disc parented to a jar makes the jar read about
+three times its width, and "held over text" fires on text the jar never covers.
+
+- **Case for.** A shadow catcher under each object is a common way to ground a 3D object on a page.
+- **Case against.** A page can keep the catcher outside the object's node, copying its matrix each render; the cookie
+  site does this in about 8 lines.
+- **Trigger.** A second page whose findings come from a shadow-only mesh.
+
+Status:
+
+- [ ] Built when the trigger is met: the reader leaves meshes that draw only shadows out of the box.
 
 ## Limits
 

@@ -123,7 +123,7 @@ const nudge = (t, start, { by, ms }) => (t > ms ? null : { x: start.pose.x + by 
 - **`springTo`** `{ to, stiffness?, damping? }`. Springs each property of `to` there, from where it is and as fast as it is moving. `to`: Where each named property goes. `stiffness`: Pull towards the target per second squared, per unit away; above 0. Default 170. `damping`: Drag on the speed per second; above 0. Default 26.
 - **`easeTo`** `{ to, ms, ease? }`. Eases each property of `to` there over `ms`, from where it is; it sets its own speed. `ms`: How long it takes, in ms; above 0. `ease`: A curve from `ease`, `backEase`, `springEase` or `cubicBezier`, or any (u) => number; default `ease.cubicInOut`.
 - **`arc`** `{ to, ms, height }`. Travels to `to` over `ms` along a path lifted by `height`, leaving at the speed it had and arriving at rest. It always moves `y`, so it takes `y` over even when `to` has none. `to`: Where each named property goes; a `y` left out stays where it is, but the path still lifts. `height`: How far the path's middle sits off the straight line toward negative `y`, in `y`'s units: up on the DOM; a Three.js lift, `y` up, is a negative height.
-- **`kick`** `{ speed, stiffness?, damping? }`. Adds `speed` to each named property's speed and springs it back to where it began: a knock that rings and settles, for an `add` lane or on top of a pose at rest. `speed`: Units per second added to each property's speed; the spring brings it back to where it began.
+- **`kick`** `{ speed, rest?, stiffness?, damping? }`. Adds `speed` to each named property's speed and springs it back to where it began, or to `rest`: a knock that rings and settles, for an `add` lane or on top of a pose at rest. `speed`: Units per second added to each property's speed; the spring brings it back to where it began. `rest`: Where a kicked property settles instead of where it began, so a knock on a knock still ringing lands on it. Keys not in `speed` are ignored.
 - **`shift`** `{ by, stiffness?, damping? }`. Adds `by` to `x` and `y` at the start and springs each back to 0, keeping the speed it had. `by`: Offset in px added to `x` and/or `y` at the start, then sprung back to 0.
 - **`throwOut`** `{ vx, vy, ms, gravity?, spin?, fade? }`. Flies off from where it is with its own speed plus `vx`, `vy`, falling under gravity, turning by `spin` and fading out, over `ms`: an exit for `remove`. `vx`: Speed added to the element's own in x, in px per second. `vy`: Speed added to the element's own in y, in px per second; up is negative. `ms`: How long the throw lasts, in ms; above 0. `gravity`: Pull down in px per second squared; default 1200. `spin`: Turn in degrees per second, added to the element's own; default none. `fade`: Whether opacity falls to 0 over the throw; default true.
 - **`follow`** `{ target, offset?, ms?, props? }`. Joins `target`'s pose plus `offset` over `ms`, from where the element is and as fast as it moves, then stays on it through every re-aim of the target. It never ends; for a clock run, not a value. `target`: The element to follow. `offset`: Added to the target's pose, including any difference between the two elements' layout places. `ms`: How long the catch takes, in ms; 0 or more. Default 200. `props`: The properties followed; default `x` and `y`.
@@ -288,7 +288,8 @@ scroll.cross(0.5, (direction) => (direction === "forward" ? openPanel() : closeP
     clears it without a pose change, so call `render()` after `renderer.setSize(...)`.
   - **View:** with `view: { camera, canvas }`, the writer registers a reader (`registerReader`): `gerak check` and
     `gerak replay` follow written objects by `name` at their world position projected onto the canvas in CSS px,
-    keyed `name#id`, and skip them while hidden, behind the camera, or detached.
+    keyed `name#n` (`n` counts first writes, so a model loaded in another order keeps its key), and skip them
+    while hidden, behind the camera, or detached.
 - `renderOnce(render)` from `gerak/three` returns a writer that writes nothing, plus a bound `mark()`, so
   `render: frame.mark` works. Its `flush` calls `render()` once when `mark` ran since the last flush. Writers sharing a
   renderer take `render: frame.mark`, a `watch` that sets a uniform calls `frame.mark()`, and the page puts the frame
@@ -327,6 +328,10 @@ scroll.cross(0.5, (direction) => (direction === "forward" ? openPanel() : closeP
   `unproject3d(place(node, canvas), lensOf(camera), stage, depth)` is the world point drawn at the node's centre,
   `depth` along the view. Every depth draws there; `depth` from `project3d(restPos, lens, stage)` puts the point as far
   from the camera as the object's rest. Subtract the object's rest position (when parented to the scene) for its pose.
+  `depth` runs along the view, not to a world plane: under a tilted camera, one depth used for several px points puts
+  all but one off the plane they stand on. To land on a plane such as `z = 0`, take `q = unproject3d(point, lens,
+  stage, 1)` and go along the ray from the lens `c` (its `x`, `y`, `z`, each default 0) through `q`:
+  `t = c.z / (c.z - q.z)` gives the point `c + (q - c) * t`.
   `viewSize3d(lens, stage, depth).unitsPerPx` times a node's px size is its size in world units.
 - **A fixed canvas under a scrolling page** (the browser, not `gerak`; headless checks show none of these):
   - Size the renderer, camera and `stage` from `document.documentElement.clientWidth` and `clientHeight` or the

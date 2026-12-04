@@ -1,0 +1,54 @@
+<!doctype html>
+<html>
+  <head>
+    <style>
+      body {
+        margin: 0;
+      }
+      #stage {
+        display: block;
+        width: 400px;
+        height: 300px;
+      }
+    </style>
+    <script type="importmap">
+      {
+        "imports": {
+          "three": "/node_modules/three/build/three.module.js",
+          "gerak": "/dist/core/index.js",
+          "gerak/three": "/dist/three/index.js"
+        }
+      }
+    </script>
+  </head>
+  <body>
+    <canvas id="stage"></canvas>
+    <script type="module">
+      import * as THREE from "three";
+      import { createEngine, createManualClock } from "gerak";
+      import { createThreeWriter } from "gerak/three";
+
+      // Two objects named "lid", left and right. With ?flip=1 the right one is made first, so
+      // Three.js gives the two the opposite ids, as a loader finishing in another order does.
+      const canvas = document.getElementById("stage");
+      const camera = new THREE.PerspectiveCamera(45, 400 / 300, 0.1, 100);
+      camera.position.set(0, 0, 6);
+      const scene = new THREE.Scene();
+      const lid = (x) => {
+        const mesh = new THREE.Mesh(new THREE.BoxGeometry(), new THREE.MeshBasicMaterial());
+        mesh.name = "lid";
+        mesh.position.x = x;
+        scene.add(mesh);
+        return mesh;
+      };
+      const flip = new URLSearchParams(location.search).has("flip");
+      const right = flip ? lid(1.5) : undefined;
+      const left = lid(-1.5);
+      const writer = createThreeWriter({ render: () => {}, view: { camera, canvas } });
+      const engine = createEngine({ clock: createManualClock(0), writer });
+      engine.element(left, {});
+      engine.element(right ?? lid(1.5), {});
+      engine.draw();
+    </script>
+  </body>
+</html>
