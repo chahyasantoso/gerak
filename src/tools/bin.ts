@@ -1,5 +1,6 @@
 #!/usr/bin/env node
 import { readFile } from "node:fs/promises";
+import { resolve } from "node:path";
 import {
   type CheckOptions,
   checkPage,
@@ -12,13 +13,14 @@ import {
 import { closestNames, docEntries, docEntry } from "./docs.ts";
 import { checkMotion, parseMotionScript } from "./motion.ts";
 import type { Viewport } from "./page.ts";
+import { checkSkills, installSkills } from "./skills.ts";
 
 const MOTION_MODULE = /\.(?:m?js|ts)$/;
 
-const COMMANDS = ["render", "replay", "check", "docs"] as const;
+const COMMANDS = ["render", "replay", "check", "docs", "skills"] as const;
 type Command = (typeof COMMANDS)[number];
 
-const USAGE = `usage: gerak <render | replay | check | docs>
+const USAGE = `usage: gerak <render | replay | check | docs | skills>
   gerak check <motion.js|.mjs|.ts> <script.json>   play the motion module on numbers; report jumps, settle and frame rate
   gerak check <folder> <page> <script.json> [--sizes WxH,WxH] [--sheet sheet.png] [--real] [--diagnostics]
       play on virtual time, overlapping and (when a step waits) slow; report jumps
@@ -26,7 +28,9 @@ const USAGE = `usage: gerak <render | replay | check | docs>
       and with --real the real frame time per span of the scroll (tenths, or the script's spans)
   gerak replay <folder> <page> <script.json> [--sizes WxH,WxH]   play on virtual time at 60 and 30 fps; compare
   gerak render <folder> <page> --ms <n> [--fps 30] [--out frames] [--size 1280x720] [--verify] [--loop] [--sheet sheet.png] [--stall ms]
-  gerak docs [name]    print the engine.md entry that defines name, or list the names`;
+  gerak docs [name]    print the engine.md entry that defines name, or list the names
+  gerak skills [--dir <path>] [--check]   install the agent skills into .claude/skills; --check lists each
+      installed file that differs, is missing or is extra, and exits 1 when there is any`;
 
 const ENGINE_DOC = new URL("../../docs/engine.md", import.meta.url);
 
@@ -35,6 +39,7 @@ const BOOLEAN_FLAGS: ReadonlySet<string> = new Set([
   "--loop",
   "--real",
   "--diagnostics",
+  "--check",
 ]);
 
 function isCommand(word: string | undefined): word is Command {
@@ -124,6 +129,17 @@ async function main(args: readonly string[]): Promise<number> {
       );
       console.error(`gerak: no entry for ${folder}; closest: ${closest.join(", ")}`);
       return 1;
+    }
+    case "skills": {
+      if (folder !== undefined) break;
+      const dir = resolve(flag(args, "dir") ?? ".claude/skills");
+      if (!hasFlag(args, "check")) {
+        for (const path of await installSkills(dir)) console.log(`wrote ${path}`);
+        return 0;
+      }
+      const differences = await checkSkills(dir);
+      for (const difference of differences) console.log(`${difference.kind} ${difference.path}`);
+      return differences.length === 0 ? 0 : 1;
     }
     case "check": {
       if (folder === undefined || page === undefined) break;

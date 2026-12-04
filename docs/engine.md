@@ -598,6 +598,8 @@ with no leading slash. Each command exits 0 when clean, and its check is enough:
   browser delivers those events with the frames it draws. It takes `--sizes` too.
 - A custom writer makes its nodes followable with `registerReader` (3D, `registerReader`).
 - `npx gerak docs <name>` prints the entry that defines `name` again; `npx gerak docs` lists the names.
+- `npx gerak skills` installs the agent skills into `.claude/skills` (`--dir` for another folder); `--check` exits 1
+  when an installed one differs.
 
 Virtual time covers `performance.now()` and animation frames, which is all gerak reads; timers, `Date.now()` and CSS
 animations stay on real time.
