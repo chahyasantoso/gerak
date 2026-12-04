@@ -15,7 +15,7 @@ framework) answers the same problem by seeking instead of playing, failing a swe
 finding seen once, and checking layout without a file.
 
 Built in this order: the reader (D35), then how `check` runs and reports (D32), then the derived rules (D34).
-Backlog entries: `deferred-plan.md` D28, D32, D34, D35.
+Backlog entries: `deferred-plan.md` D20, D28, D32, D34, D35.
 
 ## Decisions
 
@@ -56,6 +56,13 @@ Backlog entries: `deferred-plan.md` D28, D32, D34, D35.
 - **Persistence.** "Drawn differs" and "held over text" need the state to hold across reads; a state seen at one
   read only is reported as info. A jump stays a one-frame finding by its own rule.
 
+### Frame cost on the real clock (D20)
+
+`check --real --diagnostics` reports, from its real-time session on the launch's renderer, the frame time per span of
+the scroll (each tenth of the range, or each element named in `spans`): median and 95th percentile in ms, and the
+frames over 1/30 s. It replaces the reef site's own probe (`tools/probe-sections.mjs`) and `longestGap`. It never
+decides `clean`: real frame cost depends on the machine.
+
 ### `replay` and live input (D28)
 
 `replay` compares 60 and 30 fps exactly, except for scripts with scroll or hover steps, where a difference under
@@ -71,6 +78,7 @@ times (`engine.md`, Same calls, same frames).
 | E59 | A script matching nothing at load is an error naming its selectors and names; a page whose followed nodes only scroll with the page is an error; a page moving one followed node is not. | `tools` | `check-coverage-browser.test.ts` |
 | E60 | Each fixture (a Three.js object hidden by `visible` under a shown pose, a DOM node whose opacity CSS overrides, `display: none` under a shown pose) gives one "drawn differs" finding with name, box, time and scroll; the same pages without the conflict give none; a conflict at one read only is info. | `tools`, each writer's reader | `check-drawn-browser.test.ts` |
 | E61 | A followed node held over a paragraph beyond `holdMs` gives one "held over text" finding; passing over it within one read gives none; `data-gerak-allow-overlap` on either element gives none. | `tools` | `check-overlap-browser.test.ts` |
+| E70 | With `--real --diagnostics`, a fixture page that burns 40 ms a frame inside one scroll span reports that span's median above 33 ms and the other spans below it; without `--diagnostics` no frame times appear, and they never change `clean`. | `tools` | `check-frames-browser.test.ts` |
 | E62 | `replay` of a page smoothing a scroll value is clean at 60 and 30 fps when differences stay under `near`; a time-driven page is still compared exactly and a 1 px difference is reported. | `tools` | `replay-input-browser.test.ts` |
 
 ## Out of scope
@@ -93,4 +101,5 @@ is not a reason to ship; look at the sheet.
 - [ ] E58–E59 runs, report and coverage.
 - [ ] E60–E61 derived rules.
 - [ ] E62 replay tolerance.
+- [ ] E70 frame cost on the real clock.
 - [ ] The reef site's `checks/smoke.json` names its nodes and `check` is run on it as the acceptance case.

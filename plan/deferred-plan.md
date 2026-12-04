@@ -42,8 +42,8 @@ Built items keep their row; git and the pull request hold their spec. Build-next
 | D17 | `gerak check` may report a jump when a sticky element unpins | plan only | Not reproduced |
 | D18 | No tool reads poses or takes frames after script steps (motion5's `probe`, `frames`) | `engine.md` (Checking a page) | Built ([PR #15](https://github.com/chahyasantoso/gerak/pull/15), `E47`) |
 | D19 | No tool lists an element's running moves (motion5's `read`) | plan only | Measure first |
-| D20 | No tool measures dropped frames on the real clock (motion5's `fps`) | plan only | Measure first |
-| D21 | `gerak check` reports jumps the scroll explains when frames are slow or the scroll is fast | `engine.md` (Checking a page) | Built ([PR #21](https://github.com/chahyasantoso/gerak/pull/21), `E49`); the cookie re-run is still to do |
+| D20 | No tool measures dropped frames on the real clock (motion5's `fps`) | plan only | Build next: [check-plan.md](check-plan.md) |
+| D21 | `gerak check` reports jumps the scroll explains when frames are slow or the scroll is fast | `engine.md` (Checking a page) | Built ([PR #21](https://github.com/chahyasantoso/gerak/pull/21), `E49`) |
 | D22 | Shader uniforms and material values as pose keys on Three.js objects | plan only | Build next: [writers-plan.md](writers-plan.md) |
 | D23 | A side effect that runs when a value changes, and a time value for shaders | plan only | Build next: [writers-plan.md](writers-plan.md) |
 | D24 | A `cubic-bezier` ease | plan only | Build next: [writers-plan.md](writers-plan.md) |
@@ -302,10 +302,13 @@ motion5's `read` printed each element's moves, one line per property. In the coo
 - **Case for.** Answers "what is moving this, and from where" from the live page instead of the source.
 - **Case against.** D16's `engine.md` facts may answer the same question for less.
 - **Trigger.** A measure the owner asks for shows an agent still reading `gerak`'s source or probing why a pose moves.
+- **Met once.** On the reef site a worker read `gerak/dist/three/writer.js` to learn why the octopus stayed hidden
+  (D25). `check-plan.md`'s "drawn differs from written" rule (`E60`) answers that question from the report, so this
+  waits for an agent reading the source after `E60` is built.
 
 Status:
 
-- [ ] Decided by the next measure the owner asks for.
+- [ ] Decided by the next measure after `E60`.
 
 ### D20: dropped frames on the real clock (motion5's `fps`)
 
@@ -315,8 +318,10 @@ none measures real frame cost.
 - **Case for.** D10 (compositor hand-off) and D12 (composing idle elements) both wait for exactly this measure.
 - **Case against.** No brief has shown a dropped frame yet.
 - **Trigger.** When D10 or D12 is taken up.
+- **Met.** The reef site wrote its own probe (`tools/probe-sections.mjs`: serves the build and reports frame ms per
+  section). With the GPU launch and `--real` in `check-plan.md`, it is a small addition there (`E70`).
 
 Status:
 
-- [ ] Built when D10 or D12 needs its measure.
+- [x] Moved to `check-plan.md` (owner, 2026-12-04).
 

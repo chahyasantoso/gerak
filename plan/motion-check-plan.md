@@ -181,7 +181,7 @@ checking by hand, and cannot be gamed by timing. Each point below is how that is
 6. **It is faithful to the page only if the page uses the module.** That cannot be proved from numbers: the page
    imports the module and wires events to it, and a `--sheet` frame shows the wiring works. The docs say so plainly.
 7. **It pays for itself.** It is right only when an agent using it costs less than plain and scores at least as well.
-   The cookie re-run decides that (Status).
+   No re-run is planned to measure that (owner, 2026-12-04).
 
 ## Out of scope
 
@@ -202,5 +202,6 @@ checking by hand, and cannot be gamed by timing. Each point below is how that is
 - [x] E51–E54, E56: `motion.ts` with its tests and the fixture modules; the reference cookie module
   (`test/tools/motion/cookie-motion.mjs`) is clean and each broken variant is found by its finding.
 - [x] E55: the CLI form (the reference cookie script runs in about 0.4 s), and the docs.
-- [ ] The cookie re-run, one arm at a time: plain, and `gerak` with the motion check.
-- [ ] Decided from it: whether the browser `check` keeps its real-time sessions.
+- [x] The cookie re-run: dropped (owner, 2026-12-04).
+- [x] Whether the browser `check` keeps its real-time sessions: decided without it, in `check-plan.md` (no real-time
+  session in the gate).
