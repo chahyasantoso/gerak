@@ -20,3 +20,4 @@ Current project state only. Replace stale entries rather than append history.
 ## Next in line
 
 - **Next session:** the cookie re-run, one arm at a time (plain, and `gerak` with the motion check), per `plan/motion-check-plan.md` Status; the last re-run lost to plain on cost (185 and 235 against 87) and score (11/12 against 12/12), mostly to false jump reports from the browser `check`. Then decide from it whether the browser `check` keeps its real-time sessions.
+- **Decided since (2026-12-04), from the reef site's findings:** the browser `check` keeps no real-time session in its gate; `plan/check-plan.md` (`E57`–`E62`), then `plan/writers-plan.md` (`E63`–`E68`), then `plan/skills-plan.md` (`E69`). `plan/deferred-plan.md` is now the backlog (D1–D35).
