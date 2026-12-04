@@ -45,6 +45,16 @@ async function openTabs(browser: Awaited<ReturnType<typeof launch>>) {
   };
 }
 
+// The renderer ends with the close; a short poll allows the browser to report it.
+async function tabsGone(browser: Awaited<ReturnType<typeof launch>>) {
+  let seen = await openTabs(browser);
+  for (let i = 0; i < 10 && (seen.renderers > 0 || seen.pages > 0); i += 1) {
+    await new Promise((resolve) => setTimeout(resolve, 100));
+    seen = await openTabs(browser);
+  }
+  return seen;
+}
+
 describe("E71: a page that stops answering", () => {
   it(
     "ends check not clean, naming the pass, burst, step and time",
@@ -157,12 +167,16 @@ describe("E71: a page that stops answering", () => {
           (caught: unknown) => caught,
         );
         const ms = Date.now() - started;
-        const after = await openTabs(browser);
+        const after = await tabsGone(browser);
 
         expect(error).toBeInstanceOf(StallError);
         expect(ms).toBeLessThan(WITHIN);
         expect(before).toEqual({ renderers: 0, pages: 0 });
         expect(after).toEqual({ renderers: 0, pages: 0 });
+        await expect(
+          virtualSession(browser, url, { ...script(), stall: 0 }, 60),
+        ).rejects.toBeInstanceOf(RangeError);
+        expect(await tabsGone(browser)).toEqual({ renderers: 0, pages: 0 });
       } finally {
         await browser.close();
         await served.close();
@@ -170,6 +184,28 @@ describe("E71: a page that stops answering", () => {
     },
     TEST_MS,
   );
+
+  it(
+    "reports the stall when only one of the parallel passes spins",
+    async () => {
+      const slowOnly = script({ bursts: [[{ click: "#boom", after: 100 }]] });
+      const report = await checkPage(ROOT, page("late"), slowOnly);
+
+      expect(report.clean).toBe(false);
+      expect(report.errors).toHaveLength(1);
+      expect(report.errors[0]).toMatch(
+        /in the slow pass, at burst 0, step 0 \(click\), time 300 ms/,
+      );
+    },
+    TEST_MS,
+  );
+
+  it("ends a page that spins while loading as a stall, not a navigation timeout", async () => {
+    const report = await checkPage(ROOT, page("load"), script());
+
+    expect(report.clean).toBe(false);
+    expect(report.errors[0]).toMatch(/stopped answering for 30000 ms/);
+  }, 60_000);
 
   it(
     "leaves a page that answers alone, and a check after a stalled one runs clean",

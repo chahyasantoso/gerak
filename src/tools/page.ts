@@ -2,7 +2,7 @@ import type { Centred } from "./finding.ts";
 import type { SpanBox } from "./frames.ts";
 import { jumpsIn, type JumpStep } from "./jumps.ts";
 import type { Browser, CDPSession, Page } from "playwright-core";
-import { guardTab, type Guard, type Position } from "./stall.ts";
+import { DEFAULT_STALL, guardTab, type Guard, type Position } from "./stall.ts";
 import { HIDDEN_OPACITY, READERS } from "../core/reader.ts";
 
 export type Step =
@@ -49,7 +49,7 @@ export const DEFAULTS = {
   near: 8,
   holdMs: 300,
   holdScroll: 0.05,
-  stall: 10_000,
+  stall: DEFAULT_STALL,
 } as const;
 
 export interface Place {
@@ -689,7 +689,7 @@ async function open(
   viewport: Viewport = DEFAULT_VIEWPORT,
   readyTimeoutMs: number | undefined,
   pass: string,
-  stall: number,
+  stall: number | undefined,
 ): Promise<[Page, string[], Guard]> {
   const { page, guard } = await guardTab(browser, () => browser.newPage({ viewport }), pass, stall);
   const errors: string[] = [];
@@ -705,7 +705,7 @@ async function open(
   return [page, errors, guard];
 }
 
-/** playwright's own limit for a navigation, which a page may take without being stalled. */
+/** A navigation may take this long before it counts as stalled, as under playwright's own limit. */
 const NAVIGATION_MS = 30_000;
 
 /** Opens the page and waits until network, fonts, and window.__gerakReady promises settle. */
@@ -716,11 +716,11 @@ async function loaded(
   errors: string[],
   readyTimeoutMs = 15_000,
 ): Promise<void> {
-  await guard.call(() => page.goto(url, { waitUntil: "networkidle" }), NAVIGATION_MS);
   await guard.call(
-    () => page.evaluate(() => document.fonts.ready.then(() => undefined)),
-    NAVIGATION_MS,
+    () => page.goto(url, { waitUntil: "networkidle", timeout: 0 }),
+    Math.max(guard.stall, NAVIGATION_MS),
   );
+  await guard.call(() => page.evaluate(() => document.fonts.ready.then(() => undefined)));
   const result = await guard.call(
     () =>
       page.evaluate(async (timeoutMs) => {
@@ -752,7 +752,7 @@ async function loaded(
         }
         return { timedOut: false, failures };
       }, readyTimeoutMs),
-    readyTimeoutMs,
+    guard.stall + readyTimeoutMs,
   );
   if (result.timedOut) {
     throw new Error(
@@ -763,8 +763,14 @@ async function loaded(
 }
 
 /** The centre of an element in the current viewport; throws if missing or outside the viewport. */
-async function targetCentre(page: Page, selector: string): Promise<readonly [number, number]> {
-  const box = await page.locator(selector).first().boundingBox();
+async function targetCentre(
+  page: Page,
+  guard: Guard,
+  selector: string,
+): Promise<readonly [number, number]> {
+  // A page that spins ends the probe as a stall; a target that never appears waits `stall` ms, then playwright's timeout.
+  await guard.call(() => page.evaluate(() => 1));
+  const box = await page.locator(selector).first().boundingBox({ timeout: guard.stall });
   if (box === null) throw new Error(`gerak: nothing to target at ${selector}`);
   const x = box.x + box.width / 2;
   const y = box.y + box.height / 2;
@@ -855,9 +861,6 @@ function slowWait(step: Step, settle: number): number {
   return waitsInSlow(step) ? settle : step.after;
 }
 
-/** How long locating a click or hover target may take; playwright waits that long for an element to appear. */
-const CLICKABLE_MS = 30_000;
-
 /** Plays the script in real time, reading the followed elements on every animation frame; `slow`
  * spaces every step by the settle time, so nothing overlaps. */
 export async function realSession(
@@ -874,7 +877,7 @@ export async function realSession(
     viewport,
     undefined,
     "real",
-    script.stall ?? DEFAULTS.stall,
+    script.stall,
   );
   try {
     const began = Date.now();
@@ -896,17 +899,17 @@ export async function realSession(
         guard.mark({ burst, step: index, kind: step.kind, time: Date.now() - began });
         switch (step.kind) {
           case "click": {
-            const [x, y] = await guard.call(() => targetCentre(page, step.selector), CLICKABLE_MS);
+            const [x, y] = await targetCentre(page, guard, step.selector);
             await guard.call(() => page.mouse.click(x, y));
             break;
           }
           case "hover": {
-            const [x, y] = await guard.call(() => targetCentre(page, step.selector), CLICKABLE_MS);
+            const [x, y] = await targetCentre(page, guard, step.selector);
             await guard.call(() => page.mouse.move(x, y));
             break;
           }
           case "scroll": {
-            await guard.call(() => scrollReal(page, step.to, step.ms), step.ms);
+            await guard.call(() => scrollReal(page, step.to, step.ms), guard.stall + step.ms);
             break;
           }
           case "probe":
@@ -971,7 +974,7 @@ export async function virtualSession(
     viewport,
     undefined,
     slow ? "slow" : "overlapping",
-    script.stall ?? DEFAULTS.stall,
+    script.stall,
   );
   try {
     const renderer = await guard.call(() =>
@@ -1060,12 +1063,12 @@ export async function virtualSession(
         await guard.call(() => callPage(page, "__gerakTime", [at, false]));
         switch (step.kind) {
           case "click": {
-            const [x, y] = await guard.call(() => targetCentre(page, step.selector), CLICKABLE_MS);
+            const [x, y] = await targetCentre(page, guard, step.selector);
             await guard.call(() => page.mouse.click(x, y));
             break;
           }
           case "hover": {
-            const [x, y] = await guard.call(() => targetCentre(page, step.selector), CLICKABLE_MS);
+            const [x, y] = await targetCentre(page, guard, step.selector);
             await guard.call(() => page.mouse.move(x, y));
             break;
           }
@@ -1214,7 +1217,7 @@ export async function render(
     browser,
     () => browser.newPage({ viewport: { width: options.width, height: options.height } }),
     "render",
-    options.stall ?? DEFAULTS.stall,
+    options.stall,
   );
   const errors: string[] = [];
   page.on("pageerror", (error) => errors.push(String(error)));

@@ -33,8 +33,9 @@
         const start = performance.now();
         while (performance.now() < start + 100) {}
       };
+      if (mode === "load") spin();
       document.getElementById("boom").addEventListener("click", () => {
-        if (mode === "click") spin();
+        if (mode === "click" || (mode === "late" && performance.now() >= 250)) spin();
       });
       const frame = (now) => {
         box.style.transform = `translate(${Math.min(now, 300) / 3}px, 0px)`;

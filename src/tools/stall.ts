@@ -35,81 +35,79 @@ export class StallError extends Error {
 export type Position = Omit<StallWhere, "pass">;
 
 export interface Guard {
+  /** The ms a call into the page may take. */
+  readonly stall: number;
   /** Records where the session is; a stall error carries the last position. */
   mark(position: Position): void;
-  /** Runs `run`; past `stall` ms plus `extraMs` without an answer, closes the tab and throws a `StallError`. */
-  call<T>(run: () => Promise<T>, extraMs?: number): Promise<T>;
+  /** Runs `run`; with no answer in `deadline` ms (default `stall`), closes the tab and throws a `StallError`. */
+  call<T>(run: () => Promise<T>, deadline?: number): Promise<T>;
   /** Closes the tab, unless a stall closed it. */
   close(): Promise<void>;
 }
 
-const SETTLE_POLL_MS = 50;
-const GONE_WAIT_MS = 2000;
+/** The ms a call into the page may take when the script does not say. */
+export const DEFAULT_STALL = 10_000;
 
-async function rendererPids(session: CDPSession): Promise<number[]> {
-  const { processInfo } = await session.send("SystemInfo.getProcessInfo");
-  return processInfo.filter((info) => info.type === "renderer").map((info) => info.id);
-}
-
-/**
- * Takes the tab's target id and renderer process while the page still answers. The tab is closed
- * through the browser, which ends a renderer that is busy in script; a renderer that outlives the
- * close is killed by its process id.
- */
+/** Opens a tab and guards it; a stall closes the tab through the browser, which ends a renderer busy in script. */
 export async function guardTab(
   browser: Browser,
   open: () => Promise<Page>,
   pass: string,
-  stall: number,
+  given: number | undefined,
 ): Promise<{ readonly page: Page; readonly guard: Guard }> {
+  const stall = given ?? DEFAULT_STALL;
+  if (!Number.isFinite(stall) || stall <= 0)
+    throw new RangeError("gerak: stall must be a number of ms above 0");
   const control = await browser.newBrowserCDPSession();
-  const before = new Set(await rendererPids(control));
-  const page = await open();
-  const own = await page.context().newCDPSession(page);
-  const { targetInfo } = await own.send("Target.getTargetInfo");
-  const mine = (await rendererPids(control)).filter((pid) => !before.has(pid));
+  let page: Page | undefined;
+  try {
+    page = await open();
+    const own = await page.context().newCDPSession(page);
+    const { targetInfo } = await own.send("Target.getTargetInfo");
+    return { page, guard: makeGuard(control, targetInfo.targetId, page, pass, stall) };
+  } catch (error) {
+    await page?.close().catch(() => {});
+    await control.detach().catch(() => {});
+    throw error;
+  }
+}
+
+function makeGuard(
+  control: CDPSession,
+  targetId: string,
+  page: Page,
+  pass: string,
+  stall: number,
+): Guard {
   let position: Position = {};
   let stalled: StallError | undefined;
   let closed = false;
 
   const end = async (): Promise<void> => {
-    await control.send("Target.closeTarget", { targetId: targetInfo.targetId }).catch(() => {});
-    const until = Date.now() + GONE_WAIT_MS;
-    let left = mine;
-    while (left.length > 0 && Date.now() < until) {
-      const alive = new Set(await rendererPids(control).catch(() => []));
-      left = left.filter((pid) => alive.has(pid));
-      if (left.length > 0) await new Promise((r) => setTimeout(r, SETTLE_POLL_MS));
-    }
-    for (const pid of left) {
-      try {
-        process.kill(pid);
-      } catch {
-        // already gone
-      }
-    }
+    await control.send("Target.closeTarget", { targetId }).catch(() => {});
     await control.detach().catch(() => {});
   };
 
   const guard: Guard = {
+    stall,
     mark(next) {
       position = next;
     },
-    call<T>(run: () => Promise<T>, extraMs = 0): Promise<T> {
+    call<T>(run: () => Promise<T>, deadline = stall): Promise<T> {
       if (stalled !== undefined) return Promise.reject(stalled);
       const pending = run();
       return new Promise<T>((resolve, reject) => {
         let late = false;
         const timer = setTimeout(() => {
           late = true;
-          stalled = new StallError({ pass, ...position }, stall);
-          const error = stalled;
+          const error = new StallError({ pass, ...position }, deadline);
+          stalled = error;
           closed = true;
           end().then(
             () => reject(error),
             () => reject(error),
           );
-        }, stall + extraMs);
+        }, deadline);
         pending.then(
           (value) => {
             clearTimeout(timer);
@@ -129,5 +127,5 @@ export async function guardTab(
       await control.detach().catch(() => {});
     },
   };
-  return { page, guard };
+  return guard;
 }
