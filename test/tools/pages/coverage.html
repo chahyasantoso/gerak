@@ -1,0 +1,43 @@
+<!doctype html>
+<html>
+  <head>
+    <meta charset="utf-8" />
+    <style>
+      body {
+        margin: 0;
+        height: 2400px;
+        background: #0f172a;
+      }
+      #flow {
+        margin: 200px 0 0 60px;
+        width: 80px;
+        height: 80px;
+        background: #38bdf8;
+      }
+      #pinned {
+        position: fixed;
+        top: 40px;
+        left: 300px;
+        width: 80px;
+        height: 80px;
+        background: #f59e0b;
+      }
+    </style>
+  </head>
+  <body>
+    <div id="flow"></div>
+    <div id="pinned"></div>
+    <script type="module">
+      import { createEngine } from "/dist/core/index.js";
+      import { createDomWriter, createFrameClock } from "/dist/dom/index.js";
+      import { easeTo } from "/dist/moves/index.js";
+
+      // Both nodes are written once and stay; with `?move`, the pinned node eases 200 px right.
+      const engine = createEngine({ clock: createFrameClock(), writer: createDomWriter() });
+      engine.element(document.getElementById("flow"), { x: 0 });
+      const pinned = engine.element(document.getElementById("pinned"), { x: 0 });
+      engine.draw();
+      if (location.search.includes("move")) pinned.run(easeTo, { to: { x: 200 }, ms: 400 });
+    </script>
+  </body>
+</html>

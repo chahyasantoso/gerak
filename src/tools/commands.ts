@@ -22,6 +22,7 @@ import {
   type Step,
   type Viewport,
 } from "./page.ts";
+import { coverageOf } from "./coverage.ts";
 import { serve, type Served } from "./serve.ts";
 import type { Browser } from "playwright-core";
 
@@ -180,7 +181,7 @@ export interface PassDiagnostics {
 
 export interface CheckReport {
   readonly clean: boolean;
-  /** The most `track` elements and `follow` nodes any frame matched; `moved` is not counted yet. */
+  /** The most `track` elements and `follow` nodes any frame matched, and how many followed keys moved. */
   readonly followed: { readonly elements: number; readonly nodes: number; readonly moved: number };
   readonly passes: readonly Pass[];
   readonly renderer: string;
@@ -192,6 +193,8 @@ export interface CheckReport {
   readonly info: readonly Finding[];
   /** Page, probe and frame errors, each prefixed by its pass. */
   readonly errors: readonly string[];
+  /** Page errors of the real-time session, when it played; never decides `clean`. */
+  readonly realErrors?: readonly string[];
   readonly probes?: Readonly<Record<string, Readonly<Record<string, ProbeEntry>>>>;
   readonly sheet?: string;
   readonly diagnostics?: Partial<Record<Pass, PassDiagnostics>>;
@@ -404,7 +407,12 @@ async function runCheck(
     .slice(0, LISTED_JUMPS)
     .map(({ jump, pass }) => jumpFinding(jump, pass));
   const settledOff = slow === undefined ? [] : settledOffOf(overlapping, slow, script.near ?? 8);
-  const followed = { ...followedIn(overlapping), moved: 0 };
+  const coverage = coverageOf(
+    script,
+    played.map((entry) => entry.session),
+  );
+  errors.push(...coverage.errors);
+  const followed = { ...followedIn(overlapping), moved: coverage.moved };
   if (slow !== undefined) {
     const more = followedIn(slow);
     followed.elements = Math.max(followed.elements, more.elements);
@@ -412,11 +420,7 @@ async function runCheck(
   }
   const findings: Finding[] = [];
   const clean =
-    errors.length === 0 &&
-    listed.length === 0 &&
-    settledOff.length === 0 &&
-    findings.length === 0 &&
-    followed.elements + followed.nodes > 0;
+    errors.length === 0 && listed.length === 0 && settledOff.length === 0 && findings.length === 0;
   const report: { -readonly [K in keyof CheckReport]: CheckReport[K] } = {
     clean,
     followed,
@@ -431,6 +435,7 @@ async function runCheck(
     info,
     errors,
   };
+  if (real !== undefined) report.realErrors = real.errors;
   const probes = probesOf(overlapping);
   if (probes !== undefined) report.probes = probes;
   if (options?.diagnostics === true) {

@@ -25,6 +25,9 @@ describe("gerak check: the clicks played slow and overlapping", () => {
     const report = await checkPage(ROOT, "test/tools/pages/smooth.html", nothing);
 
     expect(report.followed).toEqual({ elements: 0, nodes: 0, moved: 0 });
+    expect(report.errors).toEqual([
+      "nothing followed at load: track selector `[data-none]` matched no node",
+    ]);
     expect(report.clean).toBe(false);
   });
 

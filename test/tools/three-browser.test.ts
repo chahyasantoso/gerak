@@ -42,8 +42,10 @@ describe("E38: a page with a Three.js scene", () => {
     const checked = await checkPage(ROOT, THREE_PAGE, script);
     const replayed = await replayPage(ROOT, THREE_PAGE, script);
 
-    expect(checked.errors).toEqual([]);
-    expect(checked.clean).toBe(true);
+    // The page only holds its followed slot still: no page error, only the coverage error.
+    expect(checked.errors).toEqual([
+      "no followed node moved: clean would only mean no page errors",
+    ]);
     expect(replayed.differences).toEqual([]);
     expect(replayed.same).toBe(true);
   });
@@ -169,7 +171,8 @@ describe("E46: check and replay follow Three.js objects", () => {
       }),
     );
     const report = await checkPage(ROOT, "test/tools/pages/three-follow.html", script);
-    expect(report.clean).toBe(true);
-    expect(report.followed).toMatchObject({ elements: 1, nodes: 0 });
+    // Only the still button is followed, so the cube's move is not seen.
+    expect(report.errors).toEqual(["no followed node moved: clean would only mean no page errors"]);
+    expect(report.followed).toMatchObject({ elements: 1, nodes: 0, moved: 0 });
   });
 });

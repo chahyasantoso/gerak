@@ -138,7 +138,7 @@ describe("E47: probe and frame steps in check", () => {
     const script = parseScript(
       JSON.stringify({
         three: ["cube", "ghost"],
-        bursts: [[{ probe: "start" }]],
+        bursts: [[{ probe: "start" }, ["#go", 0]]],
         settle: 300,
       }),
     );
