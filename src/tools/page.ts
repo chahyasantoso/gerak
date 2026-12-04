@@ -1,3 +1,4 @@
+import type { SpanBox } from "./frames.ts";
 import { jumpsIn, type JumpStep } from "./jumps.ts";
 import type { Browser, CDPSession, Page } from "playwright-core";
 import { READERS } from "../core/reader.ts";
@@ -33,6 +34,8 @@ export interface Script {
   readonly holdMs?: number;
   /** Or covering it while the page scrolls this share of its scroll range; default 0.05. */
   readonly holdScroll?: number;
+  /** Selectors whose elements are the spans of the real frame-cost diagnostics, instead of tenths. */
+  readonly spans?: readonly string[];
 }
 
 export interface Place {
@@ -67,6 +70,8 @@ export interface Frame {
   readonly covers?: Readonly<Record<string, readonly string[]>>;
   /** scrollHeight − clientHeight of the page at this read. */
   readonly scrollRange?: number;
+  /** scrollY plus half the viewport height; real sessions read it. */
+  readonly middle?: number;
 }
 
 /** The page size every session opens at unless given one. */
@@ -107,6 +112,8 @@ export interface Session {
   readonly shots?: readonly Shot[];
   /** The WebGL unmasked renderer, or "none" without WebGL; virtual sessions read it. */
   readonly renderer?: string;
+  /** The page box of each `spans` selector's first match, read at the end; real sessions read it. */
+  readonly spanBoxes?: readonly SpanBox[];
 }
 
 const WEBGL_ARGS = [
@@ -379,6 +386,10 @@ export const READ = `(() => {
             t: performance.now(),
             seen: read(track, name, leaving, follow),
             scrollY: window.scrollY,
+            middle: window.scrollY + window.innerHeight / 2,
+            range: document.scrollingElement
+              ? Math.max(0, document.scrollingElement.scrollHeight - document.scrollingElement.clientHeight)
+              : 0,
           }),
         0,
       );
@@ -498,7 +509,13 @@ function toFrames(value: unknown): Frame[] {
   for (const entry of value)
     if (isRecord(entry) && typeof entry.t === "number") {
       const scrollY = typeof entry.scrollY === "number" ? entry.scrollY : 0;
-      frames.push({ t: entry.t, seen: toSeen(entry.seen), scrollY });
+      const frame: Frame = { t: entry.t, seen: toSeen(entry.seen), scrollY };
+      const { middle, range } = entry;
+      frames.push(
+        typeof middle === "number" && typeof range === "number"
+          ? { ...frame, middle, scrollRange: range }
+          : frame,
+      );
     }
   return frames;
 }
@@ -831,7 +848,21 @@ export async function realSession(
       return raw.filter((t): t is number => typeof t === "number" && t >= start && t <= end).length;
     }, settleStart);
     const frames = toFrames(await page.evaluate(() => Reflect.get(window, "__gerakFrames")));
-    return { frames, settled, errors, idleFrames };
+    const spans = script.spans;
+    if (spans === undefined) return { frames, settled, errors, idleFrames };
+    const boxes = await page.evaluate((selectors) => {
+      return selectors.map((selector) => {
+        const element = document.querySelector(selector);
+        if (element === null) return null;
+        const rect = element.getBoundingClientRect();
+        return { top: rect.top + window.scrollY, bottom: rect.bottom + window.scrollY };
+      });
+    }, spans);
+    const spanBoxes = spans.map((span, i): SpanBox => {
+      const box = boxes[i];
+      return box === null || box === undefined ? { span } : { span, box };
+    });
+    return { frames, settled, errors, idleFrames, spanBoxes };
   } finally {
     await page.close();
   }

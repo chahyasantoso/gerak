@@ -24,6 +24,7 @@ import {
 } from "./page.ts";
 import { coverageOf } from "./coverage.ts";
 import { drawnDiffersIn, rounded } from "./drawn.ts";
+import { spanCosts, type SpanCost } from "./frames.ts";
 import { heldOverTextIn } from "./held.ts";
 import { serve, type Served } from "./serve.ts";
 import type { Browser } from "playwright-core";
@@ -157,6 +158,15 @@ export function parseScript(text: string): Script {
   const holdScroll = optionalNumber(value.holdScroll, "holdScroll");
   if (holdMs !== undefined) script.holdMs = holdMs;
   if (holdScroll !== undefined) script.holdScroll = holdScroll;
+  if (value.spans !== undefined) {
+    const spans = value.spans;
+    if (
+      !Array.isArray(spans) ||
+      spans.some((entry: unknown) => typeof entry !== "string" || entry.length === 0)
+    )
+      throw new TypeError("gerak: the script's `spans` is a list of non-empty selectors");
+    script.spans = spans.filter((entry): entry is string => typeof entry === "string");
+  }
   return script;
 }
 
@@ -183,6 +193,8 @@ export interface PassDiagnostics {
   readonly frames: number;
   readonly longestGap: number;
   readonly idleFrames?: number;
+  /** Frame time per span of the scroll; the real-time session only. */
+  readonly spans?: readonly SpanCost[];
 }
 
 export interface CheckReport {
@@ -210,7 +222,7 @@ export interface CheckOptions {
   readonly sheet?: string;
   /** Adds a real-time session with the overlapping timing; its findings go to `info`. */
   readonly real?: boolean;
-  /** Adds frame counts, `longestGap` and `idleFrames` per pass. */
+  /** Adds frame counts, `longestGap` and `idleFrames` per pass, and with `real` its frame time per span. */
   readonly diagnostics?: boolean;
 }
 
@@ -447,7 +459,8 @@ async function runCheck(
   if (options?.diagnostics === true) {
     const diagnostics: Partial<Record<Pass, PassDiagnostics>> = {};
     for (const { pass, session } of played) diagnostics[pass] = diagnosticsOf(session);
-    if (real !== undefined) diagnostics.real = diagnosticsOf(real);
+    if (real !== undefined)
+      diagnostics.real = { ...diagnosticsOf(real), spans: spanCosts(real.frames, real.spanBoxes) };
     report.diagnostics = diagnostics;
   }
   return { report, shots: overlapping.shots ?? [] };

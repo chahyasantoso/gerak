@@ -1,0 +1,69 @@
+<!doctype html>
+<html>
+  <head>
+    <meta charset="utf-8" />
+    <style>
+      body {
+        margin: 0;
+        background: #0f172a;
+      }
+      #first {
+        height: 2500px;
+        background: #1e293b;
+      }
+      #band {
+        height: 420px;
+        background: #334155;
+      }
+      #rest {
+        height: 2080px;
+      }
+      #dot {
+        position: fixed;
+        left: 20px;
+        top: 20px;
+        width: 40px;
+        height: 40px;
+        background: #38bdf8;
+      }
+    </style>
+    <script type="importmap">
+      {
+        "imports": {
+          "gerak": "/dist/core/index.js",
+          "gerak/dom": "/dist/dom/index.js",
+          "gerak/moves": "/dist/moves/index.js"
+        }
+      }
+    </script>
+  </head>
+  <body>
+    <div id="first"></div>
+    <div id="band"></div>
+    <div id="rest"></div>
+    <div id="dot"></div>
+    <script type="module">
+      import { createEngine } from "gerak";
+      import { createDomWriter, createFrameClock } from "gerak/dom";
+      import { easeTo } from "gerak/moves";
+
+      // Each frame burns 40 ms while scrollY lies in 50-60% of the scroll range (the #band's span).
+      const burn = () => {
+        const root = document.scrollingElement;
+        const range = root.scrollHeight - root.clientHeight;
+        const share = range > 0 ? window.scrollY / range : 0;
+        if (share >= 0.5 && share < 0.6) {
+          const end = Date.now() + 40;
+          while (Date.now() < end);
+        }
+        requestAnimationFrame(burn);
+      };
+      requestAnimationFrame(burn);
+
+      const engine = createEngine({ clock: createFrameClock(), writer: createDomWriter() });
+      const dot = engine.element(document.getElementById("dot"), { x: 0 });
+      engine.draw();
+      dot.run(easeTo, { to: { x: 200 }, ms: 400 });
+    </script>
+  </body>
+</html>
