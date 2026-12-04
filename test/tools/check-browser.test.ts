@@ -26,7 +26,7 @@ describe("gerak check: the clicks played slow and overlapping", () => {
 
     expect(report.followed).toEqual({ elements: 0, nodes: 0, moved: 0 });
     expect(report.errors).toEqual([
-      "nothing followed at load: track selector `[data-none]` matched no node",
+      "nothing followed: track selector `[data-none]` matched no node in any frame",
     ]);
     expect(report.clean).toBe(false);
   });

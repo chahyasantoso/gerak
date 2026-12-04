@@ -39,7 +39,7 @@ Backlog entries: `deferred-plan.md` D20, D28, D32, D34, D35.
 
 - **Virtual time decides `clean`.** The slow and overlapping passes play on virtual time at 60 fps, each step at its
   own time, read after every frame. Real-time play is gone from the gate; `--real` adds one real-time session whose
-  findings are reported as info.
+  findings are reported as info and its page errors as `realErrors`.
 - **No duplicate pass.** The slow pass plays only when a click, hover or scroll step has `after` above 0; otherwise
   it would equal the overlapping pass. The report lists the passes played. Probes and frames are taken in the
   overlapping pass.
@@ -52,7 +52,9 @@ Backlog entries: `deferred-plan.md` D20, D28, D32, D34, D35.
 
 ### What fails (D32, D34)
 
-- **Nothing followed.** A script whose selectors and names match nothing at load is an error naming them.
+- **Nothing followed.** A script whose selector and names match no node in any frame is one error naming them; a
+  selector or name that alone matches nothing in any frame is an error naming it. A page may add its nodes later,
+  so matching nothing at load is no error.
 - **Nothing moved.** A run in which no followed node moves is an error: clean would only mean no page errors. A node
   moved when, between two reads, its box moved over 1 px both in the viewport and relative to the page (its viewport
   move plus the scroll), so a still fixed node and a still node in the flow have not moved.
@@ -86,7 +88,7 @@ times (`engine.md`, Same calls, same frames).
 | --- | --- | --- | --- |
 | E57 | `registerReader` readers of the DOM, Three.js and canvas writers and of a custom fixture writer return each written node's box, opacity, `hidden` and last written pose; `check` follows nodes of all four by name; a script using `three` gives the same result as before. | `core` (reader), `dom`, `three`, `tools` | `reader-browser.test.ts` with a page using all four writers |
 | E58 | `clean` is decided by virtual-time passes only; a script with no `after` above 0 plays one pass; the report lists `passes`, `renderer` and `followed`; `longestGap` and `idleFrames` appear only under `--diagnostics`; `check` launches with the GPU flags and the SwiftShader fallback, and `render`, `replay` and `launch()` with SwiftShader only. | `tools` | `check-runs-browser.test.ts`; `launch.test.ts` for the flags |
-| E59 | A script matching nothing at load is an error naming its selectors and names; a page whose followed nodes only scroll with the page is an error; a page moving one followed node is not. | `tools` | `check-coverage-browser.test.ts` |
+| E59 | A script matching nothing in any frame is one error naming its selector and names, and a name alone matching nothing is an error naming it; a page whose followed nodes only scroll with the page is an error; a page moving one followed node is not. | `tools` | `check-coverage-browser.test.ts` |
 | E60 | Each fixture (a Three.js object hidden by `visible` under a shown pose, a DOM node whose opacity CSS overrides, `display: none` under a shown pose) gives one "drawn differs" finding with name, box, time and scroll; the same pages without the conflict give none; a conflict at one read only is info. | `tools`, each writer's reader | `check-drawn-browser.test.ts` |
 | E61 | A followed node held over a paragraph beyond `holdMs` gives one "held over text" finding; passing over it within one read gives none; `data-gerak-allow-overlap` on either element gives none. | `tools` | `check-overlap-browser.test.ts` |
 | E70 | With `--real --diagnostics`, a fixture page that burns 40 ms a frame inside one scroll span reports that span's median above 33 ms and the other spans below it; without `--diagnostics` no frame times appear, and they never change `clean`. | `tools` | `check-frames-browser.test.ts` |

@@ -56,7 +56,7 @@ function label(target: Target): string {
   }
 }
 
-/** Coverage errors of the virtual sessions: nothing followed at load, a target never matched, and
+/** Coverage errors of the virtual sessions: nothing followed, a target never matched, and
  * nothing moved; `moved` is how many followed keys moved in any of them. */
 export function coverageOf(
   script: Script,
@@ -68,14 +68,14 @@ export function coverageOf(
   const frames = sessions.flatMap((session) => session.frames);
   const moved = new Set(sessions.flatMap((session) => [...movedIn(session.frames)]));
   const errors: string[] = [];
-  const atLoad = sessions.flatMap((session) => session.frames.slice(0, 1));
-  const loadEmpty = atLoad.every((frame) => Object.keys(frame.drawn ?? {}).length === 0);
   const never = targets.filter((target) => !frames.some((frame) => matched(frame, target)));
-  if (loadEmpty)
-    errors.push(`nothing followed at load: ${targets.map(label).join(" and ")} matched no node`);
-  if (!loadEmpty || never.length < targets.length)
-    for (const target of never) errors.push(`${label(target)} matched no node in any frame`);
-  if (never.length < targets.length && moved.size === 0)
+  const someMatched = never.length < targets.length;
+  if (!someMatched)
+    errors.push(
+      `nothing followed: ${targets.map(label).join(" and ")} matched no node in any frame`,
+    );
+  else for (const target of never) errors.push(`${label(target)} matched no node in any frame`);
+  if (someMatched && moved.size === 0)
     errors.push("no followed node moved: clean would only mean no page errors");
   return { errors, moved: moved.size };
 }

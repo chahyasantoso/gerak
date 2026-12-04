@@ -9,7 +9,7 @@ function scrolled(follow: readonly string[]) {
 }
 
 describe("E59: check errs when it follows nothing or nothing it follows moves", () => {
-  it("names the selector and the names when nothing matches at load", async () => {
+  it("names the selector and the names when nothing matches in any frame", async () => {
     const script = parseScript(
       JSON.stringify({
         track: "[data-none]",
@@ -22,7 +22,7 @@ describe("E59: check errs when it follows nothing or nothing it follows moves", 
     const report = await checkPage(ROOT, "test/tools/pages/coverage.html", script);
 
     expect(report.errors).toEqual([
-      "nothing followed at load: track selector `[data-none]` and follow name `ghost` matched no node",
+      "nothing followed: track selector `[data-none]` and follow name `ghost` matched no node in any frame",
     ]);
     expect(report.clean).toBe(false);
   });

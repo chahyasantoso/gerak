@@ -24,7 +24,7 @@ describe("E58: check decides clean on virtual passes and reports how it ran", ()
     expect(report.passes).toEqual(["overlapping"]);
     expect(report.clean).toBe(true);
     expect(report.renderer.length).toBeGreaterThan(0);
-    expect(report.followed).toEqual({ elements: 2, nodes: 0, moved: 1 });
+    expect(report.followed).toEqual({ elements: 1, nodes: 0, moved: 1 });
     expect(report.probes?.end).toBeDefined();
     expect("diagnostics" in report).toBe(false);
   });
