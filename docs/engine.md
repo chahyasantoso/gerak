@@ -522,7 +522,13 @@ with no leading slash. Each command exits 0 when clean, and its check is enough:
     a move is a jump when it is also over 3 times the node's moves just before and after it. `near` (default 8)
     is how far apart two settled places may be. `holdMs` (default 300) and `holdScroll` (default 0.05, a share of
     the scroll range) bound a hold over text. `spans` is a list of selectors, the spans of the frame cost
-    (`--real --diagnostics`).
+    (`--real --diagnostics`). `stall` (default 10000) is the ms a call into the page may take.
+  - The tools freeze `performance.now()` between the frames they draw, so a page must never wait on it in a loop
+    (`while (performance.now() < t) {}` never returns). A call into the page (a step, a frame batch, a read, a
+    capture) that takes over `stall` ms closes the tab and ends the command with an error naming the pass, the burst,
+    the step and the time (`... in the overlapping pass, at burst 0, step 1 (click), time 250 ms`). `check` is not
+    clean (the error is in `errors`), `replay` is not the same (the error is in `differences`), and `render`
+    exits 1, naming the frame; `render` takes `--stall ms`.
   - The page is 1280 by 800. `--sizes 1280x800,390x844` checks at each size and reports
     `{ "clean": ..., "sizes": { "1280x800": ... } }`, clean when every size is.
 - **The report** is JSON. Exit 0 when `clean`.

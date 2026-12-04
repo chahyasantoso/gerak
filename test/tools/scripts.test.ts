@@ -137,3 +137,13 @@ describe("E57: a script follows names with `follow`, and `three` is its alias", 
     expect(() => parseScript(JSON.stringify({ follow: [], bursts: [[]] }))).toThrow(TypeError);
   });
 });
+
+describe("E71: a script's `stall` is a positive finite number of ms", () => {
+  it("reads stall and refuses zero, negative and non-numbers", () => {
+    const base = { follow: ["a"], bursts: [[]] };
+    expect(parseScript(JSON.stringify({ ...base, stall: 2500 })).stall).toBe(2500);
+    expect(parseScript(JSON.stringify(base)).stall).toBeUndefined();
+    for (const stall of [0, -1, "10", null])
+      expect(() => parseScript(JSON.stringify({ ...base, stall }))).toThrow(TypeError);
+  });
+});
