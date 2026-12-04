@@ -9,6 +9,8 @@ This project moves its elements with gerak.
 - Put the motion in one module the page imports and wires its events to (Checking the motion in `engine.md`). Check
   it with `npx gerak check motion.js script.json` after each change and fix what it reports; it runs in about a
   second, with no browser.
-- Look at the page once it moves right: `npx gerak check . index.html clicks.json --sheet sheet.png` with `frame`
+- Look at the page once it moves right: `npx gerak check . index.html script.json --sheet sheet.png` with `frame`
   steps, or `npx gerak render ... --verify --sheet sheet.png` for a reel. Write no other browser test or verification
   script, and inspect only `sheet.png` visually unless it shows a defect.
+- `followed` 0 in the page check's report means nothing was checked. `"clean": true` is not a reason to ship: look at
+  the sheet.
