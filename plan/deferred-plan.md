@@ -60,6 +60,7 @@ Built items keep their row; git and the pull request hold their spec. Build-next
 | D35 | The browser `check` sees only DOM boxes and `createThreeWriter` | `engine.md` (`registerReader`, Checking a page) | Built ([PR #24](https://github.com/chahyasantoso/gerak/pull/24), `E57`) |
 | D36 | A writer's reader stays registered for the page's life | plan only | On a brief |
 | D37 | A page that busy-waits on the frozen `performance.now()` hangs the page tools and leaves a renderer spinning | plan only | Build next: [writers-plan.md](writers-plan.md) |
+| D38 | A time value that pauses and resumes with its elapsed time kept | plan only | On a brief |
 
 Build order: [writers-plan.md](writers-plan.md), then
 [skills-plan.md](skills-plan.md).
@@ -139,6 +140,20 @@ holds, and its reads in every `check` frame.
 Status:
 
 - [ ] Built when a page rebuilds its engine.
+
+### D38: a time value that pauses and resumes
+
+`engine.time()` follows the engine clock, so a uniform driven by it cannot pause and resume with its elapsed time
+kept; the reef site carried elapsed time by hand across stop and start.
+
+- **Case for.** A live sea or ambient shader that stops off screen and resumes where it was.
+- **Case against.** A `watch` on `time()` that adds the ticks it sees while a flag is on covers it in a few lines;
+  no second page has asked.
+- **Trigger.** A second page that pauses a time-driven uniform.
+
+Status:
+
+- [ ] Built when a second page needs it.
 
 ## Limits
 
