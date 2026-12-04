@@ -19,4 +19,5 @@ Current project state only. Replace stale entries rather than append history.
 
 ## Next in line
 
-- **Next session:** build `plan/writers-plan.md` (`E63`–`E68`, `E71`), then `plan/skills-plan.md` (`E69`). `plan/deferred-plan.md` is the backlog (D1–D37). Branch `writers` holds the plan's D37 addition (E71); build on it.
+- **Open:** [PR #25](https://github.com/chahyasantoso/gerak/pull/25) (branch `writers`) builds `plan/writers-plan.md` (`E63`–`E68`, `E71`) and waits for the owner to merge it; nothing in it is on `main` yet.
+- **Next session:** once PR #25 is merged, record it under Now, then build `plan/skills-plan.md` (`E69`). `plan/deferred-plan.md` is the backlog (D1–D38).
