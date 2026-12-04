@@ -69,8 +69,9 @@ per tick that marked. Writers sharing a renderer take `render: frame.mark`, a `w
   returns. Every call a session makes into the page (a step, a frame batch, a read, a capture) has a deadline,
   `stall` in the script (ms, default 10000).
 - The session takes the tab's target id when it opens the tab, while the page still answers. Past the deadline it
-  closes the tab through the browser (`Target.closeTarget`), which ends its renderer even while its script spins;
-  if the renderer outlives the close, it is killed by its process id. The report carries an error naming the pass, the burst, the step and the time:
+  closes the tab through the browser (`Target.closeTarget`), which ends its renderer even while its script spins
+  (measured: the renderer is gone within milliseconds); no process is killed by id, since a pid cannot be tied to one
+  tab while sessions open tabs side by side. The report carries an error naming the pass, the burst, the step and the time:
   `check` is not clean, `replay` not the same, `render` fails. The browser still closes as every session ends.
 - `engine.md` (Checking a page) states that the tools freeze `performance.now()` between frames and that a page must
   never wait on it in a loop.
@@ -85,7 +86,7 @@ per tick that marked. Writers sharing a renderer take `render: frame.mark`, a `w
 | E66 | A Three.js object the page sets visible after the first write stays visible under poses without `opacity` and under writes that stay above 0; at opacity 0 it hides, and back above 0 it returns to the value it had, unless the page showed it meanwhile. | `three` | `test/three/writer.test.ts` |
 | E67 | `ScrollValue` is exported and equals `ReturnType<typeof scrollValue>`; `Scroll` is no longer exported. | `dom` | `test/dom/types.test.ts` (type test) |
 | E68 | Two writers routed to one renderer through `renderOnce` render once per tick that wrote or whose watch marked, and never on an idle tick. | `three` | `test/three/render-once.test.ts` |
-| E71 | A fixture page that busy-waits on `performance.now()` at one step ends `check`, `replay` and `render` within `stall` plus 5 s, each with an error naming the step; its tab and renderer are gone; a page that answers is unaffected and a check after it runs clean. | `tools` | `stall-browser.test.ts` |
+| E71 | A fixture page that busy-waits on `performance.now()` at one step ends its session within `stall` plus 5 s, and `check`, `replay` and `render` each end with an error naming the step; its tab and renderer are gone; a page that answers is unaffected and a check after it runs clean. | `tools` | `stall-browser.test.ts` |
 
 ## Docs
 
@@ -95,10 +96,10 @@ Checking a page names `stall`, the frozen `performance.now()` and the error a st
 
 ## Status
 
-- [ ] E63 custom keys.
-- [ ] E64 `watch` and `time`.
-- [ ] E65 `cubicBezier`.
-- [ ] E66 `visible`.
-- [ ] E67 `ScrollValue`.
-- [ ] E68 `renderOnce`.
-- [ ] E71 a page that stops answering.
+- [x] E63 custom keys.
+- [x] E64 `watch` and `time`.
+- [x] E65 `cubicBezier`.
+- [x] E66 `visible`.
+- [x] E67 `ScrollValue`.
+- [x] E68 `renderOnce`.
+- [x] E71 a page that stops answering.

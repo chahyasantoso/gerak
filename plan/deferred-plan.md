@@ -44,12 +44,12 @@ Built items keep their row; git and the pull request hold their spec. Build-next
 | D19 | No tool lists an element's running moves (motion5's `read`) | plan only | Measure first |
 | D20 | No tool measures dropped frames on the real clock (motion5's `fps`) | `engine.md` (Checking a page) | Built ([PR #24](https://github.com/chahyasantoso/gerak/pull/24), `E70`) |
 | D21 | `gerak check` reports jumps the scroll explains when frames are slow or the scroll is fast | `engine.md` (Checking a page) | Built ([PR #21](https://github.com/chahyasantoso/gerak/pull/21), `E49`) |
-| D22 | Shader uniforms and material values as pose keys on Three.js objects | plan only | Build next: [writers-plan.md](writers-plan.md) |
-| D23 | A side effect that runs when a value changes, and a time value for shaders | plan only | Build next: [writers-plan.md](writers-plan.md) |
-| D24 | A `cubic-bezier` ease | plan only | Build next: [writers-plan.md](writers-plan.md) |
-| D25 | `createThreeWriter` puts back the `visible` it read on its first write | `engine.md` (3D, Rest), as a rest fact only | Build next: [writers-plan.md](writers-plan.md) |
-| D26 | No exported type for the handle `scrollValue` returns | plan only | Build next: [writers-plan.md](writers-plan.md) |
-| D27 | Writers that share one renderer render once per tick | plan only | Build next: [writers-plan.md](writers-plan.md) |
+| D22 | Shader uniforms and material values as pose keys on Three.js objects | `engine.md` (3D, Custom keys) | Built ([writers-plan.md](writers-plan.md), `E63`) |
+| D23 | A side effect that runs when a value changes, and a time value for shaders | `engine.md` (Values) | Built ([writers-plan.md](writers-plan.md), `E64`) |
+| D24 | A `cubic-bezier` ease | `engine.md` (moves reference) | Built ([writers-plan.md](writers-plan.md), `E65`) |
+| D25 | `createThreeWriter` puts back the `visible` it read on its first write | `engine.md` (3D, Visible) | Built ([writers-plan.md](writers-plan.md), `E66`) |
+| D26 | No exported type for the handle `scrollValue` returns | `gerak/dom` types | Built ([writers-plan.md](writers-plan.md), `E67`) |
+| D27 | Writers that share one renderer render once per tick | `engine.md` (3D, `renderOnce`) | Built ([writers-plan.md](writers-plan.md), `E68`) |
 | D28 | `replay` differs at 60 and 30 fps when `engine.smooth` follows a scroll value | `engine.md` (Same calls, same frames) | Limit; `replay`'s tolerance built ([PR #24](https://github.com/chahyasantoso/gerak/pull/24), `E62`) |
 | D29 | Fixed WebGL canvases under a scrolling page | `engine.md` (3D) | Fact; also in [skills-plan.md](skills-plan.md) |
 | D30 | Facts the reef site wrote code for that `gerak` already covers | plan only | Fact: [skills-plan.md](skills-plan.md) |
@@ -59,11 +59,10 @@ Built items keep their row; git and the pull request hold their spec. Build-next
 | D34 | `check` passes motion that is smooth but wrong | `engine.md` (Checking a page) | Built ([PR #24](https://github.com/chahyasantoso/gerak/pull/24), `E60`–`E61`); `expect` on a brief |
 | D35 | The browser `check` sees only DOM boxes and `createThreeWriter` | `engine.md` (`registerReader`, Checking a page) | Built ([PR #24](https://github.com/chahyasantoso/gerak/pull/24), `E57`) |
 | D36 | A writer's reader stays registered for the page's life | plan only | On a brief |
-| D37 | A page that busy-waits on the frozen `performance.now()` hangs the page tools and leaves a renderer spinning | plan only | Build next: [writers-plan.md](writers-plan.md) |
+| D37 | A page that busy-waits on the frozen `performance.now()` hangs the page tools and leaves a renderer spinning | `engine.md` (Checking a page) | Built ([writers-plan.md](writers-plan.md), `E71`) |
 | D38 | A time value that pauses and resumes with its elapsed time kept | plan only | On a brief |
 
-Build order: [writers-plan.md](writers-plan.md), then
-[skills-plan.md](skills-plan.md).
+Build next: [skills-plan.md](skills-plan.md).
 
 ## From the reef site
 
