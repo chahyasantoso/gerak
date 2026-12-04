@@ -117,6 +117,6 @@ is not a reason to ship; look at the sheet.
 - [x] E60–E61 derived rules.
 - [x] E62 replay tolerance.
 - [x] E70 frame cost on the real clock.
-- [ ] The reef site's `checks/smoke.json` names its nodes and `check` is run on it as the acceptance case: it follows
-  13 elements and 11 nodes in 20 s on the GPU and is clean, but a nautilus shell over a third of its box on card
-  text is not found by "held over text"; the over-text rule waits on the owner.
+- [x] The reef site's `checks/smoke.json` names its nodes and `check` is run on it as the acceptance case: it follows
+  13 elements and 11 nodes in 20 s on the GPU and is clean. A node over less than half its box on text is no
+  finding (owner, 2026-12-04); the sheet shows it.
