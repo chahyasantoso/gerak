@@ -58,7 +58,7 @@ request to one reference file, and keeps its human docs as a separate lookup. Bu
 
 ## Status
 
-- [ ] Core skill, references and `gerak-check` written.
-- [ ] `npx gerak skills` and `--check`; E69.
-- [ ] `AGENTS.user.md` shrunk.
+- [x] Core skill, references and `gerak-check` written.
+- [x] `npx gerak skills` and `--check`; E69.
+- [x] `AGENTS.user.md` shrunk.
 - [ ] Shown by the next measure the owner asks for: fewer helpers written that `gerak` has.
