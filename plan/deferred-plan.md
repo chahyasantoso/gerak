@@ -11,7 +11,9 @@ invariant, single owner and test.
 
 - **Decision.** *Build next*: the next batch. *Built*: done on `main`. *On a brief*: built when a brief needs it,
   with the trigger named. *Limit*: stays as it is and is documented as a fact. *Out*: not built unless a brief
-  proves it, and the case against is recorded. *Measure first*: built only when a measure shows the cost.
+  proves it, and the case against is recorded. *Measure first*: built only when a measure shows the cost. *Fact*: no
+  code; `engine.md` states it. *Reproduce first*: a fix waits for a test that shows the fault. *Proposed*: not yet
+  confirmed by the owner.
 - **Status** is a checklist: `[x]` is done on `main`, `[ ]` is not.
 - **Documented** says where a user of `gerak` reads about the item today; "plan only" means a user is not told.
 
@@ -40,6 +42,20 @@ invariant, single owner and test.
 | D19 | No tool lists an element's running moves (motion5's `read`) | plan only | Measure first |
 | D20 | No tool measures dropped frames on the real clock (motion5's `fps`) | plan only | Measure first |
 | D21 | `gerak check` reports jumps the scroll explains when frames are slow or the scroll is fast | `engine.md` (Checking a page) | Built |
+| D22 | Shader uniforms and material values as pose keys on Three.js objects | plan only | Build next |
+| D23 | A side effect that runs when a value changes, and a time value for shaders | plan only | Build next |
+| D24 | A `cubic-bezier` ease | plan only | Build next |
+| D25 | `createThreeWriter` puts back the `visible` it read on its first write | `engine.md` (3D, Rest), as a rest fact only | Build next |
+| D26 | No exported type for the handle `scrollValue` returns | plan only | Build next |
+| D27 | Writers that share one renderer render once per tick | plan only | Build next |
+| D28 | `replay` differs at 60 and 30 fps when `engine.smooth` follows a scroll value | `engine.md` (Same calls, same frames) | Limit |
+| D29 | Fixed WebGL canvases under a scrolling page | `engine.md` (3D) | Fact |
+| D30 | Facts the reef site wrote code for that `gerak` already covers | plan only | Fact, in the skill references (D33) |
+| D31 | A writer that scrubs an image sequence or video time | plan only | Out |
+| D32 | `gerak check` on a large WebGL site: slow, and `longestGap` not tied to what the page does | plan only | Build next |
+| D33 | Agents do not find what `gerak` has: agent skills instead of one long document | plan only | Build next |
+| D34 | `check` passes motion that is smooth but wrong: rules derived from the engine, intent only where needed | plan only | Build next (derived rules; `expect` later) |
+| D35 | The browser `check` sees only DOM boxes and `createThreeWriter`: a public reader every writer implements | plan only | Build next (before D34) |
 
 ## Build next
 
@@ -257,6 +273,11 @@ Status:
 - [x] `engine.md` says physics between elements is not covered and how a move covers bursts and bounces.
 - [x] Decided by the cookie brief: a move is enough. All four scored cookie runs (`results.md` in the measure harness) built crumbs
   that burst, bounce and rest without a physics engine, deterministic in two runs.
+- [x] Shape when built (owner, 2026-12-04): an add-on entry point, `gerak/physics`, the way `gerak/three` is one. It
+  simulates ahead of time and hands the result over as `keyframes` stops or a path, so its motion seeks and replays;
+  no step carries state from frame to frame.
+- [x] The reef site agrees: its tide pool bakes contact between dropped specimens into `keyframes` stops at drop time
+  and needs no physics step (`C:\Data\dev\gerak-reef\findings.md`, slice 9e).
 
 ### D3: horizontal scroll in `scrollValue`
 
@@ -339,10 +360,18 @@ Status:
 
 - **Case against.** motion5 carried a rig package; no brief so far (jar, reel, showcase, cookie) moves a skeleton.
 - **Trigger.** A brief with a character or an arm that reaches.
+- **Met once.** The reef site's octopus: pure FABRIK solved from rest each frame, a bone orienter and a `RigNode`
+  writer routed beside `createThreeWriter` (193 lines), and a spine bent along a path by sampling `along` at `t + lead`
+  and `t - lag` (35 lines). It replays the same over 558 frames, so a site-side rig keeps `gerak`'s promises.
+  Proposed: stays *Out* until a second brief needs a rig; the shared-renderer piece is D27.
+- **Shape when built** (owner, 2026-12-04): an add-on entry point, `gerak/rig`, the way `gerak/three` is one; it costs
+  nothing unless imported and needs no registration. A rig keeps the promises: solved from rest each frame, it seeks
+  and replays.
 
 Status:
 
 - [x] `engine.md` says rigs are not covered.
+- [ ] Owner decides whether one rig (the octopus) is enough to build it.
 
 ### D10: compositor hand-off (`ScrollTimeline`)
 
@@ -447,3 +476,294 @@ none measures real frame cost.
 Status:
 
 - [ ] Built when D10 or D12 needs its measure.
+
+## Proposed from the reef site
+
+The reef site (`C:\Data\dev\gerak-reef`, plan `C:\Data\dev\gerak-measure\plan\reef-plan.md`) is a six-section
+scroll site with three WebGL layers, a rig, shaders and a frame scrub, built on `gerak` with no change to `gerak`. Its
+`findings.md` lists 37 gaps with the code written instead. Each item below groups the rows by what `gerak` would
+build. Every decision here is a proposal: the owner confirms it before the item moves into a plan with its
+invariant, owner and test.
+
+Rows that need nothing from `gerak`:
+
+- **Already done on `main`.** `playwright-core` is now an optional peer dependency (slice 1).
+- **The site's own job.** Lazy asset loading by distance, a memory-bounded decode window, a 2D caustic canvas, a
+  buoyant-rise `Move` (a custom `Move` was enough), and a mesh handed between two canvases in open water.
+
+### D22: shader uniforms and material values as pose keys
+
+Six rows, the most of any gap. The site wrote four writers of its own: `createWaterWriter` (48 lines),
+`createNautilusWriter` plus an adapter (48 lines), `applySeaRise` with hand-written beats and ramps (45 lines), and a
+uniform branch for the return section's `flatness`. `createThreeWriter` writes only transforms and opacity, while
+`createDomWriter` takes `custom`.
+
+- **Case for.** Every WebGL section needed it; `keyframes` stops could then drive a horizon, a submerge or a
+  flatness like any pose key, and `check` and `replay` would see them.
+- **Case against.** A uniform has no single home (material, `ShaderMaterial.uniforms`, an object's own field), so the
+  key must name a writer function, not a path.
+- **Trigger.** Now.
+- **Sketch.** `createThreeWriter({ custom: { key: (object, value) => void } })`, exclusive per key as on the DOM
+  writer, cleared when a pose stops carrying the key.
+
+### D23: a side effect on a value, and a time value
+
+The site made an invisible `ParticleNode` whose `draw` runs a side effect, about 8 lines each time and used in at
+least four places: draw a canvas frame when a scrub changes, write `uTime` each frame, follow the shared hero
+progress. Elapsed time for `uTime` was carried by hand across stop and start (25 lines).
+
+- **Case for.** It is the commonest hand-written pattern on the site, and the particle trick hides intent from
+  `check` and from a reader.
+- **Case against.** A callback is a second way to react to a value; it must stay pure of poses so the engine keeps one
+  owner per pose.
+- **Trigger.** Now, with D22 (both answer "drive a shader from the engine").
+
+### D24: a `cubic-bezier` ease
+
+`ease` has named curves only. The motion skill asks for strong custom eases, and the carrier wrote a bezier solver
+(54 lines).
+
+- **Case for.** Small, pure and testable; every designer handoff names curves this way.
+- **Case against.** None.
+- **Trigger.** Now.
+
+### D25: `createThreeWriter` puts back `visible`
+
+The writer reads `visible` on its first write and writes it back on every write (`src/three/writer.ts`, the
+`state.visible` lines). A rig built hidden stayed hidden for good, and a page setting `visible = true` was undone the
+next frame. `engine.md` states the capture as a rest fact ("the first write captures ... `visible`") but not that a
+page setting `visible` is undone; the octopus was missing for a whole build round. The site
+worked around it by toggling a child mesh (6 lines).
+
+- **Case for.** A silent override of a page's own field costs a round to find.
+- **Case against.** The writer needs `visible` to hide an object at opacity 0; the fix must keep that.
+- **Trigger.** Now. Either the writer stops owning `visible` when the pose carries no opacity, or `engine.md` states
+  it; the test is a page that shows a hidden object after the first write.
+
+### D26: an exported type for `scrollValue`'s handle
+
+The site wrote `type ScrollHandle = ReturnType<typeof scrollValue>` (1 line). Build next with any batch.
+
+### D27: writers that share one renderer render once per tick
+
+The rig writer and `createThreeWriter` draw to one renderer; the site added a dirty flag that renders once on flush
+(10 lines). `Writer.flush()` exists per writer, not per shared target.
+
+- **Case for.** Every page that routes two writers to one canvas meets it, and rendering twice a tick doubles GPU cost.
+- **Case against.** Small; may be a fact (route both through one flush) rather than code.
+- **Trigger.** Now, with D22.
+
+### D28: smoothed scroll and `replay` at 60 and 30 fps
+
+The carrier gave up `engine.smooth` on its scroll value: smoothed, the scroll events land at different times per
+frame rate and the shell differs by 1 to 6 px between 60 and 30 fps replays. The site follows raw scroll instead.
+
+- **Case for.** If true, `replay`'s frame-rate promise fails for the commonest scroll pattern.
+- **Case against.** Seen once; it may be input sampling in the site, not in the engine.
+- **Decision.** *Limit* (owner, 2026-12-04). The exact promise holds for motion driven by time, which reels and the
+  motion check need. Motion driven by live input cannot hold it: the browser delivers scroll and pointer events with
+  the frames it draws, so 60 and 30 fps set the value at different times. A page never replays itself, so a few px
+  between frame rates costs a viewer nothing.
+
+Status:
+
+- [x] `engine.md` (Same calls, same frames) states the limit.
+- [ ] Browser checks compare input-driven motion between frame rates with a tolerance, not exactly (with D32).
+
+### D29: fixed WebGL canvases under a scrolling page
+
+Four rows, about 95 lines, all on a fixed canvas behind or above the DOM:
+
+- A sticky stage with a solid `background-color` over a fixed canvas made Chromium stop drawing the canvas (occlusion
+  culling); a `background-image` gradient avoids it.
+- The shell sized renderers from `innerWidth`, which includes a classic scrollbar; the canvas is 15 px narrower, so
+  every frame was squeezed. `engine.md` already says `clientWidth`, but not why `innerWidth` is wrong.
+- The page scrolls on the compositor at once and the canvas redraws a frame or two later, so fast scroll-up flashed
+  the paper colour. A JS `clip-path` or `visibility` switch lags the same way.
+- A full-viewport canvas with CSS `mix-blend-mode` over the frame layer tore frames in Brave.
+
+- **Case for.** Each cost a round, none shows in headless checks, and every scroll site with WebGL meets them.
+- **Case against.** Browser facts, not `gerak` code.
+- **Trigger.** Now, as facts in `engine.md`'s 3D section.
+
+Status:
+
+- [x] `engine.md`'s 3D section states all four (owner, 2026-12-04).
+
+### D30: facts for code `gerak` already covers
+
+The site wrote these by hand; `gerak` has the piece, and the docs did not lead the agent to it:
+
+- **A page-wide progress** (`readPage()`, 12 lines): `scrollValue` with no `section` reads the page.
+- **One smoothed progress shared by two sections** (20 lines): each section smoothing its own copy let the switches
+  race and flashed paper. Fact: smooth a source once and share the signal.
+- **A full-viewport quad** (15 lines): `viewSize3d` at the plane's depth.
+- **A path in viewport px drawn in 3D** (`carrierAlong`, 36 lines): `along` plus `unproject3d`.
+- **A scroll-linked `clip-path`** (40 lines) and **a writer for `window.scrollY`** (scroll-to-top): `createDomWriter`
+  `custom`, and a custom `Writer`.
+- **A piecewise-linear knot map** for a plain value (10 lines): check whether `keyframes` with `scrub` on a value run
+  covers it; if so, a fact, if not, an item.
+
+- **Trigger.** Now; each fact is a line in the entry the agent would read.
+
+### D31: a writer that scrubs an image sequence or video time
+
+The site built `FrameSequence`: a 0..1 value to the nearest decoded frame with cover fit, redrawn only when the
+index changes (175 lines), a decode queue with stale-load tokens (40) and a sliding decode window (70).
+
+- **Case for.** Scroll-scrubbed video is common on award sites, and it is the largest single piece the site wrote.
+- **Case against.** Most of it is asset loading and memory, which are not motion. The motion part is small once D23
+  exists (a value drives a draw).
+- **Decision.** *Out* (owner, 2026-12-04): loading and memory stay the site's job. Once D23 is built, `engine.md`
+  shows a value choosing the frame to draw.
+
+### D32: `gerak check` on a large WebGL site
+
+`check:page` takes about 45 s on the site. `longestGap` went from about 1.2 s to 7–10 s after the frame scrub landed,
+while a rAF probe over load and full scroll shows no gap over 250 ms. In one round `check` timed out and reported
+results that did not match the page, a worker lost a long run chasing them, and the owner first ruled it out as a gate,
+then kept it once per finished fix.
+
+- **Case for.** A check an agent cannot trust costs more than no check, as D21 showed on the cookie.
+- **Case against.** The next session already decides whether the browser `check` keeps its real-time sessions.
+- **Trigger.** Feed this into that decision: time `check:page` on the reef site, and define `longestGap` in terms a
+  page can be tested against, or drop it.
+
+What `check` did on the reef site (`checks/smoke.json`: two bursts, scroll down then up, every `after` 0, three
+`frame` steps):
+
+- **It followed almost nothing.** `track` is `[data-track]`, which matches the reef title and a few buttons; the
+  script names no `three` objects, though both Three.js writers pass `view`. The fish, the shell, the octopus and
+  the shaders were never read.
+- **Its two real sessions were the same run.** The slow session waits `settle` only before a step whose `after` is
+  above 0; every `after` was 0, so slow and overlapping played identical steps and `settledOff` compared a run with
+  itself.
+- **Its jump rule could not fire.** The followed nodes move with the scroll, which the allowance subtracts.
+- **What decided `clean`** was therefore page errors and loading. That has value, but not 45 s of it.
+- **Why it was slow and `longestGap` large.** `Promise.all` runs both real sessions and the virtual one at once, each
+  drawing three WebGL layers in SwiftShader on the CPU; each scroll step moves a fixed distance per frame, so slow
+  frames stretch it. `longestGap` measured that software drawing, not the page on a GPU.
+
+Proposed fixes:
+
+- `check` prints what it followed ("2 elements, 0 Three.js objects") and reports a script that follows nothing that
+  moves as an error, not as clean.
+- A script whose bursts have no `after` above 0 runs one real session, not two identical ones.
+- `longestGap` and `idleFrames` move behind `--diagnostics`; the default report holds only what decides `clean`.
+- `check`'s real-time sessions draw WebGL on the GPU when one is there (`--use-angle=default`) and fall back to
+  SwiftShader when not; `render` and `replay` keep SwiftShader, since byte-identical frames (E38) need it. The report
+  names the renderer. Measured on the reef build, 300 scroll frames at 1280x800 on one page: SwiftShader 50 ms median
+  and 100 ms p95 per frame (15.8 s); an RTX 3050 through D3D11 16.7 ms median and p95 (5.9 s), a steady 60 fps.
+- Agents put motion in modules so the motion check covers it, and keep the browser check for looks and wiring
+  (`AGENTS.user.md` already says so, yet the reef site's motion lives in page code; see D33).
+
+### D33: agent skills instead of one long document
+
+D30 lists six pieces the site wrote by hand that `gerak` has, and D25's trap is stated in `engine.md` as a rest fact.
+`engine.md` is about 40k characters, ordered by export; `AGENTS.user.md` tells an agent to read it whole and to put
+motion in a module, and the site did neither. A need ("a full-viewport quad") does not lead to its name
+(`viewSize3d`).
+
+- **Case for.** A skill loads when its task comes up and carries a procedure, so an agent meets the right piece at the
+  moment it would write its own, without carrying the whole reference.
+- **Case against.** A second place that describes the API; it must point into `engine.md`, never restate it, or the
+  two drift.
+- **Trigger.** Now, after D22 and D23 (the skills name them).
+- **Model.** HyperFrames (HeyGen's HTML-to-video framework) ships nine task skills of 40 to 100 lines (4 to 8 KB)
+  each. A skill's `description` says when to load it, and its "what to read" table maps a kind of request to one
+  reference file, so detail loads only for the task at hand. The skills are the agents' source of truth; the human
+  docs stay a separate lookup. Its `AGENTS.md` mostly says "install the skills first".
+- **Sketch** (owner, 2026-12-04):
+  - **`gerak`, the core skill** ("read first to make anything move with gerak"), at most 100 lines: the workflow
+    (motion in a module, the motion check, the browser check for looks and wiring), the rules (one engine, never
+    write `transform` or `opacity` on a node the engine moves), and a "what to read" table.
+  - **References by task**, beside the core skill: `scroll.md`, `3d.md` (with D25 and D29), `particles.md`,
+    `timeline-reel.md`. Each table row names a need and its export ("a full-viewport quad: `3d.md`, `viewSize3d`"),
+    built from D16 and D30. A reference says how to put pieces together and sends the agent to
+    `gerak docs <name>` for each entry; it never restates one.
+  - **`gerak-check`**: which check to run when, how to read its report ("0 followed means nothing was checked";
+    "clean is not a reason to ship: look at the sheet"), and D34's rules.
+  - `engine.md` stays the one complete reference, read through `gerak docs`; `AGENTS.user.md` shrinks to "install
+    the skills, then read the `gerak` skill".
+  - `npx gerak skills` installs or refreshes them in the project; `npx gerak skills --check` reports stale ones.
+  - Task skills (`gerak-page`, `gerak-reel`) come later, only when the core skill outgrows 100 lines.
+
+| # | Invariant | Owner | Test |
+| --- | --- | --- | --- |
+| E57 | Every export, reference file and `gerak docs` name a skill mentions exists; each skill's `SKILL.md` is at most 100 lines; `npx gerak skills` writes the shipped skills byte for byte and `--check` exits 1 when an installed one differs. | `tools` (skills), `skills/` | `skills.test.ts` |
+
+### D34: `check` passes motion that is smooth but wrong
+
+`check` finds jumps and settling differences. The reef owner's notes were about smooth motion in the wrong place,
+which no jump rule sees: the octopus never showed, fish crossed other sections and the cards, and the shell crossed
+headlines and card text. HyperFrames answers with a `*.motion.json` sidecar of assertions (`appearsBy`, `before`,
+`staysInFrame`, `keepsMoving`) checked on its seek grid, plus layout rules that need no file (text overlapped or
+occluded, nothing moving), each with an opt-out attribute.
+
+**Derive first, write only what code cannot say.** Rules taken from the page's own code check the code against
+itself, so they cannot catch code that is wrong about the design. They can catch the browser disagreeing with the
+engine, which is a different fault and needs no file:
+
+| Reef fault | Caught by | Needs an intent line |
+| --- | --- | --- |
+| Octopus pose shown, object drawn hidden (D25) | Drawn differs from written | No |
+| Shell over headlines and card text | A moving thing held over text | No |
+| Fish over the cards | A moving thing held over text | No |
+| Fish crossing into other sections | Only the designer knows the fish belong to `#reef` | Yes |
+| A script following nothing that moves | Nothing followed moved (D32) | No |
+
+Derived rules, on by default, each finding with selector or object name, box, time and scroll:
+
+- **Drawn differs from written.** At each read, a followed node's drawn state is compared with the last pose its
+  writer wrote: a Three.js object the pose shows (opacity above 0) but hidden by its own or an ancestor's `visible`,
+  a DOM node whose computed opacity or transform differs from the written one (CSS, a class or another script also
+  writing it), or `display: none` under a shown pose. This is the "two owners for one pose" defect.
+- **Held over text.** A shown followed node whose box covers an element with visible text for longer than a set
+  share of the scroll or time span (not one frame) is an error. `data-gerak-allow-overlap` on either element allows
+  it.
+- **Nothing followed moved** (from D32).
+
+Intent, optional, as an `expect` list in the script the agent already writes (no new file):
+
+```json
+"expect": [
+  { "inside": "fish", "within": "#reef" },
+  { "shownWhile": "octopus", "inView": "#octopus" }
+]
+```
+
+- `inside`: while shown, the followed node's box stays within the element's box. `shownWhile`: the node is shown
+  whenever the element covers the viewport. A name that matches nothing is an error.
+- Intent comes from the brief or storyboard, written before the motion, never from the code: a line copied from the
+  code passes by construction. `check` prints the `expect` lines it checked, so a reader sees what was promised.
+- **Case for.** The derived rules catch three of the four reef motion faults with nothing written; the fourth costs
+  one line.
+- **Case against.** "Held over text" may flag intended overlap (a caption on a moving card); the opt-out attribute
+  and the held share keep it rare. An agent may loosen `expect` to pass, as one loosened `jump` (D17); `check`
+  printing the lines makes that visible.
+- **Trigger.** Derived rules now, with D32. `expect` when a brief has a containment or visibility rule the derived
+  rules miss; the reef brief has one.
+
+### D35: a public reader every writer implements
+
+The motion check reads poses before any writer and `render` reads pixels, so both work for every writer. The
+browser `check` and `replay` follow DOM elements by their boxes (any owner) and Three.js objects only through the
+reader `createThreeWriter({ view })` adds (`registerThreeReader`, not exported). Particles on `createCanvasWriter`,
+Three.js objects moved by the page, and custom writers (the reef's rig, nautilus and water writers) are not seen. D34's
+"drawn differs from written" also needs each writer to report both sides.
+
+- **Spec sketch.** One reader protocol in `core`, exported: `registerReader(reader)`, where a reader takes names and
+  returns, per node `name#id`, the drawn box in viewport CSS px, drawn opacity and `hidden`, plus the last pose its
+  writer wrote. `createDomWriter`, `createThreeWriter` and `createCanvasWriter` implement it (a particle's box is its
+  drawn size at its pose); `registerThreeReader` folds into it. A custom writer implements it in a few lines;
+  `engine.md` shows one. Scripts name followed nodes the same way for every writer; `three` becomes a general field
+  (the name kept as an alias).
+- **Case for.** `check` stops depending on which writer moves a node, and D34's main rule becomes possible.
+- **Case against.** Readers cost a page nothing until a tool calls them, but each writer gains code to keep in step
+  with how it draws.
+- **Trigger.** Now, before D34.
+
+Status:
+
+- [x] Decided (owner, 2026-12-04).
+- [ ] Spec with invariant, owner and test.

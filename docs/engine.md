@@ -274,6 +274,16 @@ scroll.cross(0.5, (direction) => (direction === "forward" ? openPanel() : closeP
   `depth` along the view. Every depth draws there; `depth` from `project3d(restPos, lens, stage)` puts the point as far
   from the camera as the object's rest. Subtract the object's rest position (when parented to the scene) for its pose.
   `viewSize3d(lens, stage, depth).unitsPerPx` times a node's px size is its size in world units.
+- **A fixed canvas under a scrolling page** (the browser, not `gerak`; headless checks show none of these):
+  - Size the renderer, camera and `stage` from `document.documentElement.clientWidth` and `clientHeight` or the
+    canvas's own client size, never `innerWidth`: `innerWidth` counts a classic scrollbar, so every frame is squeezed.
+  - The page scrolls on the compositor at once and the canvas redraws a frame or two later. What lies under the canvas
+    shows through on fast scrolls, so paint it in the canvas's colours; a `clip-path` or `visibility` switch written
+    from script lags the same way, so give it slack rather than switching at the exact edge.
+  - An element with a solid `background-color` over a fixed WebGL canvas can make Chromium stop drawing the canvas
+    (occlusion culling); paint that colour as a `background-image` gradient instead.
+  - A full-viewport layer with `mix-blend-mode` above a canvas makes the GPU blend every layer under it each frame and
+    can tear frames; draw the effect into the canvas instead.
 
 ## Particles
 
@@ -341,6 +351,11 @@ const removeBar = scrubber(timeline);
 
 A pose depends only on the calls and the times they were made, never on which frames were drawn: a page draws the
 same motion at 60 Hz, 144 Hz or on a slow machine. `engine.onCall(fn)` sees every call with its time.
+
+- **Live input is the limit.** A page that sets a value from scroll or pointer events sets it when the browser
+  delivers the event, which follows the frames it draws. At 60 and 30 fps the sets land at different times, so
+  motion driven by them (and `engine.smooth` after them) can differ by a few px between frame rates. Motion driven
+  by time is exact; `gerak replay` holds input-driven motion to the same frames only when its sets match.
 
 - `createManualClock(start?)` from `gerak` returns a `ManualClock` starting at `start` (default 0): `to(ms)` and
   `step(ms)` move time and run scheduled ticks, `set(ms)` moves time without drawing, and `pending()` reports whether
