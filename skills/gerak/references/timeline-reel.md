@@ -38,6 +38,9 @@ combine. The engine.md sections "Timeline" and "Checking a page" (A reel) have t
   and `npx gerak check` reports it as a frame-rate difference.
 - **Loop point.** For a seamless loop the poses at the first and last frame must match: end the scene where it began,
   or use `oscillate` or the `loop` move for the parts that repeat.
+- **Leaving a scene.** End an element's life at a scene time with `remove(..., { at })`, such as
+  `el.remove(easeTo, { to: { opacity: 0 }, ms: 300 }, { at: 1200 })`; the timeline keeps its place so seeking back
+  restores it, and `timeline.dispose()` frees every kept place when the page is done with the timeline.
 
 ## Other pieces a reel meets
 

@@ -53,4 +53,21 @@ describe("gerak check: the clicks played slow and overlapping", () => {
     expect(report.jumps.some((jump) => jump.node === "uncut")).toBe(true);
     expect(report.jumps.some((jump) => jump.node === "cut")).toBe(false);
   });
+
+  it("E86: reports clean with no jump or missing-node error for a timed removal across a loop seam", async () => {
+    const script = parseScript(
+      JSON.stringify({
+        follow: ["a", "b", "c"],
+        bursts: [[{ probe: "mid", after: 1500 }]],
+        settle: 1000,
+      }),
+    );
+    const report = await checkPage(ROOT, "test/tools/pages/remove-at.html", script);
+
+    expect(report.clean).toBe(true);
+    expect(report.errors).toEqual([]);
+    expect(report.jumps).toEqual([]);
+    expect(report.followed.nodes).toBe(3);
+    expect(report.followed.moved).toBeGreaterThan(0);
+  });
 });
