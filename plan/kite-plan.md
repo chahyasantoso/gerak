@@ -175,14 +175,14 @@ whether or not their triggers are met, and to add D3 (sideways scroll), which ga
   - It is an element with one run in `main` that never ends: a move that reads each input through
     `world.poseOf(input, start.at + t)`. So it is written, checked and replayed like any element, with no new path.
   - Other runs on a derived element go in their own lanes; a replace lane takes only the keys it writes.
-  - A derived element of a stepped element moves on that element's grid, so the motion check gives it its inputs'
-    grids.
-    - Core owns the derive move and exports `derivedInputs(move, params)`: the input ids of a derive run, or
-      `undefined`.
-    - The check gives a derived element the grids of its stepped inputs, transitively, for all its keys. A key keeps
-      a set of grids; a frame is a grid frame when any of them steps there, and the grid list's `frameLength` is
-      60 over the highest `fps`.
-    - A smooth key then passes both lists, and a jump off every grid is still reported.
+  - A derived element answers only for what its function adds; its inputs are checked themselves.
+    - Core owns the derive move and exports `derivedInputs(move, params)` to the tools: the input ids of a derive
+      run, or `undefined`. It is not a public export.
+    - An exempt step of an element is a grid step of a stepped run on it, a change of one of its `limits.steps`
+      keys, or a cut. A derived element takes the exempt frames of its inputs, transitively.
+    - At those frames the check splits the derived element's unbroken run, as a cut does. Its other steps are
+      judged like any element's, so a jump its function adds (an elbow that flips) where its inputs moved smoothly is
+      still reported.
   - An input from another engine throws when the element is made. Its inputs exist before it, so derived elements
     alone cannot form a cycle; a cycle through another run (an input that follows the derived element) throws the
     engine's existing "follows itself through a loop" error. Remove a derived element before its inputs.

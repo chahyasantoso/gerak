@@ -230,8 +230,6 @@ rethrown. Returns a function that stops it.
   move must. It runs in `main`; other runs on the derived element go in their own lanes. Empty `inputs` or an input
   from another engine throws a `RangeError`; a loop through another run (such as an input following the derived
   element) throws the engine's loop error. Remove a derived element before its inputs.
-- `derivedInputs(move, params)`: returns the input element ids when `move` is the engine's derived move, else
-  `undefined`.
 
 `engine.time()` is a read-only value of the engine clock's time in ms (`speed` 1000), the same object on every call,
 for a uniform that runs with time; a manual clock moves it. It cannot be a run's `time` or a lane's `weight`: passing

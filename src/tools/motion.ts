@@ -5,11 +5,11 @@ import {
   createCollectingWriter,
   createEngine,
   createManualClock,
-  derivedInputs,
   identity,
   type MotionScene,
   type Pose,
 } from "../core/index.ts";
+import { derivedInputs } from "../core/engine.ts";
 import { gridIndex, gridOf } from "../moves/stepped.ts";
 import { jumpsIn, type JumpStep } from "./jumps.ts";
 import { turnBetween } from "./turn.ts";
