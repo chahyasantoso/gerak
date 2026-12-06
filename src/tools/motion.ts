@@ -144,6 +144,7 @@ interface PassResult {
   readonly stillMoving: readonly string[];
   readonly probes: Readonly<Record<string, Readonly<Record<string, Pose>>>>;
   readonly steppedKeys: ReadonlyMap<string, ReadonlyMap<string, number>>;
+  readonly cuts: ReadonlyMap<string, readonly number[]>;
 }
 
 let importCounter = 0;
@@ -296,6 +297,7 @@ async function runPass(
     stillMoving: [],
     probes,
     steppedKeys,
+    cuts: new Map(),
   });
 
   importCounter += 1;
@@ -501,6 +503,16 @@ async function runPass(
     }
   }
 
+  const cutsByName = new Map<string, number[]>();
+  for (const cut of writer.cuts) {
+    let times = cutsByName.get(cut.node.name);
+    if (times === undefined) {
+      times = [];
+      cutsByName.set(cut.node.name, times);
+    }
+    times.push(cut.time);
+  }
+
   const stillMoving = stillMovingNow();
   return {
     frames,
@@ -512,6 +524,7 @@ async function runPass(
     stillMoving,
     probes,
     steppedKeys,
+    cuts: cutsByName,
   };
 }
 
@@ -686,13 +699,17 @@ function collectJumps(
       for (const key of steppedByKey.keys()) stepKeys.add(key);
     }
 
-    // Collect unbroken runs of frames where this element exists.
+    // Collect unbroken runs of frames where this element exists, split at cuts.
+    const elementCuts = pass.cuts.get(name) ?? [];
     const runs: { poses: Pose[]; times: number[] }[] = [];
     let current: { poses: Pose[]; times: number[] } | undefined;
     for (const frame of pass.frames) {
       const pose = frame.poses.get(name);
       if (pose !== undefined) {
-        if (current === undefined) {
+        const lastTime = current?.times.at(-1);
+        const cutBetween =
+          lastTime !== undefined && elementCuts.some((c) => c > lastTime && c <= frame.time);
+        if (current === undefined || cutBetween) {
           current = { poses: [], times: [] };
           runs.push(current);
         }

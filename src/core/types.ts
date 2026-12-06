@@ -24,6 +24,7 @@ export interface Clock {
 
 export interface Writer<N> {
   write(node: N, pose: Pose): void;
+  cut?(node: N): void;
   detach(node: N): void;
   flush?(): void;
 }
@@ -58,8 +59,12 @@ export interface Signal {
   readonly speed: number;
 }
 
+export interface SetOptions {
+  readonly jump?: boolean;
+}
+
 export interface Value extends Signal {
-  set(n: number): void;
+  set(n: number, options?: SetOptions): void;
 }
 
 export interface SmoothOptions {
@@ -73,6 +78,7 @@ export interface Element<N> {
   lane(name: string, options: LaneOptions): void;
   release(name: string, options: ReleaseOptions): void;
   run<P>(move: Move<P>, params: P, options?: RunOptions): Run<P>;
+  cut(): void;
   remove(): void;
   remove<P>(exit: Move<P>, params: P): void;
 }
@@ -153,6 +159,11 @@ export type Call<N> =
     }
   | { readonly kind: "stop"; readonly time: number; readonly run: number }
   | {
+      readonly kind: "cut";
+      readonly time: number;
+      readonly element: number;
+    }
+  | {
       readonly kind: "remove";
       readonly time: number;
       readonly element: number;
@@ -172,4 +183,10 @@ export type Call<N> =
       readonly stiffness: number;
       readonly damping: number;
     }
-  | { readonly kind: "set"; readonly time: number; readonly value: number; readonly n: number };
+  | {
+      readonly kind: "set";
+      readonly time: number;
+      readonly value: number;
+      readonly n: number;
+      readonly jump: boolean;
+    };

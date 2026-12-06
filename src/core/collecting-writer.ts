@@ -11,8 +11,14 @@ export interface Detached<N> {
   readonly node: N;
 }
 
+export interface Cut<N> {
+  readonly time: number;
+  readonly node: N;
+}
+
 export interface CollectingWriter<N> extends Writer<N> {
   readonly writes: readonly Written<N>[];
+  readonly cuts: readonly Cut<N>[];
   readonly detached: readonly Detached<N>[];
   readonly flushes: readonly number[];
   /** The latest pose written for `node` at or before `time`, or undefined when none was. */
@@ -22,14 +28,19 @@ export interface CollectingWriter<N> extends Writer<N> {
 /** A writer that stores a copy of every pose with the clock time it was written at. */
 export function createCollectingWriter<N>(clock: Pick<Clock, "now">): CollectingWriter<N> {
   const writes: Written<N>[] = [];
+  const cuts: Cut<N>[] = [];
   const detached: Detached<N>[] = [];
   const flushes: number[] = [];
   return {
     writes,
+    cuts,
     detached,
     flushes,
     write: (node, pose) => {
       writes.push({ time: clock.now(), node, pose: { ...pose } });
+    },
+    cut: (node) => {
+      cuts.push({ time: clock.now(), node });
     },
     detach: (node) => {
       detached.push({ time: clock.now(), node });

@@ -1,0 +1,48 @@
+<!doctype html>
+<html>
+  <head>
+    <style>
+      #stage {
+        position: relative;
+        height: 200px;
+      }
+      .box {
+        position: absolute;
+        left: 20px;
+        width: 40px;
+        height: 40px;
+        background: #258;
+      }
+      #cut-box {
+        top: 20px;
+      }
+      #uncut-box {
+        top: 80px;
+      }
+    </style>
+    <script type="importmap">
+      { "imports": { "gerak": "/dist/core/index.js", "gerak/dom": "/dist/dom/index.js" } }
+    </script>
+  </head>
+  <body>
+    <button id="go">Go</button>
+    <div id="stage">
+      <div id="cut-box" class="box" data-box="cut"></div>
+      <div id="uncut-box" class="box" data-box="uncut"></div>
+    </div>
+    <script type="module">
+      import { createEngine } from "gerak";
+      import { createDomWriter, createFrameClock } from "gerak/dom";
+
+      const engine = createEngine({ clock: createFrameClock(), writer: createDomWriter() });
+      const cutEl = engine.element(document.getElementById("cut-box"), { x: 0 });
+      const uncutEl = engine.element(document.getElementById("uncut-box"), { x: 0 });
+
+      document.getElementById("go").addEventListener("click", () => {
+        cutEl.cut();
+        cutEl.run(() => ({ x: 400 }), null);
+        uncutEl.run(() => ({ x: 400 }), null);
+      });
+    </script>
+  </body>
+</html>

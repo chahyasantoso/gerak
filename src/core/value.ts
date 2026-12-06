@@ -16,7 +16,7 @@ export interface SmoothSegment {
 export interface SetValueState {
   readonly kind: "set";
   readonly id: number;
-  history: { readonly at: number; readonly n: number }[];
+  history: { readonly at: number; readonly n: number; readonly jump: boolean }[];
   readonly smoothed: SmoothValueState[];
 }
 
@@ -35,7 +35,7 @@ export function createValueState(id: number, initial: number): SetValueState {
   return {
     kind: "set",
     id,
-    history: [{ at: Number.NEGATIVE_INFINITY, n: initial }],
+    history: [{ at: Number.NEGATIVE_INFINITY, n: initial, jump: false }],
     smoothed: [],
   };
 }
@@ -121,9 +121,16 @@ export function speedAt(value: ValueState, time: number): number {
       }
       if (latestIndex < 0) return 0;
       const latest = value.history[latestIndex];
-      if (latest === undefined || time - latest.at > SPEED_WINDOW) return 0;
+      if (latest === undefined || latest.jump || time - latest.at > SPEED_WINDOW) return 0;
+      let start = 0;
+      for (let i = latestIndex - 1; i >= 0; i -= 1) {
+        if (value.history[i]?.jump) {
+          start = i;
+          break;
+        }
+      }
       const from = latest.at - SPEED_WINDOW;
-      for (let i = 0; i < latestIndex; i += 1) {
+      for (let i = start; i < latestIndex; i += 1) {
         const entry = value.history[i];
         if (
           entry !== undefined &&
@@ -173,14 +180,24 @@ export function sampleTime(time: number): number {
   return sampleAt !== undefined && time === sampleAt - 1 ? sampleAt : time;
 }
 
-function setSmooth(value: SmoothValueState, at: number, to: number, keepFrom: number): void {
+function setSmooth(
+  value: SmoothValueState,
+  at: number,
+  to: number,
+  keepFrom: number,
+  jump: boolean,
+): void {
   const last = value.segments.at(-1);
   if (last !== undefined && last.at === at) value.segments.pop();
-  const current = smoothStateAt(value, at);
-  const offset = current.n - to;
-  const speed = current.speed;
-  const lands = at + springLanding(offset, speed, value.options);
-  value.segments.push({ at, offset, speed, to, lands });
+  if (jump) {
+    value.segments.push({ at, offset: 0, speed: 0, to, lands: at });
+  } else {
+    const current = smoothStateAt(value, at);
+    const offset = current.n - to;
+    const speed = current.speed;
+    const lands = at + springLanding(offset, speed, value.options);
+    value.segments.push({ at, offset, speed, to, lands });
+  }
   let first = 0;
   for (let i = 0; i < value.segments.length; i += 1) {
     const entry = value.segments[i];
@@ -190,15 +207,24 @@ function setSmooth(value: SmoothValueState, at: number, to: number, keepFrom: nu
 }
 
 /** Sets the value at `at` and updates its smoothed values, forgetting history before `keepFrom`. */
-export function setValue(value: SetValueState, at: number, n: number, keepFrom: number): void {
+export function setValue(
+  value: SetValueState,
+  at: number,
+  n: number,
+  keepFrom: number,
+  jump = false,
+): void {
   const last = value.history.at(-1);
   if (last !== undefined && last.at === at) value.history.pop();
-  value.history.push({ at, n });
+  value.history.push({ at, n, jump });
   let first = 0;
   for (let i = 0; i < value.history.length; i += 1) {
     const entry = value.history[i];
-    if (entry !== undefined && entry.at < keepFrom) first = i;
+    if (entry !== undefined && entry.at < keepFrom) {
+      if (entry.jump && entry.at >= at - SPEED_WINDOW) break;
+      first = i;
+    }
   }
   if (first > 0) value.history = value.history.slice(first);
-  for (const child of value.smoothed) setSmooth(child, at, n, keepFrom);
+  for (const child of value.smoothed) setSmooth(child, at, n, keepFrom, jump);
 }

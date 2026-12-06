@@ -114,7 +114,7 @@ function matrixDiffers(drawn: string, written: string): boolean {
 }
 
 /** Reads a written DOM node: its centre, size, opacity up the chain, and why it differs from its pose. */
-function readDom(node: Element, record: DomRecord): ReaderEntry {
+function readDom(node: Element, record: DomRecord, cutCount: number): ReaderEntry {
   const box = node.getBoundingClientRect();
   let shown = box.width > 0 && box.height > 0;
   let opacity = 1;
@@ -144,6 +144,7 @@ function readDom(node: Element, record: DomRecord): ReaderEntry {
     hidden: !shown,
     pose: { ...record.pose },
     surface: node,
+    cuts: cutCount,
   };
   return reasons.length === 0 ? entry : { ...entry, differs: reasons.join("; ") };
 }
@@ -172,6 +173,7 @@ export function createDomWriter<N extends DomNode = DomNode>(
   const written = new WeakMap<N, Set<string>>();
   const writtenCustom = new WeakMap<N, Set<string>>();
   const records = new WeakMap<Element, DomRecord>();
+  const cuts = new WeakMap<Element, number>();
   const refs = new Set<WeakRef<Element>>();
   let count = 0;
   registerReader(
@@ -186,14 +188,16 @@ export function createDomWriter<N extends DomNode = DomNode>(
           continue;
         }
         if (node.id === "" || !wanted.has(node.id)) continue;
-        out[`${node.id}#${record.n}`] = readDom(node, record);
+        out[`${node.id}#${record.n}`] = readDom(node, record, cuts.get(node) ?? 0);
       }
       return out;
     },
     (node) => {
       if (!(node instanceof Element)) return undefined;
       const record = records.get(node);
-      return record === undefined || !node.isConnected ? undefined : readDom(node, record);
+      return record === undefined || !node.isConnected
+        ? undefined
+        : readDom(node, record, cuts.get(node) ?? 0);
     },
   );
   return {
@@ -239,6 +243,9 @@ export function createDomWriter<N extends DomNode = DomNode>(
         writtenCustom.set(node, nowCustom);
       }
     },
+    cut: (node) => {
+      cuts.set(node, (cuts.get(node) ?? 0) + 1);
+    },
     detach: (node) => {
       records.delete(node);
       node.remove();
@@ -256,6 +263,11 @@ export function composeWriters<N>(...writers: readonly Writer<N>[]): Writer<N> {
       for (const writer of writers) writer.detach(node);
     },
   };
+  if (writers.some((writer) => writer.cut !== undefined)) {
+    composed.cut = (node) => {
+      for (const writer of writers) writer.cut?.(node);
+    };
+  }
   if (writers.some((writer) => writer.flush !== undefined)) {
     composed.flush = () => {
       for (const writer of writers) writer.flush?.();
@@ -281,6 +293,12 @@ export function routeWriters<A, B>(
       else b.detach(node);
     },
   };
+  if (a.cut !== undefined || b.cut !== undefined) {
+    routed.cut = (node) => {
+      if (is(node)) a.cut?.(node);
+      else b.cut?.(node);
+    };
+  }
   if (a.flush !== undefined || b.flush !== undefined) {
     routed.flush = () => {
       a.flush?.();

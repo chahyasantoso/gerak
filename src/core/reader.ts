@@ -23,6 +23,8 @@ export interface ReaderEntry {
   readonly surface: object;
   /** Why its drawn state is not its written pose, when it is not. */
   readonly differs?: string;
+  /** How many cuts its writer has recorded for this node. */
+  readonly cuts?: number;
 }
 
 /** Reads the written nodes with the given names, keyed `name#n`; `#n` keeps same-named nodes apart. */

@@ -26,6 +26,7 @@ it.
 | Something that fires once at a point | `scroll.cross(at, listener)`: one listener, called with "forward" or "back"; `engine.cross` does the same on any value, including one a motion module owns |
 | Smooth, lagging scroll | `engine.smooth` on the value, once |
 | Smooth scroll like Lenis on a page whose layers are fixed and drawn from poses | `engine.smooth` on the scroll value: damping is critical at 2·√stiffness, `{ stiffness: 90, damping: 19 }` rests in about 0.7 s; does not cover a page whose own content scrolls natively |
+| Back-to-top or anchor jump on a smoothed scroll | `value.set(v, { jump: true })`: every smoothed follower lands on the target at speed 0 and marks its elements as a cut |
 | A second section reading the same progress | the same smoothed signal, passed as its run's `{ time }` option |
 | A scroll-linked `clip-path` | a custom key: `createDomWriter({ custom })`, so the mask is a pose key |
 | Moving the page's own scroll (a scroll to top that can be interrupted) | a custom writer whose write calls `window.scrollTo`, fed by a run; `window.scrollY` is read-only |

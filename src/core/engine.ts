@@ -29,6 +29,7 @@ import type {
   ReleaseOptions,
   Run,
   RunOptions,
+  SetOptions,
   Signal,
   SmoothOptions,
   Value,
@@ -106,6 +107,7 @@ function samePose(a: Pose, b: Pose): boolean {
 export function createEngine<N>(options: EngineOptions<N>): Engine<N> {
   const { clock, writer } = options;
   const elements = new Set<ElementState<N>>();
+  const pendingCuts = new Set<ElementState<N>>();
   /** Elements one of whose moves has read another element through `world.poseOf`. */
   const readers = new Set<ElementState<N>>();
   /** Elements with a segment that may not have learned yet, by the time it starts. */
@@ -472,6 +474,7 @@ export function createEngine<N>(options: EngineOptions<N>): Engine<N> {
       }
       const pose = recover(now, () => compose(element, now), onError);
       if (element.written === undefined || !samePose(pose, element.written)) {
+        if (pendingCuts.has(element)) writer.cut?.(element.node);
         writer.write(element.node, pose);
         element.written = pose;
         dirty = true;
@@ -495,6 +498,7 @@ export function createEngine<N>(options: EngineOptions<N>): Engine<N> {
       dirty = false;
       writer.flush?.();
     }
+    pendingCuts.clear();
     if (again) schedule();
     if (caught !== undefined) throw caught.error;
   }
@@ -707,6 +711,12 @@ export function createEngine<N>(options: EngineOptions<N>): Engine<N> {
           },
         };
       },
+      cut: (): void => {
+        emit({ kind: "cut", time: clock.now(), element: id });
+        if (!live()) return;
+        pendingCuts.add(state);
+        schedule();
+      },
       remove: <P>(...args: [] | [exit: Move<P>, params: P]): void => {
         failed = undefined;
         let bound: Bound | undefined;
@@ -744,10 +754,11 @@ export function createEngine<N>(options: EngineOptions<N>): Engine<N> {
       get speed() {
         return speedAt(state, clock.now());
       },
-      set: (n: number): void => {
+      set: (n: number, setOptions?: SetOptions): void => {
         failed = undefined;
+        const jump = setOptions?.jump === true;
         const now = clock.now();
-        emit({ kind: "set", time: now, value: state.id, n });
+        emit({ kind: "set", time: now, value: state.id, n, jump });
         let caught: { readonly error: unknown } | undefined;
         const onError = (error: unknown): void => {
           caught ??= { error };
@@ -760,8 +771,13 @@ export function createEngine<N>(options: EngineOptions<N>): Engine<N> {
           onError,
         );
         const previous = valueAt(state, now);
-        setValue(state, now, n, now - 200);
+        setValue(state, now, n, now - 200, jump);
         const using = users.get(state) ?? new Set<ElementState<N>>();
+        if (jump) {
+          for (const element of using) pendingCuts.add(element);
+          for (const child of state.smoothed)
+            for (const element of users.get(child) ?? []) pendingCuts.add(element);
+        }
         recover(
           now,
           () => {

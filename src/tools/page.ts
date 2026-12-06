@@ -71,6 +71,8 @@ export interface Drawn extends Place {
   readonly from: "track" | "follow";
   /** Why its drawn state is not its written pose, when its reader says so. */
   readonly differs?: string;
+  /** How many cuts its writer has recorded for this node. */
+  readonly cuts?: number;
 }
 
 /** Where each followed element's centre is, by its name. */
@@ -272,6 +274,7 @@ export const READ = `(() => {
     if (entry.pose && typeof entry.pose === "object") out.pose = { ...entry.pose };
     if (entry.surface !== undefined) out.surface = surfaceOf(entry.surface);
     if (typeof entry.differs === "string") out.differs = entry.differs;
+    if (typeof entry.cuts === "number") out.cuts = entry.cuts;
     return out;
   };
   const ofElement = (element, leaving) => {
@@ -514,7 +517,7 @@ function toDrawn(value: unknown): Record<string, Drawn> {
   if (!isRecord(value)) return drawn;
   for (const [name, entry] of Object.entries(value)) {
     if (!isRecord(entry)) continue;
-    const { x, y, width, height, opacity, hidden, leaving, from, differs } = entry;
+    const { x, y, width, height, opacity, hidden, leaving, from, differs, cuts } = entry;
     if (
       typeof x !== "number" ||
       typeof y !== "number" ||
@@ -534,8 +537,10 @@ function toDrawn(value: unknown): Record<string, Drawn> {
       hidden,
       leaving: leaving === true,
       from,
+      ...(typeof differs === "string" ? { differs } : {}),
+      ...(typeof cuts === "number" ? { cuts } : {}),
     };
-    drawn[name] = typeof differs === "string" ? { ...place, differs } : place;
+    drawn[name] = place;
   }
   return drawn;
 }
@@ -669,6 +674,12 @@ export function jumps(frames: readonly Frame[], limit: number): Jump[] {
     for (const [name, now] of Object.entries(after.seen)) {
       const was = before.seen[name];
       if (was === undefined) continue;
+      const cutsBefore = before.drawn?.[name]?.cuts ?? 0;
+      const cutsAfter = after.drawn?.[name]?.cuts ?? 0;
+      if (cutsAfter !== cutsBefore) {
+        open.delete(name);
+        continue;
+      }
       const px = Math.hypot(now.x - was.x, now.y - was.y);
       let steps = open.get(name);
       if (steps === undefined) {

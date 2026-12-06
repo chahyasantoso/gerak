@@ -68,6 +68,8 @@ card.remove(throwOut, { vx: 200, vy: -500, ms: 600 });        // exit, then node
   `card.run(arc, params, { at: clock.now() + i * 80 })`. There are no end callbacks. An element made now for a run
   `at` later shows its rest pose until then (`opacity: 0` in the rest pose waits unseen), and `remove()` before `at`
   takes it out without the run.
+- `element.cut()` marks the element's next written pose as a deliberate cut: the engine calls `writer.cut?.(node)`
+  before writing that pose in the next tick, and the motion and page checks split the element's frames there.
 - `remove()` with no exit takes the node out at the next frame. The node keeps its attributes; after `remove`, calls
   on the element do nothing. Hand each node to the engine once.
 - A move that throws loses its run. From `run`, `change` or `remove` the call is undone and throws. In a frame, that
@@ -166,8 +168,10 @@ time into `keyframes` or a `path`, which seek. Rigs and inverse kinematics are n
 
 ## Values
 
-`engine.value(n)` is a number the app provides (scroll, slider, drag); `value.set(n)` changes it, `value.current`
-reads it, and `value.speed` reads its rate of change in units per second from sets in the last 100 ms. `run(move, params, { time: value })` drives the move by the number instead of the clock: `t` is the
+`engine.value(n)` is a number the app provides (scroll, slider, drag); `value.set(n, { jump? })` changes it, `value.current`
+reads it, and `value.speed` reads its rate of change in units per second from sets in the last 100 ms (only at or after
+the latest `jump`). With `{ jump: true }`, every smoothed follower lands on `n` at once with speed 0, the value's speed
+resets to 0, and every element using the value or a follower is marked as a cut for that tick. `run(move, params, { time: value })` drives the move by the number instead of the clock: `t` is the
 number, and the run ends at the `set` that makes the move return `null`, resting at the number before; `scrub(move, { ms })` keeps it from ending, so the move plays backwards when
 the number falls. A run started at the same time as the `set` that ends it has no number before and rests at its
 start pose. Every `ms` and `at` of a value run is in the number's units. Value runs let the loop sleep
@@ -520,7 +524,8 @@ Pass the folder and the page's path in it, `index.html` with no leading slash. E
 check is enough: write no other browser test.
 
 - **A page:** `npx gerak check . index.html script.json` plays the script on virtual time at 60 fps and reads every
-  followed node after each frame. Two passes play. The `overlapping` pass takes each step `after` ms after the one
+  followed node after each frame. A `cut` (from `element.cut()` or `value.set(n, { jump: true })`) splits that element's
+  frames there so the step is not reported as a jump. Two passes play. The `overlapping` pass takes each step `after` ms after the one
   before. The `slow` pass plays only when a click, hover or scroll step has `after` above 0, and takes each step
   `settle` ms after the one before. Probes and frames come from the overlapping pass. Chromium launches on the GPU
   where one is present and falls back to SwiftShader; `renderer` in the report is what WebGL reports. `render` and

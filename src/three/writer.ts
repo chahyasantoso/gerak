@@ -197,6 +197,7 @@ export function createThreeWriter(options: ThreeWriterOptions): Writer<Object3D>
   const written = options.view !== undefined ? new Set<Object3D>() : undefined;
   // A read names an object `name#n` by its first write, as the DOM and canvas readers do.
   const firstWrite = new WeakMap<Object3D, number>();
+  const cuts = new WeakMap<Object3D, number>();
   let writes = 0;
   let dirty = false;
 
@@ -218,8 +219,19 @@ export function createThreeWriter(options: ThreeWriterOptions): Writer<Object3D>
         const opacity = state?.opacity ?? 1;
         const pose = { ...state?.pose };
         const surface = view.canvas;
+        const cutCount = cuts.get(object) ?? 0;
         if (!hasSize || lens === undefined) {
-          out[key] = { x: 0, y: 0, width: 0, height: 0, opacity, hidden: true, pose, surface };
+          out[key] = {
+            x: 0,
+            y: 0,
+            width: 0,
+            height: 0,
+            opacity,
+            hidden: true,
+            pose,
+            surface,
+            cuts: cutCount,
+          };
           continue;
         }
         let chainHidden = false;
@@ -262,6 +274,7 @@ export function createThreeWriter(options: ThreeWriterOptions): Writer<Object3D>
           hidden: chainHidden || drawn === undefined || !p.visible || opacity < HIDDEN_OPACITY,
           pose,
           surface,
+          cuts: cutCount,
           ...(differs === undefined ? {} : { differs }),
         };
       }
@@ -410,6 +423,10 @@ export function createThreeWriter(options: ThreeWriterOptions): Writer<Object3D>
         if (!firstWrite.has(object)) firstWrite.set(object, (writes += 1));
       }
       dirty = true;
+    },
+
+    cut: (object: Object3D) => {
+      cuts.set(object, (cuts.get(object) ?? 0) + 1);
     },
 
     detach: (object: Object3D) => {

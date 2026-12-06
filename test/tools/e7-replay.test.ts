@@ -166,4 +166,40 @@ describe("E7: replaying recorded calls on a fresh engine with a manual clock giv
     expect(writer.writes).toEqual(b.writer.writes);
     expect(writer.flushes).toEqual(b.writer.flushes);
   });
+
+  it("E78: replays a jump set and an element cut to the same poses and cuts", () => {
+    const b = bench();
+    const recording = record(b.engine);
+    const a: Node = { name: "jumped" };
+    const c: Node = { name: "cut" };
+    const source = b.engine.value(0);
+    const smoothed = b.engine.smooth(source);
+    const elA = b.engine.element(a, REST);
+    const elC = b.engine.element(c, REST);
+    elA.run((t) => ({ x: t }), null, { time: smoothed });
+    const times = frames(60, 200);
+    drive(
+      b.clock,
+      times,
+      new Map([
+        [times[2] ?? 33, () => source.set(500, { jump: true })],
+        [
+          times[4] ?? 67,
+          () => {
+            elC.cut();
+            elC.run(() => ({ x: 300 }), null);
+          },
+        ],
+      ]),
+    );
+    recording.stop();
+
+    const clock = createManualClock(0);
+    const writer = createCollectingWriter<Node>(clock);
+    replay(recording.calls, { clock, writer, times });
+
+    expect(writer.writes).toEqual(b.writer.writes);
+    expect(writer.cuts).toEqual(b.writer.cuts);
+    expect(writer.cuts.length).toBe(2);
+  });
 });
