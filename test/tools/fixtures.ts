@@ -57,6 +57,11 @@ export function parseRenderReport(raw: string): RenderReport {
     if (typeof data.looped !== "boolean") throw new TypeError("looped must be boolean");
     base.looped = data.looped;
   }
+  if (data.seam !== undefined) {
+    if (data.seam !== "poses" && data.seam !== "bytes")
+      throw new TypeError('seam must be "poses" or "bytes"');
+    base.seam = data.seam;
+  }
   if (data.sheet !== undefined) {
     if (typeof data.sheet !== "string") throw new TypeError("sheet must be string");
     base.sheet = data.sheet;

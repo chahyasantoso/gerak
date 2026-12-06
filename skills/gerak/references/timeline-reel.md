@@ -11,7 +11,7 @@ combine. The engine.md sections "Timeline" and "Checking a page" (A reel) have t
 | A reel or video: frames to hand to ffmpeg | `npx gerak render . index.html --ms <n> --fps <n> --out frames`, with the page's motion running on `createFrameClock` |
 | Frames to video | ffmpeg reads `frames/frame-%05d.png` at `-framerate <fps>`: engine.md "Checking a page", A reel |
 | Check a reel is deterministic and look at it | `--verify` and `--sheet sheet.png` on the same `npx gerak render` command |
-| A reel that loops | `--loop`: frame 0 must match the last frame byte for byte |
+| A reel that loops | `--loop`: compares poses across the seam under the jump rule on a looping timeline, otherwise frame 0 against the last frame byte for byte |
 | A motion that starts at a chosen moment | `run` with `{ at }`: a time in ms the page computes, such as `clock.now() + 200` |
 | Parts that enter one after another | `stagger` for the delays, each run started at `start + delay` |
 | A scene to play, pause and seek | `createTimeline`, driven by `timeline.play()`, `timeline.pause()`, `timeline.seek(ms)` and `timeline.onTime(fn)` |
