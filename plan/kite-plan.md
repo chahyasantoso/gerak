@@ -147,7 +147,7 @@ whether or not their triggers are met, and to add D3 (sideways scroll), which ga
 
 ## Status
 
-- [ ] K1: docs and skills (D46, D47 doc, D48, D51, D55, finding 11); E74.
+- [x] K1: docs and skills (D46, D47 doc, D48, D51, D55, finding 11); E74.
 - [ ] K2: `keyframes` `smooth`, `stepped` and the check reading its grid (D47, D45); E75, E76.
 - [ ] K3: `engine.cross`; `jump` and `cut`; sideways `scrollValue` (D52, D53, D54, D3); E77, E78, E79.
 - [ ] K4: `render --loop` on a looping timeline (D50); E80.
