@@ -158,6 +158,13 @@ whether or not their triggers are met, and to add D3 (sideways scroll), which ga
     `differences`. `looped` is true when there is none.
   - The report says which comparison ran: `seam: "poses" | "bytes"`. With a looping timeline, the byte check does
     not run.
+- **A seam under a cover is a cut.** A reel may close its loop by swapping elements: the kite reel's last frames show
+  frame 0's picture through the window camera, while `cam`, `kite` and the titles jump unseen behind it.
+  - The build marks those elements with `cut()` at scene time 0.
+  - The timeline's build writer forwards `cut` to the page's writer, as it forwards `write` and `detach`, so a cut
+    inside a timeline reaches the readers.
+  - The timeline entry gets `cuts(): string[]`: the labels the current build cut at scene time 0. The seam step is
+    skipped for those keys at frame 0.
 
 ### Batch K5: derived nodes and a rig (D49, D9)
 
