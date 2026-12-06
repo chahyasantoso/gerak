@@ -19,4 +19,4 @@ Current project state only. Replace stale entries rather than append history.
 
 ## Next in line
 
-- **Next session:** `plan/kite-plan.md` is done (K1 to K5). `plan/lifecycle-plan.md` is done (L1 in PR #33, L2 in PR #34). The owner decided on 2026-12-06 to build D3, D4, D9, D36 and D45–D55 now. `plan/deferred-plan.md` is the backlog (D1–D55); the items in neither plan wait on their trigger.
+- **Next session:** `plan/kite-plan.md` is done (K1 to K5). `plan/lifecycle-plan.md` is done (L1 in PR #33, L2 in PR #34). No plan waits to be built. `plan/deferred-plan.md` is the backlog (D1–D55); every item not built waits on its trigger or a brief.

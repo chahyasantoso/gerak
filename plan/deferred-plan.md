@@ -25,13 +25,13 @@ Built items keep their row; git and the pull request hold their spec. Build-next
 | --- | --- | --- | --- |
 | D1 | 3D transforms on DOM elements (`rotateX`, `rotateY`, `depth`, `perspective`) | `engine.md` (Pose) | Built ([PR #11](https://github.com/chahyasantoso/gerak/pull/11), `E43`) |
 | D2 | Physics between elements (Gap 8) | `engine.md` (Moves) | On a brief |
-| D3 | Horizontal scroll in `scrollValue` | `engine.md` ("vertical only") | Build next ([kite-plan.md](kite-plan.md)) |
+| D3 | Horizontal scroll in `scrollValue` | `engine.md` (Scroll, `axis`) | Built ([PR #30](https://github.com/chahyasantoso/gerak/pull/30), `E79`) |
 | D4 | `remove` at a scene time in a timeline | `engine.md` (Elements and runs, Timeline) | Built ([PR #34](https://github.com/chahyasantoso/gerak/pull/34), `E85`, `E86`) |
 | D5 | `place` and `relayout` under a scaled or rotated ancestor | `engine.md` (Ancestor limit) | Limit |
 | D6 | `lensOf` with a view offset or film offset | `engine.md` (3D) | Limit |
 | D7 | A writer that throws; frame-rate parity for a run that throws | `engine.md` (Elements and runs) | Limit |
 | D8 | A value run that starts at the set that ends it rests at its start pose | `engine.md` (Values) | Limit |
-| D9 | Rigs and IK | `engine.md` (Moves) | Build next ([kite-plan.md](kite-plan.md)) |
+| D9 | Rigs and IK | `engine.md` (Rigs) | Built ([PR #32](https://github.com/chahyasantoso/gerak/pull/32), `E82`) |
 | D10 | Compositor hand-off (`ScrollTimeline`) | `engine.md` (Scroll) | Out |
 | D11 | Built-in MP4 and audio export | `engine.md` (`ffmpeg` command) | Out |
 | D12 | Ticks compose every live element, settled ones too | nowhere | Measure first |
@@ -67,17 +67,17 @@ Built items keep their row; git and the pull request hold their spec. Build-next
 | D42 | The Three.js reader keys an object by its Three.js id, which a loader assigns in arrival order | `engine.md` (3D, View) | Built (`E73`) |
 | D43 | A px point on a world plane under a tilted camera: `unproject3d` takes a depth along the view | `engine.md` (3D), `gerak` skill (3d reference) | Fact |
 | D44 | A run whose params follow a value, re-aimed when the layout changes | `engine.md` (Layout: containers, `run.change`) | On a brief |
-| D45 | Stepping a move on a frame grid ("on twos", 8 or 12 fps) under a smooth camera | plan only | Build next ([kite-plan.md](kite-plan.md)) |
-| D46 | A canvas scene with a camera: a writer whose flush draws the whole frame from all poses | plan only | Build next ([kite-plan.md](kite-plan.md)) |
-| D47 | `keyframes` eases each stop from rest, so chained stops kink in speed | plan only | Build next ([kite-plan.md](kite-plan.md)) |
-| D48 | A timed reel's module check: probes shift the slow pass, so `settledOff` misfires | plan only | Build next ([kite-plan.md](kite-plan.md)) |
-| D49 | A derived node (a pose made from other nodes' poses each tick) | plan only | Build next ([kite-plan.md](kite-plan.md)) |
-| D50 | `render --loop` with a looping timeline compares a frame with itself | plan only | Build next ([kite-plan.md](kite-plan.md)) |
-| D51 | Page tools on a canvas-heavy page: load-time canvas work runs in software | plan only | Build next ([kite-plan.md](kite-plan.md)) |
-| D52 | Crossings on any value, fired in the order they are passed, also on a smoothed value | plan only | Build next ([kite-plan.md](kite-plan.md)) |
-| D53 | An intended cut on an element the check would call a jump | plan only | Build next ([kite-plan.md](kite-plan.md)) |
-| D54 | A smoothed value that lands at once on a deliberate move | plan only | Build next ([kite-plan.md](kite-plan.md)) |
-| D55 | Lenis-like smooth scroll on a page of fixed layers is `engine.smooth` on the scroll value | `gerak` skill (scroll reference) names `engine.smooth` only | Build next ([kite-plan.md](kite-plan.md)) |
+| D45 | Stepping a move on a frame grid ("on twos", 8 or 12 fps) under a smooth camera | `engine.md` (moves reference, `stepped`) | Built ([PR #29](https://github.com/chahyasantoso/gerak/pull/29), `E76`) |
+| D46 | A canvas scene with a camera: a writer whose flush draws the whole frame from all poses | `engine.md` (Particles) | Fact ([PR #28](https://github.com/chahyasantoso/gerak/pull/28)) |
+| D47 | `keyframes` eases each stop from rest, so chained stops kink in speed | `engine.md` (moves reference, `keyframes` `smooth`) | Built ([PR #29](https://github.com/chahyasantoso/gerak/pull/29), `E75`) |
+| D48 | A timed reel's module check: probes shift the slow pass, so `settledOff` misfires | `engine.md` (Checking the motion) | Fact ([PR #28](https://github.com/chahyasantoso/gerak/pull/28)) |
+| D49 | A derived node (a pose made from other nodes' poses each tick) | `engine.md` (Values, `derive`) | Built ([PR #32](https://github.com/chahyasantoso/gerak/pull/32), `E81`) |
+| D50 | `render --loop` with a looping timeline compares a frame with itself | `engine.md` (Checking a page) | Built ([PR #31](https://github.com/chahyasantoso/gerak/pull/31), `E80`) |
+| D51 | Page tools on a canvas-heavy page: load-time canvas work runs in software | `engine.md` (Checking a page) | Fact ([PR #28](https://github.com/chahyasantoso/gerak/pull/28)) |
+| D52 | Crossings on any value, fired in the order they are passed, also on a smoothed value | `engine.md` (Values, `engine.cross`) | Built ([PR #30](https://github.com/chahyasantoso/gerak/pull/30), `E77`) |
+| D53 | An intended cut on an element the check would call a jump | `engine.md` (Elements and runs, `element.cut()`) | Built ([PR #30](https://github.com/chahyasantoso/gerak/pull/30), `E78`) |
+| D54 | A smoothed value that lands at once on a deliberate move | `engine.md` (Values, `set(n, { jump: true })`) | Built ([PR #30](https://github.com/chahyasantoso/gerak/pull/30), `E78`) |
+| D55 | Lenis-like smooth scroll on a page of fixed layers is `engine.smooth` on the scroll value | `engine.md` (Values); `gerak` skill (scroll reference) | Fact ([PR #28](https://github.com/chahyasantoso/gerak/pull/28)) |
 
 `kite-plan.md` and then `lifecycle-plan.md` wait to be built; every other plan named here is built, and the items left wait on their trigger.
 
