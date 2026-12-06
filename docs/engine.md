@@ -128,7 +128,7 @@ const nudge = (t, start, { by, ms }) => (t > ms ? null : { x: start.pose.x + by 
 - **`throwOut`** `{ vx, vy, ms, gravity?, spin?, fade? }`. Flies off from where it is with its own speed plus `vx`, `vy`, falling under gravity, turning by `spin` and fading out, over `ms`: an exit for `remove`. `vx`: Speed added to the element's own in x, in px per second. `vy`: Speed added to the element's own in y, in px per second; up is negative. `ms`: How long the throw lasts, in ms; above 0. `gravity`: Pull down in px per second squared; default 1200. `spin`: Turn in degrees per second, added to the element's own; default none. `fade`: Whether opacity falls to 0 over the throw; default true.
 - **`follow`** `{ target, offset?, ms?, props? }`. Joins `target`'s pose plus `offset` over `ms`, from where the element is and as fast as it moves, then stays on it through every re-aim of the target. It never ends; for a clock run, not a value. `target`: The element to follow. `offset`: Added to the target's pose, including any difference between the two elements' layout places. `ms`: How long the catch takes, in ms; 0 or more. Default 200. `props`: The properties followed; default `x` and `y`.
 - **`oscillate`** `{ by, ms, phase? }`. Swings each property of `by` around its start value on a sine wave of period `ms`; never ends. `by`: Peak offset added to each named property's start value. `ms`: Period of one full cycle, in the run's time units; above 0. `phase`: Starting share of the period; default 0.
-- **`keyframes`** `{ stops }`. Eases through ordered `stops`, holding omitted properties, until `last.at + 1`, then `null`. `stops`: At least one `{ at, to, ease? }`: the pose `to` reached at `at` (run time units, never below the stop before), eased from the stop before with `ease`, default linear.
+- **`keyframes`** `{ stops, smooth? }`. Eases through ordered `stops`, holding omitted properties, until `last.at + 1`, then `null`. `stops`: At least one `{ at, to, ease? }`: the pose `to` reached at `at` (run time units, never below the stop before), eased from the stop before with `ease`, default linear. `smooth`: Monotone cubic through each key's stops; `true` ends at rest, `{ end: "moving" }` keeps the last span's slope. Cannot be combined with `stop.ease`.
 - **`along`** `{ path, ms, ease?, rotate? }`. Travels `path`'s shape from the element's current pose at even speed over `ms`, optionally turning `rotate` by the heading change since the path's start. `path`: The path to travel, built with `path()`. `ms`: How long it takes, in the run's time units; above 0. `ease`: Curve applied to progress; default `ease.linear`. `rotate`: Whether to turn `rotate` by the heading change since the path's start; default false.
 
 Spring moves: A unit-mass spring. It rings when damping is below `2 * sqrt(stiffness)`; the defaults, 170 and 26, sit just under that: no visible ring, settled to the eye in about half a second.
@@ -154,8 +154,9 @@ Spring moves: A unit-mass spring. It rings when damping is below `2 * sqrt(stiff
 
 <!-- end of moves -->
 
-In `keyframes`, each stop's ease starts from rest, so speed drops to 0 at an inner stop. Two fades on one element whose
-spans overlap take one run per property.
+In `keyframes`, each stop's ease starts from rest, so speed drops to 0 at an inner stop; pass `smooth: true` (or
+`smooth: { end: "moving" }`) to carry speed through stops on a monotone cubic. Two fades on one element whose spans
+overlap take one run per property.
 
 Physics between elements (collisions, contact, stacking) is not covered: a step that carries state from frame to
 frame would break seek, replay and the same frames at any frame rate. A move computes a burst directly, each piece on
