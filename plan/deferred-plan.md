@@ -229,7 +229,7 @@ their lane).
 
 Status:
 
-- [ ] Built in [kite-plan.md](kite-plan.md).
+- [x] Built in [kite-plan.md](kite-plan.md).
 
 ### D53: an intended cut (kite reel step 8, 2026-12-05)
 
@@ -246,7 +246,7 @@ hides any real jump of those frames.
 
 Status:
 
-- [ ] Built in [kite-plan.md](kite-plan.md), with D54 as one feature.
+- [x] Built in [kite-plan.md](kite-plan.md), with D54 as one feature.
 
 ### D54: a smoothed value that lands at once on a deliberate move (kite reel revision, 2026-12-06)
 
@@ -264,7 +264,7 @@ again lane; there is no way to say "this set is a jump".
 
 Status:
 
-- [ ] Built in [kite-plan.md](kite-plan.md), with D53 as one feature.
+- [x] Built in [kite-plan.md](kite-plan.md), with D53 as one feature.
 
 ### D55: Lenis-like smooth scroll is `engine.smooth` (kite page revision, 2026-12-06)
 
@@ -317,7 +317,7 @@ Status:
 Status:
 
 - [x] `engine.md` states "vertical only".
-- [ ] Built in [kite-plan.md](kite-plan.md), batch K3 (owner, 2026-12-06: galleries and carousels are common).
+- [x] Built in [kite-plan.md](kite-plan.md), batch K3 (owner, 2026-12-06: galleries and carousels are common).
 
 ### D4: `remove` at a scene time in a timeline
 
