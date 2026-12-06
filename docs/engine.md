@@ -37,7 +37,8 @@ vanishing point; back faces, `transform-style` and `transform-origin` stay the p
   delegates keys in `custom` exclusively (passing `undefined` once when dropped), and clears properties when a pose
   stops carrying them. Do not set `transform` or `opacity` yourself on a moved element and give it no CSS
   `transition` on them; a layout transform goes on a wrapper. `detach(node, { keep: true })` leaves an empty comment
-  node in its place; `dispose()` removes the comments and the reader, and nodes still in the page keep their last styles.
+  node in its place; `dispose()` removes the comments and the reader, and nodes still in the page keep their last
+  styles.
 - `composeWriters(...writers)` combines writers across `write`, `detach` (forwarding `{ keep }`), optional `flush` and
   optional `dispose` (calling each distinct writer's `dispose` once; `routeWriters`, under 3D, picks one writer per
   node instead). Custom `Writer`s may implement `flush()` to run once at the end of dirty ticks after all writes and
@@ -349,9 +350,10 @@ scroll.cross(0.5, (direction) => (direction === "forward" ? openPanel() : closeP
   `project3d`, `unproject3d` and `viewSize3d` from `gerak/moves`. It reads those and nothing else, so a camera with a
   view offset (`setViewOffset`) or a film offset is not matched.
 - `registerReader(reader, readNode?)` from `gerak` adds a reader that `gerak check`, `replay` and probes call with the
-  followed names, and returns a function that removes it. It returns, keyed `name#n`, each written node's drawn box (centre `x`, `y`, `width`, `height` in
-  viewport CSS px), drawn `opacity`, `hidden`, the last `pose` written, the `surface` element that draws it, and
-  `differs`, a reason when what is drawn is not the written pose. `readNode(node)` reads one node it wrote.
+  followed names, and returns a function that removes it. The reader returns, keyed `name#n`, each written node's
+  drawn box (centre `x`, `y`, `width`, `height` in viewport CSS px), drawn `opacity`, `hidden`, the last `pose`
+  written, the `surface` element that draws it, and `differs`, a reason when what is drawn is not the written pose.
+  `readNode(node)` reads one node it wrote.
   `createDomWriter` (by `id`; `differs` on overridden opacity or transform, or `display: none` under a shown pose),
   `createThreeWriter` with `view` (`differs` when `visible` is false under a shown pose) and `createCanvasWriter`
   register one each; a custom writer calls it itself:
@@ -366,8 +368,9 @@ scroll.cross(0.5, (direction) => (direction === "forward" ? openPanel() : closeP
     return out;
   });
   ```
-- `routeWriters(is, a, b)` from `gerak/dom` routes each node's `write` and `detach` (forwarding `{ keep }`) to `a` when `is(node)` holds or `b`
-  otherwise, flushes `a` then `b`, and calls each distinct writer's `dispose` once. For DOM and 3D in one engine:
+- `routeWriters(is, a, b)` from `gerak/dom` routes each node's `write` and `detach` (forwarding `{ keep }`) to `a` when
+  `is(node)` holds or `b` otherwise, flushes `a` then `b`, and calls each distinct writer's `dispose` once. For DOM and
+  3D in one engine:
   `routeWriters(isDomNode, createDomWriter(), createThreeWriter({ render }))`. DOM poses are px with `y` down and
   `rotate` clockwise; Three.js poses are world units with `y` up and `rotate` counter-clockwise, so convert when
   reading one for the other (`x * unitsPerPx`, `-y * unitsPerPx`, `-rotate`).
