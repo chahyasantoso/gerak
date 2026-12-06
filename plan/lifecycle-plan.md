@@ -60,8 +60,8 @@ The owner decided on 2026-12-06 to build them together, after `kite-plan.md`.
   - **L1:** the writer's places and `dispose` (D36, and D4's writer half).
   - **L2:** `remove` at a time, in the engine and the timeline (D4).
   - One pull request each.
-- D13, a removed element's entry waiting in the start-time queue, stays *Measure first*. L2 adds a test that an
-  element removed at a time before its scheduled start leaves no entry behind.
+- D13: detaching an element drops its start-queue entries, so an element removed at a time before its scheduled start
+  leaves no entry behind.
 
 ## Invariants
 
@@ -75,4 +75,4 @@ The owner decided on 2026-12-06 to build them together, after `kite-plan.md`.
 ## Status
 
 - [x] L1: kept places and `dispose` on every writer, `registerReader` returning its removal (D36); E83, E84.
-- [ ] L2: `remove` at a time, timeline seek-back and `timeline.dispose()`, checks and docs (D4); E85, E86.
+- [x] L2: `remove` at a time, timeline seek-back and `timeline.dispose()`, checks and docs (D4); E85, E86.
