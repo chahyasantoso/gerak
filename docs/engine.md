@@ -15,7 +15,7 @@ const engine = createEngine({ clock, writer: createDomWriter() }); // one per pa
 
 It is JavaScript with types, for a `<script type="module">` under a dev server that resolves bare imports (Vite).
 
-**Without a bundler:** map `"gerak"`, `"gerak/moves"` and `"gerak/dom"` to `dist/gerak.browser.js` (exported as `gerak/browser`) in a `<script type="importmap">`.
+**Without a bundler:** map `"gerak"`, `"gerak/moves"`, `"gerak/dom"` and `"gerak/rig"` to `dist/gerak.browser.js` (exported as `gerak/browser`) in a `<script type="importmap">`.
 
 - `createEngine({ clock, writer })` from `gerak` creates an engine (one per page) with `element`, `value`, `smooth`,
   `watch`, `cross`, `time`, `draw` and `onCall`.
@@ -164,7 +164,20 @@ overlap take one run per property.
 Physics between elements (collisions, contact, stacking) is not covered: a step that carries state from frame to
 frame would break seek, replay and the same frames at any frame rate. A move computes a burst directly, each piece on
 its own ballistic arc that bounces off a flat floor from its last landing. A real collision can be simulated ahead of
-time into `keyframes` or a `path`, which seek. Rigs and inverse kinematics are not covered either.
+time into `keyframes` or a `path`, which seek.
+
+## Rigs
+
+`gerak/rig` builds 2D joint chains as derived elements (`engine.derive`), so every joint is a node that seeks, replays
+and is seen by `check`. 3D rigs are not covered.
+
+- `rig(engine, driver, { joints, ik? }, nodeOf)` from `gerak/rig` returns an `Element` per joint by name. Each joint
+  is `{ name, parent?, length, rest }` (a parent comes before its children; `rest` and all angles are in degrees from
+  +x toward +y, clockwise on screen). `driver` carries `x`, `y` (chain start), `rotate` (base angle), and one key per
+  joint name added to `rest`; each joint's pose is `{ x, y, rotate }` at its end point and absolute angle. Optional
+  `ik: { upper, lower, target, bend: "cw" | "ccw" }` solves two chained joints from rest each frame toward a point
+  `{ x, y }` or another `Element`, ignoring their driver keys (`bend` picks the elbow side; unreachable targets leave
+  both joints straight toward `target`).
 
 ## Values
 

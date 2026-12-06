@@ -60,6 +60,7 @@ the export is tested and is what the checks understand.
 | Motion that must follow a layout that changes with the window | the page's containers carry the layout, the engine moves what is inside; engine.md "Layout", A layout that changes with the window |
 | Letters or words that enter one by one | `splitText`, then `stagger` over the pieces; engine.md "Text" |
 | A reel or video, or a scene to play, loop, pause and seek | [references/timeline-reel.md](references/timeline-reel.md) |
+| A 2D joint chain or character's arm whose hand is a node | `rig` from `gerak/rig`; engine.md "Rigs" and `npx gerak docs rig` |
 | Checking motion or reading a check report | the `gerak-check` skill |
 | One export, by name | `npx gerak docs <name>` |
 
