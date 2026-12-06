@@ -99,6 +99,9 @@ export function replay<N>(calls: readonly Call<N>[], options: ReplayOptions<N>):
       case "stop":
         known(runs, call.run, "run").stop();
         break;
+      case "cut":
+        known(elements, call.element, "element").cut();
+        break;
       case "remove": {
         const element = known(elements, call.element, "element");
         if (call.exit === undefined) element.remove();
@@ -121,7 +124,7 @@ export function replay<N>(calls: readonly Call<N>[], options: ReplayOptions<N>):
         );
         break;
       case "set":
-        known(values, call.value, "value").set(call.n);
+        known(values, call.value, "value").set(call.n, call.jump ? { jump: true } : undefined);
         break;
     }
   };

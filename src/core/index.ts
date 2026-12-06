@@ -5,7 +5,7 @@ export type { Timeline, TimelineOptions } from "./timeline.ts";
 export { createManualClock } from "./manual-clock.ts";
 export type { ManualClock } from "./manual-clock.ts";
 export { createCollectingWriter } from "./collecting-writer.ts";
-export type { CollectingWriter, Detached, Written } from "./collecting-writer.ts";
+export type { CollectingWriter, Cut, Detached, Written } from "./collecting-writer.ts";
 export type { Motion, MotionInputs, MotionScene } from "./motion.ts";
 export type {
   Bound,
@@ -21,6 +21,7 @@ export type {
   ReleaseOptions,
   Run,
   RunOptions,
+  SetOptions,
   Signal,
   SmoothOptions,
   Start,

@@ -37,4 +37,20 @@ describe("gerak check: the clicks played slow and overlapping", () => {
     expect(report.jumps.length).toBeGreaterThan(0);
     expect(report.clean).toBe(false);
   });
+
+  it("E78: reports only the uncut element when a cut and an uncut element jump in the same frame", async () => {
+    const script = parseScript(
+      JSON.stringify({
+        track: "[data-box]",
+        name: "data-box",
+        bursts: [[["#go", 50]]],
+        settle: 200,
+      }),
+    );
+    const report = await checkPage(ROOT, "test/tools/pages/cut.html", script);
+
+    expect(report.clean).toBe(false);
+    expect(report.jumps.some((jump) => jump.node === "uncut")).toBe(true);
+    expect(report.jumps.some((jump) => jump.node === "cut")).toBe(false);
+  });
 });

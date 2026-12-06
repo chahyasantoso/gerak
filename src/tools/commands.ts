@@ -85,7 +85,10 @@ function parseStep(step: unknown): Step {
       if (typeof to !== "number" || !Number.isFinite(to) || to < 0 || to > 1)
         throw new TypeError("gerak: a scroll step's share must be a number between 0 and 1");
       const ms = nonNegative(step.ms, "ms", 1000);
-      return { kind, to, after, ms };
+      const axis = step.axis;
+      if (axis !== undefined && axis !== "x" && axis !== "y")
+        throw new TypeError('gerak: a scroll step\'s axis must be "x" or "y"');
+      return axis === undefined ? { kind, to, after, ms } : { kind, to, after, ms, axis };
     }
     case "probe":
     case "frame": {

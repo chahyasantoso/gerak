@@ -33,8 +33,8 @@ only for a page whose motion is not in a module.
   `probe` steps make the slow pass wait for rest before each step, so later steps land at other scene times and
   `settledOff` reports elements that are fine.
 - **The page script** follows nodes: `track` with `name` for DOM elements, `follow` for named nodes of any writer
-  (an `Object3D`'s `name`, a DOM `id`, a particle's `name`). A scrolled page is checked by scrolling down and back.
-  Add one `frame` step at each state worth seeing, so the sheet shows them.
+  (an `Object3D`'s `name`, a DOM `id`, a particle's `name`). A scrolled page is checked by scrolling down and back
+  (or sideways with `"axis": "x"` on a scroll step). Add one `frame` step at each state worth seeing, so the sheet shows them.
 
 ## Reading the report
 

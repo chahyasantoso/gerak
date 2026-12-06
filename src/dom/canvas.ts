@@ -51,6 +51,7 @@ export function createCanvasWriter<N extends object>(
   if (context === null) throw new TypeError("canvas has no 2D context");
 
   const entries = new Map<N, Entry<N>>();
+  const cuts = new WeakMap<N, number>();
   let nextOrder = 0;
   let dirty = false;
 
@@ -74,6 +75,7 @@ export function createCanvasWriter<N extends object>(
       hidden: !shown || opacity < HIDDEN_OPACITY,
       pose: { ...pose },
       surface: canvas,
+      cuts: cuts.get(entry.node) ?? 0,
     };
   };
   const canvasShown = (rect: DOMRect): boolean =>
@@ -145,6 +147,10 @@ export function createCanvasWriter<N extends object>(
         nextOrder += 1;
       }
       dirty = true;
+    },
+
+    cut: (node) => {
+      cuts.set(node, (cuts.get(node) ?? 0) + 1);
     },
 
     detach: (node) => {

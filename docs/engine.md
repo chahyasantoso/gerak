@@ -18,7 +18,7 @@ It is JavaScript with types, for a `<script type="module">` under a dev server t
 **Without a bundler:** map `"gerak"`, `"gerak/moves"` and `"gerak/dom"` to `dist/gerak.browser.js` (exported as `gerak/browser`) in a `<script type="importmap">`.
 
 - `createEngine({ clock, writer })` from `gerak` creates an engine (one per page) with `element`, `value`, `smooth`,
-  `watch`, `time`, `draw` and `onCall`.
+  `watch`, `cross`, `time`, `draw` and `onCall`.
 - `createFrameClock()` from `gerak/dom` returns a `Clock` backed by `performance.now()` and `requestAnimationFrame`.
 
 ## Pose
@@ -68,6 +68,8 @@ card.remove(throwOut, { vx: 200, vy: -500, ms: 600 });        // exit, then node
   `card.run(arc, params, { at: clock.now() + i * 80 })`. There are no end callbacks. An element made now for a run
   `at` later shows its rest pose until then (`opacity: 0` in the rest pose waits unseen), and `remove()` before `at`
   takes it out without the run.
+- `element.cut()` marks the element's next written pose as a deliberate cut: the engine calls `writer.cut?.(node)`
+  before writing that pose in the next tick, and the motion and page checks split the element's frames there.
 - `remove()` with no exit takes the node out at the next frame. The node keeps its attributes; after `remove`, calls
   on the element do nothing. Hand each node to the engine once.
 - A move that throws loses its run. From `run`, `change` or `remove` the call is undone and throws. In a frame, that
@@ -166,8 +168,10 @@ time into `keyframes` or a `path`, which seek. Rigs and inverse kinematics are n
 
 ## Values
 
-`engine.value(n)` is a number the app provides (scroll, slider, drag); `value.set(n)` changes it, `value.current`
-reads it, and `value.speed` reads its rate of change in units per second from sets in the last 100 ms. `run(move, params, { time: value })` drives the move by the number instead of the clock: `t` is the
+`engine.value(n)` is a number the app provides (scroll, slider, drag); `value.set(n, { jump? })` changes it, `value.current`
+reads it, and `value.speed` reads its rate of change in units per second from sets in the last 100 ms (only at or after
+the latest `jump`). With `{ jump: true }`, every smoothed follower lands on `n` at once with speed 0, the value's speed
+resets to 0, and every element using the value or a follower is marked as a cut for that tick. `run(move, params, { time: value })` drives the move by the number instead of the clock: `t` is the
 number, and the run ends at the `set` that makes the move return `null`, resting at the number before; `scrub(move, { ms })` keeps it from ending, so the move plays backwards when
 the number falls. A run started at the same time as the `set` that ends it has no number before and rests at its
 start pose. Every `ms` and `at` of a value run is in the number's units. Value runs let the loop sleep
@@ -201,6 +205,13 @@ function that stops it. A `fn` that throws is stopped; the other watches and the
 rethrown after the tick. `fn` writes no pose and adds no call, so `record` and `replay` see the same poses with or
 without it.
 
+`engine.cross(signal, at, listener)` calls `listener("forward")` when `signal` goes from below `at` to `at` or above,
+and `"back"` when it goes from `at` or above to below `at`; never at creation. On a `Value`, it fires inside `set`
+after the value has changed. On a smoothed signal or `engine.time()`, it fires in the tick the sampled value passes
+`at`, where `watch` fires. One `set` or tick that passes several points fires them in pass order (ascending rising,
+descending falling; ties in add order). A throwing listener is removed; the others still run and the first error is
+rethrown. Returns a function that stops it.
+
 `engine.time()` is a read-only value of the engine clock's time in ms (`speed` 1000), the same object on every call,
 for a uniform that runs with time; a manual clock moves it. It cannot be a run's `time` or a lane's `weight`: passing
 it throws a `TypeError`.
@@ -223,9 +234,9 @@ title.run(scrub(keyframes, { ms: 1 }), { stops: [{ at: 0.5, to: { y: -40 } }, { 
 scroll.cross(0.5, (direction) => (direction === "forward" ? openPanel() : closePanel()));
 ```
 
-- `scrollValue(engine, { container?, section?, span? })` sets a value to how far the page (or `container`) has
+- `scrollValue(engine, { container?, section?, span?, axis? })` sets a value to how far the page (or `container`) has
   scrolled, from 0 to 1, only when that number changes, on scroll and when the container, section or page resizes.
-  It is vertical only. Without `section` it is the whole scroll range. With `section`, `span: "pass"` (default) runs
+  `axis` is `"y"` (default) or `"x"` for sideways scroll. Without `section` it is the whole scroll range. With `section`, `span: "pass"` (default) runs
   from the section's top entering the view's bottom to its bottom leaving the view's top; `span: "pin"` runs from its
   top meeting the view's top to its bottom meeting the view's bottom, the stretch a `position: sticky` child stays
   pinned (a section no taller than the view steps from 0 to 1 when its top reaches the view's top).
@@ -513,7 +524,8 @@ Pass the folder and the page's path in it, `index.html` with no leading slash. E
 check is enough: write no other browser test.
 
 - **A page:** `npx gerak check . index.html script.json` plays the script on virtual time at 60 fps and reads every
-  followed node after each frame. Two passes play. The `overlapping` pass takes each step `after` ms after the one
+  followed node after each frame. A `cut` (from `element.cut()` or `value.set(n, { jump: true })`) splits that element's
+  frames there so the step is not reported as a jump. Two passes play. The `overlapping` pass takes each step `after` ms after the one
   before. The `slow` pass plays only when a click, hover or scroll step has `after` above 0, and takes each step
   `settle` ms after the one before. Probes and frames come from the overlapping pass. Chromium launches on the GPU
   where one is present and falls back to SwiftShader; `renderer` in the report is what WebGL reports. `render` and
@@ -538,7 +550,7 @@ check is enough: write no other browser test.
     non-empty `follow`.
   - `bursts` is a list of bursts, each a list of steps, then `settle` ms (default 2500). A step is `[selector, ms]`
     (a click `ms` after the step before), `{ "click": selector, "after": ms }`, `{ "hover": selector, "after": ms }`,
-    `{ "scroll": share, "after": ms, "ms": ms }`, `{ "probe": label, "after": ms }` or
+    `{ "scroll": share, "axis": "y", "after": ms, "ms": ms }` (`axis` is `"y"` by default, or `"x"` for sideways scroll), `{ "probe": label, "after": ms }` or
     `{ "frame": label, "after": ms }`. `after` defaults to 0. A scroll step scrolls the page to `share` (0 to 1) of
     its range by the same distance every frame over `ms` (default 1000). A probe records the followed nodes at that
     moment; a frame is a viewport screenshot. Each clicked or hovered element must be inside the page when its step

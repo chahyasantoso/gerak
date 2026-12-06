@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
   createCollectingWriter,
+  createEngine,
   createManualClock,
   createTimeline,
   type Call,
@@ -362,5 +363,93 @@ describe("E39: engine.smooth", () => {
     expect(() => run.change({ until: 50 })).toThrow(/scrub/);
     b.clock.to(32);
     expect(read(b, node, "x", 32, REST)).toBe(80);
+  });
+});
+
+describe("E78: jump and cut", () => {
+  it("lands smoothed followers at speed 0 on set(v, { jump: true }), resets value speed, and starts next clock run from rest", () => {
+    const b = bench();
+    const node: Node = { name: "box" };
+    const source = b.engine.value(0);
+    const smoothed = b.engine.smooth(source);
+    const el = b.engine.element(node, REST);
+    el.run(trackX, null, { time: smoothed });
+
+    b.clock.to(16);
+    source.set(0);
+    b.clock.to(24);
+    source.set(100);
+    b.clock.to(32);
+    expect(smoothed.current).toBeGreaterThan(0);
+    expect(smoothed.current).toBeLessThan(100);
+    expect(smoothed.speed).toBeGreaterThan(0);
+    expect(source.speed).toBeGreaterThan(0);
+
+    source.set(500, { jump: true });
+    expect(smoothed.current).toBe(500);
+    expect(smoothed.speed).toBe(0);
+    expect(source.speed).toBe(0);
+
+    let captured: Start | undefined;
+    el.run(
+      captureSpring((s) => {
+        captured = s;
+      }),
+      { to: { x: 600 } },
+    );
+    expect(captured?.pose.x).toBe(500);
+    expect(captured?.speed.x).toBe(0);
+
+    // A normal set still springs.
+    const second = b.engine.value(0);
+    const follower = b.engine.smooth(second);
+    second.set(100);
+    b.clock.to(48);
+    expect(follower.current).toBeGreaterThan(0);
+    expect(follower.current).toBeLessThan(100);
+  });
+
+  it("calls writer.cut once before write for marked elements only, on jump and cut()", () => {
+    const clock = createManualClock(0);
+    const log: string[] = [];
+    const engine = createEngine<Node>({
+      clock,
+      writer: {
+        write: (node) => log.push(`write:${node.name}`),
+        cut: (node) => log.push(`cut:${node.name}`),
+        detach: () => {},
+      },
+    });
+    const v = engine.value(0);
+    const s = engine.smooth(v);
+    const onValue = engine.element({ name: "val" }, REST);
+    const onSmooth = engine.element({ name: "smooth" }, REST);
+    const reader = engine.element({ name: "reader" }, REST);
+    const other = engine.element({ name: "other" }, REST);
+
+    onValue.run(trackX, null, { time: v });
+    onSmooth.run(trackX, null, { time: s });
+    reader.run((_t, _start, _p, world) => ({ x: world.poseOf(onValue, clock.now()).x ?? 0 }), null);
+    clock.to(16);
+    log.length = 0;
+
+    v.set(200, { jump: true });
+    other.cut();
+    other.run(() => ({ x: 50 }), null);
+    clock.to(32);
+
+    expect(log.indexOf("cut:val")).toBeGreaterThanOrEqual(0);
+    expect(log.indexOf("cut:val")).toBeLessThan(log.indexOf("write:val"));
+    expect(log.indexOf("cut:smooth")).toBeGreaterThanOrEqual(0);
+    expect(log.indexOf("cut:smooth")).toBeLessThan(log.indexOf("write:smooth"));
+    expect(log.indexOf("cut:other")).toBeGreaterThanOrEqual(0);
+    expect(log.indexOf("cut:other")).toBeLessThan(log.indexOf("write:other"));
+    expect(log.includes("cut:reader")).toBe(false);
+
+    // Cleared after the tick.
+    log.length = 0;
+    v.set(210);
+    clock.to(48);
+    expect(log.some((entry) => entry.startsWith("cut:"))).toBe(false);
   });
 });

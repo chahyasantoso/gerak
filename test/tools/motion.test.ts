@@ -230,3 +230,33 @@ describe("E76: stepped runs in the motion check", () => {
     expect(report.jumps.some((line) => line.startsWith("kite position jumps"))).toBe(true);
   });
 });
+
+describe("E78: jump and cut in the motion check", () => {
+  it("does not report a jump-set value moving an element 500 px in one tick", async () => {
+    const report = await run("jump-cut.mjs", {
+      bursts: [[{ call: "jumpSlider", after: 50 }]],
+      settle: 200,
+    });
+    expect(report.jumps).toEqual([]);
+    expect(report.clean).toBe(true);
+  });
+
+  it("still reports an unmarked element jumping in the same tick as a jump set", async () => {
+    const report = await run("jump-cut.mjs", {
+      bursts: [[{ call: "jumpBoth", after: 50 }]],
+      settle: 200,
+    });
+    expect(report.clean).toBe(false);
+    expect(report.jumps.some((line) => line.startsWith("bystander position jumps"))).toBe(true);
+    expect(report.jumps.some((line) => line.startsWith("slider"))).toBe(false);
+  });
+
+  it("does not report a jump on an element marked with cut()", async () => {
+    const report = await run("jump-cut.mjs", {
+      bursts: [[{ call: "cutElement", after: 50 }]],
+      settle: 200,
+    });
+    expect(report.jumps).toEqual([]);
+    expect(report.clean).toBe(true);
+  });
+});

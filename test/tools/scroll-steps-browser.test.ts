@@ -326,4 +326,36 @@ describe("E49: check is clean on scroll-driven motion the scroll explains", () =
 
     for (const report of reports) expect(report.jumps.length).toBeGreaterThan(0);
   });
+
+  it("E79: sweeps a sideways scroll page cleanly with axis 'x' and reports a planted jump", async () => {
+    const script = parseScript(
+      JSON.stringify({
+        track: "[data-item]",
+        name: "data-item",
+        bursts: [
+          [
+            { probe: "start" },
+            { scroll: 1, axis: "x", ms: 400 },
+            { probe: "end", after: 50 },
+            { scroll: 0, axis: "x", after: 50, ms: 400 },
+          ],
+        ],
+        settle: 200,
+      }),
+    );
+
+    const clean = await checkPage(ROOT, "test/tools/pages/sideways.html", script);
+    expect(clean.clean).toBe(true);
+    expect(clean.followed.elements).toBeGreaterThan(0);
+    expect(clean.jumps).toEqual([]);
+    const startY = clean.probes?.["start"]?.["driven"]?.y;
+    const endY = clean.probes?.["end"]?.["driven"]?.y;
+    expect(startY).toBeDefined();
+    expect(endY).toBeDefined();
+    expect(Math.abs((endY ?? 0) - (startY ?? 0))).toBeGreaterThan(100);
+
+    const jumpy = await checkPage(ROOT, "test/tools/pages/sideways.html?jump=1", script);
+    expect(jumpy.clean).toBe(false);
+    expect(jumpy.jumps.some((j) => j.node === "driven")).toBe(true);
+  });
 });

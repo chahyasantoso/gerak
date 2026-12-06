@@ -47,6 +47,7 @@ const PAGE = `<!doctype html>
     <div id="container"><div id="container-content"></div></div>
     <div id="flat-container"><div id="flat-content"></div></div>
     <script type="module">
+      import { createEngine, createManualClock } from "gerak";
       import { reducedMotion, scrollValue } from "gerak/dom";
 
       window.__api = {
@@ -54,24 +55,14 @@ const PAGE = `<!doctype html>
         scrollValue,
         fakeEngine() {
           const sets = [];
-          let current = 0;
-          return {
-            sets,
-            engine: {
-              value(initial) {
-                current = initial;
-                return {
-                  get current() {
-                    return current;
-                  },
-                  set(n) {
-                    current = n;
-                    sets.push(n);
-                  },
-                };
-              },
-            },
-          };
+          const engine = createEngine({
+            clock: createManualClock(0),
+            writer: { write() {}, detach() {} },
+          });
+          engine.onCall((call) => {
+            if (call.kind === "set") sets.push(call.n);
+          });
+          return { sets, engine };
         },
       };
       window.__ready = true;
@@ -336,6 +327,35 @@ describe("E24: scrollValue and reducedMotion in Chromium", () => {
     expect(result.lastAfterStop).toBe(result.lastBeforeStop);
   });
 
+  it("E77: a fast jump past several crossings fires them in pass order", async () => {
+    const result = await page.evaluate(async () => {
+      const api = Reflect.get(window, "__api");
+      const { engine } = api.fakeEngine();
+      const s = api.scrollValue(engine);
+      const events: string[] = [];
+      s.cross(0.6, (dir: string) => events.push(`0.6:${dir}`));
+      s.cross(0.2, (dir: string) => events.push(`0.2:${dir}`));
+      s.cross(0.4, (dir: string) => events.push(`0.4:${dir}`));
+
+      const scrollTo = (y: number) =>
+        new Promise<void>((resolve) => {
+          window.addEventListener("scroll", () => resolve(), { once: true });
+          window.scrollTo({ top: y, behavior: "instant" });
+        });
+
+      await scrollTo(1500);
+      const goingDown = [...events];
+      events.length = 0;
+      await scrollTo(0);
+      const goingUp = [...events];
+      s.stop();
+      return { goingDown, goingUp };
+    });
+
+    expect(result.goingDown).toEqual(["0.2:forward", "0.4:forward", "0.6:forward"]);
+    expect(result.goingUp).toEqual(["0.6:back", "0.4:back", "0.2:back"]);
+  });
+
   it("reports reducedMotion() from prefers-reduced-motion", async () => {
     await page.emulateMedia({ reducedMotion: "reduce" });
     const reduced = await page.evaluate(() => Reflect.get(window, "__api").reducedMotion());
@@ -344,5 +364,99 @@ describe("E24: scrollValue and reducedMotion in Chromium", () => {
 
     expect(reduced).toBe(true);
     expect(normal).toBe(false);
+  });
+
+  it("E79: axis 'x' matches 'y' for a sideways page, container, and pass/pin sections with crossings", async () => {
+    const result = await page.evaluate(async () => {
+      const api = Reflect.get(window, "__api");
+      const strip = document.createElement("div");
+      strip.style.cssText = "position:absolute;top:0;left:0;width:2400px;height:10px;";
+      const hPass = document.createElement("div");
+      hPass.style.cssText = "position:absolute;top:0;left:800px;width:800px;height:10px;";
+      const hPin = document.createElement("div");
+      hPin.style.cssText = "position:absolute;top:0;left:800px;width:1600px;height:10px;";
+      strip.append(hPass, hPin);
+
+      const hBox = document.createElement("div");
+      hBox.style.cssText =
+        "position:fixed;top:220px;left:0;width:200px;height:100px;overflow-x:auto;";
+      const hBoxContent = document.createElement("div");
+      hBoxContent.style.cssText = "width:600px;height:50px;";
+      hBox.append(hBoxContent);
+
+      document.body.append(strip, hBox);
+
+      const { engine: ePage } = api.fakeEngine();
+      const { engine: ePass } = api.fakeEngine();
+      const { engine: ePin } = api.fakeEngine();
+      const { engine: eBox } = api.fakeEngine();
+
+      const pageScroll = api.scrollValue(ePage, { axis: "x" });
+      const passScroll = api.scrollValue(ePass, { section: hPass, axis: "x" });
+      const pinScroll = api.scrollValue(ePin, { section: hPin, span: "pin", axis: "x" });
+      const boxScroll = api.scrollValue(eBox, { container: hBox, axis: "x" });
+
+      const crossings: string[] = [];
+      pageScroll.cross(0.6, (dir: string) => crossings.push(`0.6:${dir}`));
+      pageScroll.cross(0.2, (dir: string) => crossings.push(`0.2:${dir}`));
+      pageScroll.cross(0.4, (dir: string) => crossings.push(`0.4:${dir}`));
+
+      const scrollXTo = (x: number) =>
+        new Promise<void>((resolve) => {
+          window.addEventListener("scroll", () => resolve(), { once: true });
+          window.scrollTo({ left: x, behavior: "instant" });
+        });
+
+      const scrollBoxX = (x: number) =>
+        new Promise<number>((resolve) => {
+          hBox.addEventListener("scroll", () => resolve(boxScroll.value.current), { once: true });
+          hBox.scrollLeft = x;
+        });
+
+      await scrollXTo(800);
+      const pageHalf = pageScroll.value.current;
+      const at800 = { pass: passScroll.value.current, pin: pinScroll.value.current };
+      await scrollXTo(1200);
+      const at1200 = { pass: passScroll.value.current, pin: pinScroll.value.current };
+      await scrollXTo(1600);
+      const pageEnd = pageScroll.value.current;
+      const forwardCrossings = [...crossings];
+      crossings.length = 0;
+      await scrollXTo(0);
+      const backCrossings = [...crossings];
+
+      const boxQuarter = await scrollBoxX(100);
+      const boxEnd = await scrollBoxX(400);
+
+      pageScroll.stop();
+      passScroll.stop();
+      pinScroll.stop();
+      boxScroll.stop();
+      strip.remove();
+      hBox.remove();
+      window.scrollTo({ left: 0, behavior: "instant" });
+
+      return {
+        pageHalf,
+        pageEnd,
+        at800,
+        at1200,
+        boxQuarter,
+        boxEnd,
+        forwardCrossings,
+        backCrossings,
+      };
+    });
+
+    expect(result.pageHalf).toBeCloseTo(0.5, 4);
+    expect(result.pageEnd).toBe(1);
+    expect(result.at800.pass).toBeCloseTo(0.5, 4);
+    expect(result.at800.pin).toBe(0);
+    expect(result.at1200.pass).toBeCloseTo(0.75, 4);
+    expect(result.at1200.pin).toBeCloseTo(0.5, 4);
+    expect(result.boxQuarter).toBeCloseTo(0.25, 4);
+    expect(result.boxEnd).toBe(1);
+    expect(result.forwardCrossings).toEqual(["0.2:forward", "0.4:forward", "0.6:forward"]);
+    expect(result.backCrossings).toEqual(["0.6:back", "0.4:back", "0.2:back"]);
   });
 });

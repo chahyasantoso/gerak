@@ -1,0 +1,52 @@
+<!doctype html>
+<html>
+  <head>
+    <style>
+      html,
+      body {
+        margin: 0;
+        padding: 0;
+      }
+      #strip {
+        width: 2400px;
+        height: 400px;
+      }
+      #driven {
+        position: fixed;
+        top: 60px;
+        left: 40px;
+        width: 60px;
+        height: 60px;
+        background: #258;
+      }
+    </style>
+    <script type="importmap">
+      {
+        "imports": {
+          "gerak": "/dist/core/index.js",
+          "gerak/dom": "/dist/dom/index.js",
+          "gerak/moves": "/dist/moves/index.js"
+        }
+      }
+    </script>
+  </head>
+  <body>
+    <div id="strip"></div>
+    <div id="driven" data-item="driven"></div>
+    <script type="module">
+      import { createEngine } from "gerak";
+      import { createDomWriter, createFrameClock, scrollValue } from "gerak/dom";
+      import { easeTo, scrub } from "gerak/moves";
+
+      const jump = new URLSearchParams(location.search).has("jump");
+      const engine = createEngine({ clock: createFrameClock(), writer: createDomWriter() });
+      const scroll = scrollValue(engine, { axis: "x" });
+      const el = engine.element(document.getElementById("driven"), { x: 0, y: 0 });
+      el.run(
+        jump ? (t) => ({ y: t < 0.5 ? t * 100 : 250 + t * 100 }) : scrub(easeTo, { ms: 1 }),
+        jump ? null : { to: { y: 200 }, ms: 1 },
+        { time: scroll.value },
+      );
+    </script>
+  </body>
+</html>

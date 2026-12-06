@@ -108,6 +108,22 @@ whether or not their triggers are met, and to add D3 (sideways scroll), which ga
   - `element.cut()`: the element's next pose is a cut, not a jump.
   - The engine records each marked tick, per element. The motion check and the browser check skip jumps at a marked
     tick, for marked elements only.
+    - A jump marks the elements whose runs read the value or one of its followers; `cut()` marks its own element.
+    - The record goes through the writer, the one path both checks already read: `Writer` gets an optional
+      `cut(node)`, which the engine calls in the marked tick before that node's write. `composeWriters` and
+      `routeWriters` pass it on.
+    - The engine keeps the marked elements until its next tick, calls `cut` for each one that tick writes, then
+      clears the set.
+    - The collecting writer keeps each cut with its clock time; the motion check reads them there. The DOM, Three.js
+      and canvas writers count a node's cuts in its `ReaderEntry` (`cuts`); the browser check reads the count with
+      each frame.
+    - In either check, a cut splits the element's unbroken run of frames at that step, as a frame where it is not
+      seen does. The step is no jump, and the stretch after it gets its own allowance.
+  - In `value.ts`, a set's history entry carries `jump`. A value's speed counts only sets at or after its latest
+    jump. A follower's segment at a jump lands at once: offset 0, speed 0.
+  - The `set` call carries `jump` and a new `cut` call names the element, so `record` and `replay` keep both.
+  - The jump marks only the users of the value and of its followers. An element that reads them through
+    `world.poseOf` is not marked, so a jump it makes is reported.
   - A run started on a value set with `jump` begins from rest.
   - An unmarked jump in the same tick, on another element, is still reported.
 - **Sideways scroll (D3, owner 2026-12-06: galleries and carousels are common).**
@@ -115,6 +131,11 @@ whether or not their triggers are met, and to add D3 (sideways scroll), which ga
     reads vertical scroll. The default stays `"y"`.
   - `pass`, `pin` and `cross` work the same way on either axis.
   - `gerak check` gets a sideways scroll step, so a sideways page can be swept like a vertical one.
+  - `"x"` is `"y"` with every vertical measure swapped for its horizontal one: `scrollX`, `innerWidth`,
+    `scrollLeft`, `scrollWidth`, `clientWidth`, and a section's left edge and width.
+  - The check's scroll step takes `axis: "x"` and then scrolls the page's `scrollingElement` sideways. Each frame
+    reads `scrollX` as it reads `scrollY`, and a step's jump allowance adds the sideways scroll as it adds the
+    vertical one.
 
 ### Batch K4: a looping reel's seam (D50)
 
@@ -160,7 +181,7 @@ whether or not their triggers are met, and to add D3 (sideways scroll), which ga
 
 - [x] K1: docs and skills (D46, D47 doc, D48, D51, D55, finding 11); E74.
 - [x] K2: `keyframes` `smooth`, `stepped` and the check reading its grid (D47, D45); E75, E76.
-- [ ] K3: `engine.cross`; `jump` and `cut`; sideways `scrollValue` (D52, D53, D54, D3); E77, E78, E79.
+- [x] K3: `engine.cross`; `jump` and `cut`; sideways `scrollValue` (D52, D53, D54, D3); E77, E78, E79.
 - [ ] K4: `render --loop` on a looping timeline (D50); E80.
 - [ ] K5: `engine.derive` and `gerak/rig` (D49, D9); E81, E82.
 - [ ] Each code batch passes on a scratch copy of the kite reel, as Decisions says.
