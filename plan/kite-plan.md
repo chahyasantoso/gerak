@@ -88,7 +88,8 @@ whether or not their triggers are met, and to add D3 (sideways scroll), which ga
     - They get two step lists of their own, each under `jumpsIn`: the steps at grid frames, compared with each
       other (`frameLength` 60/`fps`), and the steps at every other frame, compared with each other.
   - A jump of the same element off the grid, or of a key the stepped run does not write, is still a jump.
-  - This replaces `limits[name].steps` for stepped layers. `steps` stays for everything else.
+  - This replaces `limits[name].steps` for a stepped layer's steps. A move that is fast on its own grid (over one or two
+    drawings) is still a jump and takes `steps` or a limit, like any deliberate snap.
 
 ### Batch K3: values and scroll (D52, D53 + D54, D3)
 
@@ -158,7 +159,7 @@ whether or not their triggers are met, and to add D3 (sideways scroll), which ga
 ## Status
 
 - [x] K1: docs and skills (D46, D47 doc, D48, D51, D55, finding 11); E74.
-- [ ] K2: `keyframes` `smooth`, `stepped` and the check reading its grid (D47, D45); E75, E76.
+- [x] K2: `keyframes` `smooth`, `stepped` and the check reading its grid (D47, D45); E75, E76.
 - [ ] K3: `engine.cross`; `jump` and `cut`; sideways `scrollValue` (D52, D53, D54, D3); E77, E78, E79.
 - [ ] K4: `render --loop` on a looping timeline (D50); E80.
 - [ ] K5: `engine.derive` and `gerak/rig` (D49, D9); E81, E82.
