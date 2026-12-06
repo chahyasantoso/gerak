@@ -697,6 +697,83 @@ function steppedGroupDistance(
   }
 }
 
+/** The frame times where an element steps exempt: a grid step of its stepped runs or a `steps` key change. */
+function ownExemptFrames(
+  pass: PassResult,
+  name: string,
+  limits: Readonly<Record<string, ElementLimits>> | undefined,
+): Set<number> {
+  const grids = new Set<number>();
+  for (const fpsSet of pass.steppedKeys.get(name)?.values() ?? []) {
+    for (const fps of fpsSet) grids.add(fps);
+  }
+  const stepKeys = limits?.[baseNameOf(name)]?.steps ?? [];
+  const times = new Set<number>();
+  for (let i = 1; i < pass.frames.length; i += 1) {
+    const prev = pass.frames[i - 1];
+    const cur = pass.frames[i];
+    if (prev === undefined || cur === undefined) continue;
+    const a = prev.poses.get(name);
+    const b = cur.poses.get(name);
+    const gridStep = [...grids].some(
+      (fps) => gridIndex(cur.time, fps) !== gridIndex(prev.time, fps),
+    );
+    const keyStep =
+      a !== undefined && b !== undefined && stepKeys.some((k) => keyValue(a, k) !== keyValue(b, k));
+    if (gridStep || keyStep) times.add(cur.time);
+  }
+  return times;
+}
+
+/** For each derived element, the frame times where one of its inputs, transitively, steps exempt. */
+function splitsOfDerived(
+  pass: PassResult,
+  limits: Readonly<Record<string, ElementLimits>> | undefined,
+): Map<string, Set<number>> {
+  const inherited = new Map<string, Set<number>>();
+  const exempt = new Map<string, Set<number>>();
+  const exemptOf = (name: string, seen: ReadonlySet<string>): Set<number> => {
+    const known = exempt.get(name);
+    if (known !== undefined) return known;
+    const times = ownExemptFrames(pass, name, limits);
+    for (const time of inheritedOf(name, seen)) times.add(time);
+    exempt.set(name, times);
+    return times;
+  };
+  const inheritedOf = (name: string, seen: ReadonlySet<string>): Set<number> => {
+    const known = inherited.get(name);
+    if (known !== undefined) return known;
+    const times = new Set<number>();
+    const inputs = pass.derivedFrom.get(name) ?? [];
+    const next = new Set(seen).add(name);
+    for (const input of inputs) {
+      if (next.has(input)) continue;
+      for (const time of exemptOf(input, next)) times.add(time);
+    }
+    inherited.set(name, times);
+    return times;
+  };
+  for (const name of pass.derivedFrom.keys()) inheritedOf(name, new Set());
+  return inherited;
+}
+
+/** The steps of a run whose end frame is not in `dropped`, each with that frame's time. */
+function keptSteps(
+  steps: readonly JumpStep[],
+  runTimes: readonly number[],
+  dropped: ReadonlySet<number>,
+): { steps: JumpStep[]; times: number[] } {
+  const kept: JumpStep[] = [];
+  const times: number[] = [];
+  steps.forEach((step, i) => {
+    const time = runTimes[i + 1];
+    if (time === undefined || dropped.has(time)) return;
+    kept.push(step);
+    times.push(time);
+  });
+  return { steps: kept, times };
+}
+
 function collectJumps(
   pass: PassResult,
   passName: string,
@@ -708,31 +785,16 @@ function collectJumps(
   }
   const findings: string[] = [];
 
-  const resolvedDerived = new Map<string, Set<number>>();
-  for (const [derivedName, inputNames] of pass.derivedFrom) {
-    const grids = new Set<number>();
-    for (const inputName of inputNames) {
-      const inputStepped = pass.steppedKeys.get(inputName);
-      if (inputStepped !== undefined) {
-        for (const fpsSet of inputStepped.values()) {
-          for (const fps of fpsSet) grids.add(fps);
-        }
-      }
-      const inputDerived = resolvedDerived.get(inputName);
-      if (inputDerived !== undefined) {
-        for (const fps of inputDerived) grids.add(fps);
-      }
-    }
-    if (grids.size > 0) resolvedDerived.set(derivedName, grids);
-  }
+  const derivedSplits = splitsOfDerived(pass, limits);
 
   for (const name of elementNames) {
     const base = baseNameOf(name);
     const elementLimits = limits?.[base];
     const declaredSteps = new Set<string>(elementLimits?.steps ?? []);
 
-    // Collect unbroken runs of frames where this element exists, split at cuts.
+    // Unbroken runs of frames where this element exists, split at its cuts.
     const elementCuts = pass.cuts.get(name) ?? [];
+    const dropped = derivedSplits.get(name) ?? new Set<number>();
     const runs: { poses: Pose[]; times: number[] }[] = [];
     let current: { poses: Pose[]; times: number[] } | undefined;
     for (const frame of pass.frames) {
@@ -758,20 +820,6 @@ function collectJumps(
     if (ownStepped !== undefined) {
       for (const [key, fpsSet] of ownStepped) steppedByKey.set(key, new Set(fpsSet));
     }
-    const derivedGrids = resolvedDerived.get(name);
-    if (derivedGrids !== undefined) {
-      for (const pose of allPoses) {
-        for (const key of Object.keys(pose)) {
-          if (declaredSteps.has(key)) continue;
-          let grids = steppedByKey.get(key);
-          if (grids === undefined) {
-            grids = new Set<number>();
-            steppedByKey.set(key, grids);
-          }
-          for (const fps of derivedGrids) grids.add(fps);
-        }
-      }
-    }
     const stepKeys = new Set<string>(declaredSteps);
     for (const key of steppedByKey.keys()) stepKeys.add(key);
 
@@ -785,15 +833,19 @@ function collectJumps(
       let firstTime = 0;
 
       for (const run of runs) {
-        const steps = buildMotionJumpSteps(
-          run.poses,
-          group,
-          limit === undefined ? { stepKeys } : { limit, stepKeys },
+        const { steps, times } = keptSteps(
+          buildMotionJumpSteps(
+            run.poses,
+            group,
+            limit === undefined ? { stepKeys } : { limit, stepKeys },
+          ),
+          run.times,
+          dropped,
         );
         const indices = jumpsIn(steps);
         for (const k of indices) {
           const step = steps[k];
-          const time = run.times[k + 1];
+          const time = times[k];
           if (step === undefined || time === undefined) continue;
           if (count === 0) firstTime = time;
           count += 1;
@@ -856,6 +908,7 @@ function collectJumps(
             const tPrev = run.times[i];
             const tNext = run.times[i + 1];
             if (step === undefined || tPrev === undefined || tNext === undefined) continue;
+            if (dropped.has(tNext)) continue;
             if (fpsList.some((fps) => gridIndex(tNext, fps) !== gridIndex(tPrev, fps))) {
               gridSteps.push({ size: step.size, frameLength: 60 / maxFps, allowed: step.allowed });
               gridTimes.push(tNext);

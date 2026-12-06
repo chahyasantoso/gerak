@@ -69,7 +69,8 @@ card.remove(throwOut, { vx: 200, vy: -500, ms: 600 });        // exit, then node
   `at` later shows its rest pose until then (`opacity: 0` in the rest pose waits unseen), and `remove()` before `at`
   takes it out without the run.
 - `element.cut()` marks the element's next written pose as a deliberate cut: the engine calls `writer.cut?.(node)`
-  before writing that pose in the next tick, and the motion and page checks split the element's frames there.
+  before writing that pose in the next tick, and the motion and page checks split the element's frames there. Every
+  element derived from it, transitively, is cut in the same tick.
 - `remove()` with no exit takes the node out at the next frame. The node keeps its attributes; after `remove`, calls
   on the element do nothing. Hand each node to the engine once.
 - A move that throws loses its run. From `run`, `change` or `remove` the call is undone and throws. In a frame, that
@@ -526,9 +527,10 @@ export default function motion({ engine, clock, node }) {
   the farthest the group gets from where it was first drawn in that stretch. A step where the element's `opacity`
   is below 0.05 on either frame is no jump outside `opacity`, and the keys in `limits[name].steps`
   (`{ "card": { "steps": ["z"] } }`) change in whole steps and are never jumps. A `stepped` run's keys are checked on
-  its own grid, and an element derived from a stepped one is checked on its inputs' grids, so their steps are not jumps;
-  a move that is fast on that grid (an `expoOut` or `backOut` over one or two drawings) is still a jump and takes
-  `steps` or a limit like any other.
+  its own grid, so its steps are not jumps; a move that is fast on that grid (an `expoOut` or `backOut` over one or
+  two drawings) is still a jump and takes `steps` or a limit like any other. A derived element is not judged across
+  a frame where one of its inputs, transitively, takes a grid step or changes a `steps` key; a jump its own
+  function adds where the inputs move smoothly is still reported.
 - The check reads the module, not the page: the page shows this motion only when its events call these inputs
   with these numbers. `npx gerak check . index.html clicks.json --sheet sheet.png` with `frame` steps shows the
   page's looks and wiring.

@@ -141,6 +141,8 @@ export function createEngine<N>(options: EngineOptions<N>): Engine<N> {
   const users = new WeakMap<ValueState, Set<ElementState<N>>>();
   const uses = new Map<ElementState<N>, Set<ValueState>>();
   const byId = new Map<number, ElementState<N>>();
+  /** For each element, the elements derived from it. */
+  const derivedFrom = new Map<ElementState<N>, Set<ElementState<N>>>();
   const reading = new Set<number>();
   let horizon = Number.NEGATIVE_INFINITY;
   const world: World = {
@@ -275,11 +277,25 @@ export function createEngine<N>(options: EngineOptions<N>): Engine<N> {
     return false;
   };
 
+  /** Cuts the element and every element derived from it, transitively, at the next frame. */
+  const markCut = (element: ElementState<N>): void => {
+    const cutting = [element];
+    const seen = new Set<ElementState<N>>();
+    for (let cut = cutting.pop(); cut !== undefined; cut = cutting.pop()) {
+      if (seen.has(cut)) continue;
+      seen.add(cut);
+      pendingCuts.add(cut);
+      cutting.push(...(derivedFrom.get(cut) ?? []));
+    }
+  };
+
   const detach = (element: ElementState<N>): void => {
     elements.delete(element);
     readers.delete(element);
     for (const used of uses.get(element) ?? []) users.get(used)?.delete(element);
     uses.delete(element);
+    derivedFrom.delete(element);
+    for (const dependents of derivedFrom.values()) dependents.delete(element);
     byId.delete(element.id);
     writer.detach(element.node);
     dirty = true;
@@ -740,7 +756,7 @@ export function createEngine<N>(options: EngineOptions<N>): Engine<N> {
       cut: (): void => {
         emit({ kind: "cut", time: clock.now(), element: id });
         if (!live()) return;
-        pendingCuts.add(state);
+        markCut(state);
         schedule();
       },
       remove: <P>(...args: [] | [exit: Move<P>, params: P]): void => {
@@ -788,6 +804,16 @@ export function createEngine<N>(options: EngineOptions<N>): Engine<N> {
     const initialPoses = inputs.map((input) => world.poseOf(input, now));
     const handle = element(node, fn(...initialPoses));
     handle.run(derived, { inputs: [...inputs], fn });
+    const state = byId.get(handle.id);
+    if (state !== undefined) {
+      for (const input of inputs) {
+        const inputState = byId.get(input.id);
+        if (inputState === undefined) continue;
+        const dependents = derivedFrom.get(inputState) ?? new Set<ElementState<N>>();
+        dependents.add(state);
+        derivedFrom.set(inputState, dependents);
+      }
+    }
     return handle;
   };
 
@@ -820,9 +846,9 @@ export function createEngine<N>(options: EngineOptions<N>): Engine<N> {
         setValue(state, now, n, now - 200, jump);
         const using = users.get(state) ?? new Set<ElementState<N>>();
         if (jump) {
-          for (const element of using) pendingCuts.add(element);
+          for (const element of using) markCut(element);
           for (const child of state.smoothed)
-            for (const element of users.get(child) ?? []) pendingCuts.add(element);
+            for (const element of users.get(child) ?? []) markCut(element);
         }
         recover(
           now,

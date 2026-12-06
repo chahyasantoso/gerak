@@ -289,4 +289,32 @@ describe("E76/E81: derived elements of stepped inputs in the motion check", () =
     expect(report.jumps).toEqual([]);
     expect(report.clean).toBe(true);
   });
+
+  it("reports a jump the derive function adds where its input moves smoothly", async () => {
+    const report = await run("derived-stepped.mjs", {
+      bursts: [[{ call: "flipSmooth" }]],
+      settle: 1500,
+    });
+    expect(report.clean).toBe(false);
+    expect(report.jumps.some((line) => line.startsWith("flip position jumps"))).toBe(true);
+    expect(report.jumps.some((line) => line.startsWith("smooth "))).toBe(false);
+  });
+
+  it("does not judge a derived element across its input's steps key change", async () => {
+    const report = await run("derived-stepped.mjs", {
+      bursts: [[{ call: "switchInput" }]],
+      settle: 500,
+      limits: { switcher: { steps: ["x"] } },
+    });
+    expect(report.jumps).toEqual([]);
+    expect(report.clean).toBe(true);
+  });
+
+  it("judges a derived element's smooth steps across its stepped input's steps as one list", async () => {
+    const report = await run("derived-stepped.mjs", {
+      bursts: [[{ call: "pairRun" }]],
+      settle: 1500,
+    });
+    expect(report.jumps.filter((line) => line.startsWith("pair "))).toEqual([]);
+  });
 });

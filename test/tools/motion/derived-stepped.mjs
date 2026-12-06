@@ -15,6 +15,14 @@ export default function motion({ engine, node }) {
     x: (p8.x ?? 0) + (p12.x ?? 0),
     y: (p8.y ?? 0) + (p12.y ?? 0),
   }));
+  const smooth = engine.element(node("smooth"), { x: 0 });
+  const flip = engine.derive(node("flip"), [smooth], (p) => ({ x: (p.x ?? 0) > 50 ? 100 : 0 }));
+  const switcher = engine.element(node("switcher"), { x: 0 });
+  const follow = engine.derive(node("follow"), [switcher], (p) => ({ x: (p.x ?? 0) * 2 }));
+  const pair = engine.derive(node("pair"), [base8, base12, smooth], (a, b, c) => ({
+    x: (b.x ?? 0) + (c.x ?? 0),
+    y: a.y ?? 0,
+  }));
   return {
     start8: () => {
       base8.run(stepped(oscillate, { fps: 8 }), { by: { y: 40 }, ms: 1000 });
@@ -22,6 +30,17 @@ export default function motion({ engine, node }) {
     startBoth: () => {
       base8.run(stepped(oscillate, { fps: 8 }), { by: { y: 40 }, ms: 1000 });
       base12.run(stepped(oscillate, { fps: 12 }), { by: { x: 40 }, ms: 1000 });
+    },
+    flipSmooth: () => {
+      smooth.run(easeTo, { to: { x: 100 }, ms: 1000, ease: linear });
+    },
+    switchInput: () => {
+      switcher.run(easeTo, { to: { x: 100 }, ms: 1, ease: linear });
+    },
+    pairRun: () => {
+      base8.run(stepped(oscillate, { fps: 8 }), { by: { y: 40 }, ms: 1000 });
+      base12.run(stepped(oscillate, { fps: 12 }), { by: { x: 40 }, ms: 1000 });
+      smooth.run(easeTo, { to: { x: 100 }, ms: 1000, ease: linear });
     },
     offGridJumpChild: () => {
       child.lane("jolt", { mode: "replace", order: 2 });

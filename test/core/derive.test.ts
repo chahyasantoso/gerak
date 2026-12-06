@@ -179,4 +179,41 @@ describe("E81: engine.derive", () => {
     clock.to(200);
     expect(writer.poseAt("d", 200)).toEqual({ x: 110, y: 999 });
   });
+
+  it("cuts every element derived from a cut element, transitively, in the same frame", () => {
+    const clock = createManualClock(0);
+    const writer = createCollectingWriter<string>(clock);
+    const engine = createEngine({ clock, writer });
+    const a = engine.element("a", { x: 0 });
+    const other = engine.element("other", { x: 0 });
+    engine.derive("d", [a, other], (pa, po) => ({ x: (pa.x ?? 0) + (po.x ?? 0) }));
+    const d = engine.derive("dd", [other], (po) => ({ x: po.x ?? 0 }));
+    engine.derive("ddd", [d], (pd) => ({ x: pd.x ?? 0 }));
+    clock.to(16);
+    other.cut();
+    clock.to(32);
+    expect(writer.cuts.map((cut) => cut.node).sort()).toEqual(["d", "dd", "ddd", "other"]);
+    a.cut();
+    clock.to(48);
+    expect(
+      writer.cuts
+        .slice(4)
+        .map((cut) => cut.node)
+        .sort(),
+    ).toEqual(["a", "d"]);
+  });
+
+  it("cuts an element derived from one a jumping value cuts", () => {
+    const clock = createManualClock(0);
+    const writer = createCollectingWriter<string>(clock);
+    const engine = createEngine({ clock, writer });
+    const v = engine.value(0);
+    const a = engine.element("a", { x: 0 });
+    a.run(scrub(easeTo, { ms: 100 }), { to: { x: 100 }, ms: 100 }, { time: v });
+    engine.derive("d", [a], (pa) => ({ x: pa.x ?? 0 }));
+    clock.to(16);
+    v.set(100, { jump: true });
+    clock.to(32);
+    expect(writer.cuts.map((cut) => cut.node).sort()).toEqual(["a", "d"]);
+  });
 });
