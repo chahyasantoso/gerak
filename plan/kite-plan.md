@@ -178,11 +178,14 @@ whether or not their triggers are met, and to add D3 (sideways scroll), which ga
   - A derived element answers only for what its function adds; its inputs are checked themselves.
     - Core owns the derive move and exports `derivedInputs(move, params)` to the tools: the input ids of a derive
       run, or `undefined`. It is not a public export.
-    - An exempt step of an element is a grid step of a stepped run on it, a change of one of its `limits.steps`
-      keys, or a cut. A derived element takes the exempt frames of its inputs, transitively.
-    - At those frames the check splits the derived element's unbroken run, as a cut does. Its other steps are
-      judged like any element's, so a jump its function adds (an elbow that flips) where its inputs moved smoothly is
-      still reported.
+    - An exempt step of an element is a grid step of a stepped run on it or a change of one of its `limits.steps`
+      keys. A derived element takes the exempt frames of its inputs, transitively.
+    - The engine owns cuts: cutting an element, by `cut()` or a value's jump, cuts every element derived from it,
+      transitively, in the same frame. The writer, the motion check and the loop seam see that cut; the Call stream
+      keeps the one `cut`.
+    - The check drops the derived element's steps into those frames and judges its other steps as one list, as a
+      stepped key's off-grid steps are, so a step keeps its neighbours across a dropped one. A jump its function adds
+      (an elbow that flips) where its inputs moved smoothly is still reported.
   - An input from another engine throws when the element is made. Its inputs exist before it, so derived elements
     alone cannot form a cycle; a cycle through another run (an input that follows the derived element) throws the
     engine's existing "follows itself through a loop" error. Remove a derived element before its inputs.
@@ -221,7 +224,7 @@ whether or not their triggers are met, and to add D3 (sideways scroll), which ga
 | E78 | After `set(v, { jump: true })`, every smoothed follower reads `v` at speed 0 in that tick. `cut()` and `jump` mark that tick for the elements they move. Neither check reports a marked jump, and both still report an unmarked jump in the same tick. | `core` (value, element), `tools` (jumps) | `smooth.test.ts`, `motion.test.ts`, `check-browser.test.ts` |
 | E79 | `scrollValue` with `axis: "x"` gives the same value, `pass`, `pin` and crossings for a sideways page, container or section as `"y"` gives for the same layout turned upright. A `check` sideways scroll step sweeps it clean. | `dom` (scroll), `tools` (page) | `scroll-browser.test.ts`, `scroll-steps-browser.test.ts` |
 | E80 | `render --loop` on a looping timeline compares poses across the seam under `jumpsIn`, and fails on a seam jump it is given. On a timeline that does not loop, it keeps the byte check. | `tools` (render) | `render-browser.test.ts` |
-| E81 | A derived element's pose in a tick is its function of its inputs' poses in that same tick. A cycle through another run throws. Seek and replay give the same derived poses. | `core` (derive) | `derive.test.ts` |
+| E81 | A derived element's pose in a tick is its function of its inputs' poses in that same tick. A cycle through another run throws. Seek and replay give the same derived poses. Cutting an element, by `cut()` or a value's jump, cuts every element derived from it, transitively, in the same tick. The motion check does not judge a derived element across its inputs' exempt steps, and judges its other steps as one list. | `core` (derive), `tools` (motion) | `derive.test.ts`, `motion.test.ts` |
 | E82 | A rig's joints solve from rest each frame. The same driving poses give the same joints, whatever the order of seeks. A reachable IK target is met within 1e-6 of a length unit. An unreachable one leaves the chain straight toward it. | `rig` | `rig.test.ts` |
 
 ## Status
@@ -230,5 +233,5 @@ whether or not their triggers are met, and to add D3 (sideways scroll), which ga
 - [x] K2: `keyframes` `smooth`, `stepped` and the check reading its grid (D47, D45); E75, E76.
 - [x] K3: `engine.cross`; `jump` and `cut`; sideways `scrollValue` (D52, D53, D54, D3); E77, E78, E79.
 - [x] K4: `render --loop` on a looping timeline (D50); E80.
-- [ ] K5: `engine.derive` and `gerak/rig` (D49, D9); E81, E82.
-- [ ] Each code batch passes on a scratch copy of the kite reel, as Decisions says.
+- [x] K5: `engine.derive` and `gerak/rig` (D49, D9); E81, E82.
+- [x] Each code batch passes on a scratch copy of the kite reel, as Decisions says.
