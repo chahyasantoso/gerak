@@ -144,6 +144,20 @@ whether or not their triggers are met, and to add D3 (sideways scroll), which ga
   - reported per element and key, as `check` reports a jump.
 - With a timeline that does not loop, the byte check stays as it is.
 - `engine.md` (Checking a page, a reel) says what `--loop` compares in each case.
+- **How render learns the poses.**
+  - `createTimeline` adds itself to a global list, `__gerakTimelines`, as `{ ms, loop, poses() }`. `core/reader.ts`
+    owns the key, as it owns `READERS`.
+  - `poses()` gives the pose the current build last wrote for each node. A node is keyed `label#n`: the label is its
+    string `id`, else its string `name`, else `node`; `n` counts same labels in first-write order.
+- **The seam.**
+  - `L` is the last frame index whose time is below `ms`. Render reads the poses at frames `L-2`, `L-1`, `L`, `0`, `1`
+    and `2`; it needs at least 6 frames below `ms`.
+  - For each looping timeline and each key present in all six reads, it builds five steps per key group with the
+    motion check's `groupsInPoses` and `buildMotionJumpSteps`, and runs `jumpsIn`. The seam is step 2.
+  - A seam jump is a finding, `"<key> <group> jumps at the loop seam, <size> (frame L to frame 0)"`, in
+    `differences`. `looped` is true when there is none.
+  - The report says which comparison ran: `seam: "poses" | "bytes"`. With a looping timeline, the byte check does
+    not run.
 
 ### Batch K5: derived nodes and a rig (D49, D9)
 
