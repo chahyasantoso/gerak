@@ -15,7 +15,7 @@ const engine = createEngine({ clock, writer: createDomWriter() }); // one per pa
 
 It is JavaScript with types, for a `<script type="module">` under a dev server that resolves bare imports (Vite).
 
-**Without a bundler:** map `"gerak"`, `"gerak/moves"` and `"gerak/dom"` to `dist/gerak.browser.js` (exported as `gerak/browser`) in a `<script type="importmap">`.
+**Without a bundler:** map `"gerak"`, `"gerak/moves"`, `"gerak/dom"` and `"gerak/rig"` to `dist/gerak.browser.js` (exported as `gerak/browser`) in a `<script type="importmap">`.
 
 - `createEngine({ clock, writer })` from `gerak` creates an engine (one per page) with `element`, `value`, `smooth`,
   `watch`, `cross`, `time`, `draw` and `onCall`.
@@ -69,7 +69,8 @@ card.remove(throwOut, { vx: 200, vy: -500, ms: 600 });        // exit, then node
   `at` later shows its rest pose until then (`opacity: 0` in the rest pose waits unseen), and `remove()` before `at`
   takes it out without the run.
 - `element.cut()` marks the element's next written pose as a deliberate cut: the engine calls `writer.cut?.(node)`
-  before writing that pose in the next tick, and the motion and page checks split the element's frames there.
+  before writing that pose in the next tick, and the motion and page checks split the element's frames there. Every
+  element derived from it, transitively, is cut in the same tick.
 - `remove()` with no exit takes the node out at the next frame. The node keeps its attributes; after `remove`, calls
   on the element do nothing. Hand each node to the engine once.
 - A move that throws loses its run. From `run`, `change` or `remove` the call is undone and throws. In a frame, that
@@ -164,7 +165,20 @@ overlap take one run per property.
 Physics between elements (collisions, contact, stacking) is not covered: a step that carries state from frame to
 frame would break seek, replay and the same frames at any frame rate. A move computes a burst directly, each piece on
 its own ballistic arc that bounces off a flat floor from its last landing. A real collision can be simulated ahead of
-time into `keyframes` or a `path`, which seek. Rigs and inverse kinematics are not covered either.
+time into `keyframes` or a `path`, which seek.
+
+## Rigs
+
+`gerak/rig` builds 2D joint chains as derived elements (`engine.derive`), so every joint is a node that seeks, replays
+and is seen by `check`. 3D rigs are not covered.
+
+- `rig(engine, driver, { joints, ik? }, nodeOf)` from `gerak/rig` returns an `Element` per joint by name. Each joint
+  is `{ name, parent?, length, rest }` (a parent comes before its children; `rest` and all angles are in degrees from
+  +x toward +y, clockwise on screen). `driver` carries `x`, `y` (chain start), `rotate` (base angle), and one key per
+  joint name added to `rest`; each joint's pose is `{ x, y, rotate }` at its end point and absolute angle. Optional
+  `ik: { upper, lower, target, bend: "cw" | "ccw" }` solves two chained joints from rest each frame toward a point
+  `{ x, y }` or another `Element`, ignoring their driver keys (`bend` picks the elbow side; unreachable targets leave
+  both joints straight toward `target`).
 
 ## Values
 
@@ -211,6 +225,12 @@ after the value has changed. On a smoothed signal or `engine.time()`, it fires i
 `at`, where `watch` fires. One `set` or tick that passes several points fires them in pass order (ascending rising,
 descending falling; ties in add order). A throwing listener is removed; the others still run and the first error is
 rethrown. Returns a function that stops it.
+
+- `derive(node, inputs, fn)` (on `engine`): makes an element whose pose in each tick is `fn(...poses)` of its `inputs`'
+  poses in that same tick, with rest `fn` of their poses when made. `fn` must return the same keys every time, as a
+  move must. It runs in `main`; other runs on the derived element go in their own lanes. Empty `inputs` or an input
+  from another engine throws a `RangeError`; a loop through another run (such as an input following the derived
+  element) throws the engine's loop error. Remove a derived element before its inputs.
 
 `engine.time()` is a read-only value of the engine clock's time in ms (`speed` 1000), the same object on every call,
 for a uniform that runs with time; a manual clock moves it. It cannot be a run's `time` or a lane's `weight`: passing
@@ -508,7 +528,9 @@ export default function motion({ engine, clock, node }) {
   is below 0.05 on either frame is no jump outside `opacity`, and the keys in `limits[name].steps`
   (`{ "card": { "steps": ["z"] } }`) change in whole steps and are never jumps. A `stepped` run's keys are checked on
   its own grid, so its steps are not jumps; a move that is fast on that grid (an `expoOut` or `backOut` over one or
-  two drawings) is still a jump and takes `steps` or a limit like any other.
+  two drawings) is still a jump and takes `steps` or a limit like any other. A derived element is not judged across
+  a frame where one of its inputs, transitively, takes a grid step or changes a `steps` key; a jump its own
+  function adds where the inputs move smoothly is still reported.
 - The check reads the module, not the page: the page shows this motion only when its events call these inputs
   with these numbers. `npx gerak check . index.html clicks.json --sheet sheet.png` with `frame` steps shows the
   page's looks and wiring.

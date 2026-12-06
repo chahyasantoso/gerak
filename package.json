@@ -31,6 +31,10 @@
       "types": "./dist/three/index.d.ts",
       "default": "./dist/three/index.js"
     },
+    "./rig": {
+      "types": "./dist/rig/index.d.ts",
+      "default": "./dist/rig/index.js"
+    },
     "./browser": {
       "types": "./dist/browser.d.ts",
       "default": "./dist/gerak.browser.js"
@@ -47,7 +51,7 @@
     "format": "prettier . --write --log-level warn",
     "format:check": "prettier . --check --log-level warn",
     "reference": "node scripts/reference.mjs",
-    "typecheck": "tsc -p tsconfig.json && tsc -p src/core/tsconfig.json && tsc -p src/moves/tsconfig.json",
+    "typecheck": "tsc -p tsconfig.json && tsc -p src/core/tsconfig.json && tsc -p src/moves/tsconfig.json && tsc -p src/rig/tsconfig.json",
     "test": "vitest run --project unit",
     "test:browser": "vitest run --project browser"
   },

@@ -35,16 +35,22 @@ describe("E31: dist/gerak.browser.js", () => {
     expect(externalSpecifiers(BUNDLE)).toEqual([]);
   });
 
-  it("exports every name exported by gerak, gerak/moves and gerak/dom", async () => {
-    const [core, moves, dom, bundle] = await Promise.all([
+  it("exports every name exported by gerak, gerak/moves, gerak/dom and gerak/rig", async () => {
+    const [core, moves, dom, rig, bundle] = await Promise.all([
       import(pathToFileURL(join(ROOT, "dist", "core", "index.js")).href),
       import(pathToFileURL(join(ROOT, "dist", "moves", "index.js")).href),
       import(pathToFileURL(join(ROOT, "dist", "dom", "index.js")).href),
+      import(pathToFileURL(join(ROOT, "dist", "rig", "index.js")).href),
       import(pathToFileURL(BUNDLE).href),
     ]);
 
     const expected = [
-      ...new Set([...Object.keys(core), ...Object.keys(moves), ...Object.keys(dom)]),
+      ...new Set([
+        ...Object.keys(core),
+        ...Object.keys(moves),
+        ...Object.keys(dom),
+        ...Object.keys(rig),
+      ]),
     ].sort();
     const actual = Object.keys(bundle).sort();
 

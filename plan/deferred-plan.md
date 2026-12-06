@@ -179,7 +179,7 @@ make it a node.
 
 Status:
 
-- [ ] Built in [kite-plan.md](kite-plan.md), before the rig, which makes its joints from it.
+- [x] Built in [kite-plan.md](kite-plan.md), before the rig, which makes its joints from it.
 
 ### D50: `render --loop` with a looping timeline
 
@@ -490,7 +490,7 @@ Status:
 
 - [x] `engine.md` says rigs are not covered.
 - [x] Decided: one rig (the octopus) is not enough; built on the second.
-- [ ] Built in [kite-plan.md](kite-plan.md) (owner, 2026-12-06), with D49; `engine.md` then says what `gerak/rig`
+- [x] Built in [kite-plan.md](kite-plan.md) (owner, 2026-12-06), with D49; `engine.md` then says what `gerak/rig`
       covers.
 
 ### D10: compositor hand-off (`ScrollTimeline`)

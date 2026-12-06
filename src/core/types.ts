@@ -90,6 +90,11 @@ export interface EngineOptions<N> {
 
 export interface Engine<N> {
   element(node: N, rest: Pose): Element<N>;
+  /**
+   * Makes an element whose pose in each tick is `fn` of `inputs`' poses in that same tick.
+   * `fn` must return the same keys every time, as a move must.
+   */
+  derive(node: N, inputs: readonly Element<N>[], fn: (...poses: Pose[]) => Pose): Element<N>;
   value(initial: number): Value;
   smooth(source: Value, options?: SmoothOptions): Signal;
   draw(): void;

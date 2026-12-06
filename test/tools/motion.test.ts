@@ -260,3 +260,61 @@ describe("E78: jump and cut in the motion check", () => {
     expect(report.clean).toBe(true);
   });
 });
+
+describe("E76/E81: derived elements of stepped inputs in the motion check", () => {
+  it("reports an element derived from an 8 fps stepped input, and a second-level derive, as clean", async () => {
+    const report = await run("derived-stepped.mjs", {
+      bursts: [[{ call: "start8" }]],
+      settle: 1500,
+    });
+    expect(report.jumps).toEqual([]);
+    expect(report.clean).toBe(true);
+  });
+
+  it("still reports a planted off-grid jump on a derived element whose input is stepped", async () => {
+    // 8 fps grid ticks are at 0, 125, 250, 375 ms; 300 ms is off-grid.
+    const report = await run("derived-stepped.mjs", {
+      bursts: [[{ call: "start8" }, { call: "offGridJumpChild", after: 300 }]],
+      settle: 1000,
+    });
+    expect(report.clean).toBe(false);
+    expect(report.jumps.some((line) => line.startsWith("child position jumps"))).toBe(true);
+  });
+
+  it("reports a derived element with two stepped inputs at 8 and 12 fps as clean", async () => {
+    const report = await run("derived-stepped.mjs", {
+      bursts: [[{ call: "startBoth" }]],
+      settle: 1500,
+    });
+    expect(report.jumps).toEqual([]);
+    expect(report.clean).toBe(true);
+  });
+
+  it("reports a jump the derive function adds where its input moves smoothly", async () => {
+    const report = await run("derived-stepped.mjs", {
+      bursts: [[{ call: "flipSmooth" }]],
+      settle: 1500,
+    });
+    expect(report.clean).toBe(false);
+    expect(report.jumps.some((line) => line.startsWith("flip position jumps"))).toBe(true);
+    expect(report.jumps.some((line) => line.startsWith("smooth "))).toBe(false);
+  });
+
+  it("does not judge a derived element across its input's steps key change", async () => {
+    const report = await run("derived-stepped.mjs", {
+      bursts: [[{ call: "switchInput" }]],
+      settle: 500,
+      limits: { switcher: { steps: ["x"] } },
+    });
+    expect(report.jumps).toEqual([]);
+    expect(report.clean).toBe(true);
+  });
+
+  it("judges a derived element's smooth steps across its stepped input's steps as one list", async () => {
+    const report = await run("derived-stepped.mjs", {
+      bursts: [[{ call: "pairRun" }]],
+      settle: 1500,
+    });
+    expect(report.jumps.filter((line) => line.startsWith("pair "))).toEqual([]);
+  });
+});
