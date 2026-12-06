@@ -74,5 +74,5 @@ The owner decided on 2026-12-06 to build them together, after `kite-plan.md`.
 
 ## Status
 
-- [ ] L1: kept places and `dispose` on every writer, `registerReader` returning its removal (D36); E83, E84.
+- [x] L1: kept places and `dispose` on every writer, `registerReader` returning its removal (D36); E83, E84.
 - [ ] L2: `remove` at a time, timeline seek-back and `timeline.dispose()`, checks and docs (D4); E85, E86.

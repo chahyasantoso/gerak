@@ -11,6 +11,7 @@ export type {
   Bound,
   Call,
   Clock,
+  DetachOptions,
   Element,
   Engine,
   EngineOptions,

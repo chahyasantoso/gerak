@@ -36,10 +36,14 @@ vanishing point; back faces, `transform-style` and `transform-origin` stay the p
 - `createDomWriter({ custom? })` accepts HTML and SVG elements, sets inline `transform`, `opacity`, `z-index` and `--n`,
   delegates keys in `custom` exclusively (passing `undefined` once when dropped), and clears properties when a pose
   stops carrying them. Do not set `transform` or `opacity` yourself on a moved element and give it no CSS
-  `transition` on them; a layout transform goes on a wrapper.
-- `composeWriters(...writers)` combines writers across `write`, `detach` and optional `flush` (`routeWriters`, under
-  3D, picks one writer per node instead). Custom `Writer`s may implement `flush()` to run once at the end of dirty
-  ticks after all writes and detaches.
+  `transition` on them; a layout transform goes on a wrapper. `detach(node, { keep: true })` leaves an empty comment
+  node in its place; `dispose()` removes the comments and the reader, and nodes still in the page keep their last
+  styles.
+- `composeWriters(...writers)` combines writers across `write`, `detach` (forwarding `{ keep }`), optional `flush` and
+  optional `dispose` (calling each distinct writer's `dispose` once; `routeWriters`, under 3D, picks one writer per
+  node instead). Custom `Writer`s may implement `flush()` to run once at the end of dirty ticks after all writes and
+  detaches, `detach(node, { keep: true })` to take the node out while keeping its place so a later `write` puts it back
+  there, and `dispose()` to free every kept place, remove its reader and forget every node (a write after it throws).
 - `cssTransform(pose)` from `gerak/dom` formats a pose as one CSS `transform` string (`perspective`,
   `translate`/`translate3d`, `EULER_ORDER_3D` turns, scales), empty when the pose carries none.
 - `identity(name)` from `gerak` returns the neutral value for a pose property: `1` for `scale`, `scaleX`, `scaleY`,
@@ -330,6 +334,9 @@ scroll.cross(0.5, (direction) => (direction === "forward" ? openPanel() : closeP
     object while the writer has it hidden is not told apart from the writer's own hide, and it comes back on.
   - **Flush and resize:** `flush` calls `render()` once per tick that wrote or detached anything. Resizing a canvas
     clears it without a pose change, so call `render()` after `renderer.setSize(...)`.
+  - **Keep and dispose:** `detach(object, { keep: true })` leaves an empty `Object3D` at the same child index and keeps
+    the captured rest and faded materials. `dispose()` detaches kept objects for good and removes the reader; objects
+    still in the scene stay as last drawn.
   - **View:** with `view: { camera, canvas }`, the writer registers a reader (`registerReader`): `gerak check` and
     `gerak replay` follow written objects by `name` at their world position projected onto the canvas in CSS px,
     keyed `name#n` (`n` counts first writes, so a model loaded in another order keeps its key), and skip them
@@ -343,9 +350,10 @@ scroll.cross(0.5, (direction) => (direction === "forward" ? openPanel() : closeP
   `project3d`, `unproject3d` and `viewSize3d` from `gerak/moves`. It reads those and nothing else, so a camera with a
   view offset (`setViewOffset`) or a film offset is not matched.
 - `registerReader(reader, readNode?)` from `gerak` adds a reader that `gerak check`, `replay` and probes call with the
-  followed names. It returns, keyed `name#n`, each written node's drawn box (centre `x`, `y`, `width`, `height` in
-  viewport CSS px), drawn `opacity`, `hidden`, the last `pose` written, the `surface` element that draws it, and
-  `differs`, a reason when what is drawn is not the written pose. `readNode(node)` reads one node it wrote.
+  followed names, and returns a function that removes it. The reader returns, keyed `name#n`, each written node's
+  drawn box (centre `x`, `y`, `width`, `height` in viewport CSS px), drawn `opacity`, `hidden`, the last `pose`
+  written, the `surface` element that draws it, and `differs`, a reason when what is drawn is not the written pose.
+  `readNode(node)` reads one node it wrote.
   `createDomWriter` (by `id`; `differs` on overridden opacity or transform, or `display: none` under a shown pose),
   `createThreeWriter` with `view` (`differs` when `visible` is false under a shown pose) and `createCanvasWriter`
   register one each; a custom writer calls it itself:
@@ -360,8 +368,9 @@ scroll.cross(0.5, (direction) => (direction === "forward" ? openPanel() : closeP
     return out;
   });
   ```
-- `routeWriters(is, a, b)` from `gerak/dom` routes each node's `write` and `detach` to `a` when `is(node)` holds or `b`
-  otherwise, and flushes `a` then `b`. For DOM and 3D in one engine:
+- `routeWriters(is, a, b)` from `gerak/dom` routes each node's `write` and `detach` (forwarding `{ keep }`) to `a` when
+  `is(node)` holds or `b` otherwise, flushes `a` then `b`, and calls each distinct writer's `dispose` once. For DOM and
+  3D in one engine:
   `routeWriters(isDomNode, createDomWriter(), createThreeWriter({ render }))`. DOM poses are px with `y` down and
   `rotate` clockwise; Three.js poses are world units with `y` up and `rotate` counter-clockwise, so convert when
   reading one for the other (`x * unitsPerPx`, `-y * unitsPerPx`, `-rotate`).
@@ -401,6 +410,8 @@ its frames.
   top left, rotates by `rotate` degrees clockwise, scales by `scale` × (`scaleX`, `scaleY`), sets `globalAlpha` to
   `opacity` clamped to `[0, 1]`, begins a new path and calls `draw(context, node, pose)` with the particle's centre
   at the origin. A particle at opacity 0 is not drawn; a missing or non-finite key counts as its identity.
+  `detach(node, { keep: true })` keeps the particle's draw-order number; `dispose()` forgets every particle and removes
+  the reader, leaving the canvas with its last drawing.
 - Its reader follows a particle by its own string `name` field, keyed `name#n` (`n` counts first writes); its box
   is `size(node)` (0 × 0 without `size`) at its pose, in viewport CSS px.
 - A particle has no layout: its rest pose is where it is, and other pose keys (`radius`, `hue`) reach `draw` as they

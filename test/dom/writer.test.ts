@@ -1,5 +1,11 @@
 import { describe, expect, it } from "vitest";
-import type { Pose, Writer } from "../../src/core/index.ts";
+import {
+  registerReader,
+  type DetachOptions,
+  type Pose,
+  type Writer,
+} from "../../src/core/index.ts";
+import { READERS } from "../../src/core/reader.ts";
 import { composeWriters, isDomNode, routeWriters } from "../../src/dom/index.ts";
 
 describe("composeWriters", () => {
@@ -147,5 +153,138 @@ describe("E37: routeWriters", () => {
     routed.cut?.("card");
     routed.cut?.(7);
     expect(log).toEqual(["a:cut:card", "num:cut:7"]);
+  });
+});
+
+describe("E83/E84: detach options, dispose and registerReader removal", () => {
+  it("composeWriters forwards detach options, disposes each distinct writer once, and throws on write after dispose", () => {
+    const detached: Array<[string, string, DetachOptions | undefined]> = [];
+    const disposed: string[] = [];
+    const a: Writer<string> = {
+      write: () => {},
+      detach: (node, options) => detached.push(["a", node, options]),
+      dispose: () => disposed.push("a"),
+    };
+    const b: Writer<string> = {
+      write: () => {},
+      detach: (node, options) => detached.push(["b", node, options]),
+    };
+    const c: Writer<string> = {
+      write: () => {},
+      detach: (node, options) => detached.push(["c", node, options]),
+      dispose: () => disposed.push("c"),
+    };
+
+    const noDispose = composeWriters(b);
+    expect(noDispose.dispose).toBeUndefined();
+
+    const composed = composeWriters(a, b, a, c);
+    composed.detach("n1", { keep: true });
+    composed.detach("n2");
+    expect(detached).toEqual([
+      ["a", "n1", { keep: true }],
+      ["b", "n1", { keep: true }],
+      ["a", "n1", { keep: true }],
+      ["c", "n1", { keep: true }],
+      ["a", "n2", undefined],
+      ["b", "n2", undefined],
+      ["a", "n2", undefined],
+      ["c", "n2", undefined],
+    ]);
+
+    expect(typeof composed.dispose).toBe("function");
+    composed.dispose?.();
+    composed.dispose?.();
+    expect(disposed).toEqual(["a", "c"]);
+    expect(() => composed.write("n1", { x: 1 })).toThrow("gerak: write after dispose");
+  });
+
+  it("routeWriters forwards detach options, disposes each distinct writer once, and throws on write after dispose", () => {
+    const detached: Array<[string, string | number, DetachOptions | undefined]> = [];
+    const disposed: string[] = [];
+    const a: Writer<string> = {
+      write: () => {},
+      detach: (node, options) => detached.push(["a", node, options]),
+      dispose: () => disposed.push("a"),
+    };
+    const b: Writer<number> = {
+      write: () => {},
+      detach: (node, options) => detached.push(["b", node, options]),
+      dispose: () => disposed.push("b"),
+    };
+    const plainA: Writer<string> = { write: () => {}, detach: () => {} };
+    const plainB: Writer<number> = { write: () => {}, detach: () => {} };
+
+    const noDispose = routeWriters(
+      (node: string | number): node is string => typeof node === "string",
+      plainA,
+      plainB,
+    );
+    expect(noDispose.dispose).toBeUndefined();
+
+    const routed = routeWriters(
+      (node: string | number): node is string => typeof node === "string",
+      a,
+      b,
+    );
+    routed.detach("card", { keep: true });
+    routed.detach(42);
+    expect(detached).toEqual([
+      ["a", "card", { keep: true }],
+      ["b", 42, undefined],
+    ]);
+
+    expect(typeof routed.dispose).toBe("function");
+    routed.dispose?.();
+    routed.dispose?.();
+    expect(disposed).toEqual(["a", "b"]);
+    expect(() => routed.write("card", { x: 1 })).toThrow("gerak: write after dispose");
+
+    disposed.length = 0;
+    const same: Writer<string | number> = {
+      write: () => {},
+      detach: () => {},
+      dispose: () => disposed.push("same"),
+    };
+    const routedSame = routeWriters(
+      (node: string | number): node is string => typeof node === "string",
+      same,
+      same,
+    );
+    routedSame.dispose?.();
+    expect(disposed).toEqual(["same"]);
+  });
+
+  it("registerReader returns a removal function that removes only its own entry and is idempotent", () => {
+    const hadBefore = Reflect.has(globalThis, READERS);
+    const prev: unknown = Reflect.get(globalThis, READERS);
+    const prevList = Array.isArray(prev) ? [...prev] : undefined;
+    try {
+      Reflect.deleteProperty(globalThis, READERS);
+      const r1 = () => ({});
+      const r2 = () => ({});
+      const remove1 = registerReader(r1);
+      const remove2 = registerReader(r2);
+      const raw: unknown = Reflect.get(globalThis, READERS);
+      expect(Array.isArray(raw)).toBe(true);
+      if (!Array.isArray(raw)) return;
+      const reads = () =>
+        raw.map((e: unknown) =>
+          typeof e === "object" && e !== null ? Reflect.get(e, "read") : null,
+        );
+      expect(reads()).toEqual([r1, r2]);
+
+      remove1();
+      expect(reads()).toEqual([r2]);
+
+      remove1();
+      expect(reads()).toEqual([r2]);
+
+      remove2();
+      expect(raw).toEqual([]);
+    } finally {
+      if (hadBefore) Reflect.set(globalThis, READERS, prevList);
+      else Reflect.deleteProperty(globalThis, READERS);
+    }
   });
 });

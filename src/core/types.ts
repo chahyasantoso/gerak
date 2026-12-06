@@ -22,11 +22,18 @@ export interface Clock {
   schedule(tick: () => void): void;
 }
 
+/** With `keep`, the writer takes the node out but keeps its place, so a later `write` puts it back there. */
+export interface DetachOptions {
+  readonly keep?: boolean;
+}
+
 export interface Writer<N> {
   write(node: N, pose: Pose): void;
   cut?(node: N): void;
-  detach(node: N): void;
+  detach(node: N, options?: DetachOptions): void;
   flush?(): void;
+  /** Frees every kept place, removes the writer's reader, forgets every node; a write after it throws. */
+  dispose?(): void;
 }
 
 export type LaneMode = "replace" | "add";
