@@ -6,12 +6,12 @@ import {
   Line,
   Material,
   Mesh,
+  Object3D,
   Points,
   Quaternion,
   SkinnedMesh,
   Sprite,
   Vector3,
-  type Object3D,
   type PerspectiveCamera,
 } from "three";
 import { registerReader, type Pose, type ReaderEntry, type Writer } from "../core/index.ts";
@@ -198,15 +198,18 @@ export function createThreeWriter(options: ThreeWriterOptions): Writer<Object3D>
   // A read names an object `name#n` by its first write, as the DOM and canvas readers do.
   const firstWrite = new WeakMap<Object3D, number>();
   const cuts = new WeakMap<Object3D, number>();
+  const places = new Map<Object3D, Object3D>();
+  let unregister: (() => void) | undefined;
   let writes = 0;
   let dirty = false;
+  let disposed = false;
 
   if (options.view !== undefined && written !== undefined) {
     const { view } = options;
     const world = new Vector3();
     const box = new Box3();
     const scratchBox = new Box3();
-    registerReader((names) => {
+    unregister = registerReader((names) => {
       const wanted = new Set(names);
       const out: Record<string, ReaderEntry> = {};
       const rect = view.canvas.getBoundingClientRect();
@@ -302,8 +305,28 @@ export function createThreeWriter(options: ThreeWriterOptions): Writer<Object3D>
     owner.meshes.delete(mesh);
   };
 
+  const insertAt = (parent: Object3D, child: Object3D, index: number): void => {
+    parent.add(child);
+    const end = parent.children.length - 1;
+    if (index >= 0 && index < end) {
+      parent.children.splice(end, 1);
+      parent.children.splice(index, 0, child);
+    }
+  };
+
   return {
     write: (object: Object3D, pose: Pose) => {
+      if (disposed) throw new Error("gerak: write after dispose");
+      const placeholder = places.get(object);
+      if (placeholder !== undefined) {
+        places.delete(object);
+        if (placeholder.parent !== null) {
+          const parent = placeholder.parent;
+          const index = parent.children.indexOf(placeholder);
+          placeholder.removeFromParent();
+          insertAt(parent, object, index);
+        }
+      }
       const { custom } = options;
       let state = states.get(object);
       if (state === undefined) {
@@ -426,10 +449,31 @@ export function createThreeWriter(options: ThreeWriterOptions): Writer<Object3D>
     },
 
     cut: (object: Object3D) => {
+      if (disposed) return;
       cuts.set(object, (cuts.get(object) ?? 0) + 1);
     },
 
-    detach: (object: Object3D) => {
+    detach: (object: Object3D, detachOptions) => {
+      if (disposed) return;
+      if (detachOptions?.keep) {
+        if (places.has(object)) return;
+        if (written !== undefined) written.delete(object);
+        if (object.parent !== null) {
+          const parent = object.parent;
+          const index = parent.children.indexOf(object);
+          object.removeFromParent();
+          const placeholder = new Object3D();
+          insertAt(parent, placeholder, index);
+          places.set(object, placeholder);
+        }
+        dirty = true;
+        return;
+      }
+      const placeholder = places.get(object);
+      if (placeholder !== undefined) {
+        placeholder.removeFromParent();
+        places.delete(object);
+      }
       if (written !== undefined) written.delete(object);
       const state = states.get(object);
       if (state !== undefined) {
@@ -442,9 +486,26 @@ export function createThreeWriter(options: ThreeWriterOptions): Writer<Object3D>
     },
 
     flush: () => {
-      if (!dirty) return;
+      if (disposed || !dirty) return;
       dirty = false;
       options.render();
+    },
+
+    dispose: () => {
+      if (disposed) return;
+      for (const [object, placeholder] of places) {
+        placeholder.removeFromParent();
+        const state = states.get(object);
+        if (state !== undefined) {
+          showAgain(object, state);
+          for (const mesh of [...state.meshes.keys()]) release(mesh);
+          states.delete(object);
+        }
+      }
+      places.clear();
+      unregister?.();
+      written?.clear();
+      disposed = true;
     },
   };
 }

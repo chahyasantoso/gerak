@@ -375,3 +375,85 @@ describe("E66: hide cycles and detach", () => {
     expect(obj.visible).toBe(true);
   });
 });
+
+describe("E83/E84: Three.js writer kept places and dispose", () => {
+  it("E83: keeps sibling indices, rest offsets, and faded materials across keep-detach/write, and plain detach cleans up", () => {
+    const writer = createThreeWriter({ render: () => {} });
+    const group = new Group();
+    const matA = new MeshBasicMaterial({ opacity: 1 });
+    const a = new Mesh(new BoxGeometry(), matA);
+    a.position.set(1, 0, 0);
+    const b = new Object3D();
+    b.position.set(2, 0, 0);
+    const c = new Object3D();
+    c.position.set(3, 0, 0);
+    group.add(a, b, c);
+
+    writer.write(a, { x: 10, opacity: 0.5 });
+    writer.write(b, { x: 20 });
+    writer.write(c, { x: 30 });
+    const clonedA = a.material;
+    expect(clonedA).not.toBe(matA);
+
+    writer.detach(b, { keep: true });
+    writer.detach(a, { keep: true });
+    expect(group.children).toHaveLength(3);
+    expect(group.children[0]).not.toBe(a);
+    expect(group.children[1]).not.toBe(b);
+    expect(group.children[2]).toBe(c);
+    expect(a.parent).toBeNull();
+    expect(b.parent).toBeNull();
+
+    writer.write(b, { x: 20 });
+    writer.write(a, { x: 10, opacity: 0.5 });
+    expect(group.children).toEqual([a, b, c]);
+    expect(a.position.x).toBe(11);
+    expect(b.position.x).toBe(22);
+    expect(a.material).toBe(clonedA);
+    expect(a.material.opacity).toBeCloseTo(0.5, 9);
+
+    // Plain detach of a kept object removes its placeholder.
+    writer.detach(b, { keep: true });
+    expect(group.children).toHaveLength(3);
+    writer.detach(b);
+    expect(group.children).toEqual([a, c]);
+
+    // Plain detach of a never-kept object removes it.
+    writer.detach(c);
+    expect(group.children).toEqual([a]);
+  });
+
+  it("E84: dispose removes placeholders, restores kept object materials, is idempotent, and throws on write", () => {
+    const render = vi.fn();
+    const writer = createThreeWriter({ render });
+    const group = new Group();
+    const matA = new MeshBasicMaterial({ opacity: 1 });
+    const a = new Mesh(new BoxGeometry(), matA);
+    const matB = new MeshBasicMaterial({ opacity: 1 });
+    const b = new Mesh(new BoxGeometry(), matB);
+    group.add(a, b);
+
+    writer.write(a, { opacity: 0.5 });
+    writer.write(b, { opacity: 0.5 });
+    const clonedA = a.material;
+    const disposeSpyA = vi.spyOn(clonedA, "dispose");
+
+    writer.detach(a, { keep: true });
+    expect(group.children).toHaveLength(2);
+    expect(group.children[0]).not.toBe(a);
+
+    writer.dispose?.();
+    writer.dispose?.();
+    expect(group.children).toEqual([b]);
+    expect(a.material).toBe(matA);
+    expect(disposeSpyA).toHaveBeenCalledTimes(1);
+    // Objects still in the scene stay as last drawn.
+    expect(b.material).not.toBe(matB);
+
+    expect(() => writer.write(b, { x: 1 })).toThrow("gerak: write after dispose");
+    writer.cut?.(b);
+    writer.detach(b);
+    writer.flush?.();
+    expect(render).not.toHaveBeenCalled();
+  });
+});
