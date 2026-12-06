@@ -67,16 +67,26 @@ whether or not their triggers are met, and to add D3 (sideways scroll), which ga
 
 - **`keyframes` with `smooth: true`.**
   - Each key runs on a monotone cubic through its stops: C1, with no overshoot between two stops.
-  - It starts from rest at the first stop and ends at rest at the last one.
-  - A stop that leaves a key out leaves that key's curve with no knot there.
+  - Each key's first knot is the run's start pose at `t` 0, and the curve starts from rest there.
+  - It ends at rest at the last stop. `smooth: { end: "moving" }` instead leaves the last stop at the last span's
+    slope, for a hand-off or a cut; the next run takes that speed as `start.speed`. `smooth: true` is
+    `{ end: "rest" }`.
+  - A stop that leaves a key out leaves that key's curve with no knot there. Two stops at one `at` that write the
+    same key are an error with `smooth`.
   - With `smooth`, a stop's `ease` is an error, not ignored.
-  - The kite reel's `curveEase` (`src/motion.js`, 15 lines) is the reference algorithm. Copy it with its tests;
-    never import it.
+  - The kite reel's `curveEase` (`src/motion.js`, 15 lines) is the reference algorithm, with `end: "moving"`. Copy
+    it with its tests; never import it.
 - **`stepped(move, { fps })` in `gerak/moves`.**
   - It asks the inner move at `start.at + t` rounded down to a grid of `fps` counted from time 0. So every stepped
     layer at one `fps` steps on the same frames.
   - The returned move carries its grid in a way the motion check can read from the run.
+    - `src/moves/stepped.ts` owns the grid: `gridOf(move)` gives a stepped move's `fps`, or `undefined`.
+    - The motion check listens to `engine.onCall`. A `run` call's `bound` gives its move, so the check learns the
+      element, the grid and the run's start. The keys it writes are those of its pose at `t` 0.
   - The check allows a step of a key that a stepped run writes, at a grid time, within that run's own size of step.
+    - From the run's start, those keys leave the element's per-frame steps, as `limits[name].steps` keys do.
+    - They get two step lists of their own, each under `jumpsIn`: the steps at grid frames, compared with each
+      other (`frameLength` 60/`fps`), and the steps at every other frame, compared with each other.
   - A jump of the same element off the grid, or of a key the stepped run does not write, is still a jump.
   - This replaces `limits[name].steps` for stepped layers. `steps` stays for everything else.
 
@@ -136,7 +146,7 @@ whether or not their triggers are met, and to add D3 (sideways scroll), which ga
 | # | Invariant | Owner | Test |
 | --- | --- | --- | --- |
 | E74 | Every `gerak docs` name and every link added by K1 resolves. The `playwright-core` message names the installed browser's version. | `docs/`, `skills/`, `tools` (bin) | `skills.test.ts`, `launch.test.ts` |
-| E75 | `keyframes` with `smooth: true` is C1 at every inner stop of each key. It never leaves the range of the two stops either side of a span. It is at rest at its first and last stops. With `smooth: true`, a stop with `ease` throws. | `moves` (keyframes) | `keyframes.test.ts` |
+| E75 | `keyframes` with `smooth: true` is C1 at every inner stop of each key. It never leaves the range of the two stops either side of a span. It is at rest at its start, and at its last stop unless `end: "moving"`, which leaves at the last span's slope. With `smooth`, a stop with `ease` throws. | `moves` (keyframes) | `keyframes.test.ts` |
 | E76 | `stepped` returns the inner move's pose at the grid time at or below `start.at + t`. Two stepped runs at one `fps` step on the same ticks. The motion check reports no jump for a grid step of a key a stepped run writes, and still reports an off-grid jump of the same element, and a jump of another key. | `moves` (stepped), `tools` (motion) | `stepped.test.ts`, `motion.test.ts` |
 | E77 | `engine.cross` fires once per pass, in the direction passed. One set or tick that passes several points fires them in the order passed. A smoothed signal's crossing fires in the tick its sampled value passes. `scrollValue`'s `cross` goes through it. | `core` (cross) | `cross.test.ts`, `scroll-browser.test.ts` |
 | E78 | After `set(v, { jump: true })`, every smoothed follower reads `v` at speed 0 in that tick. `cut()` and `jump` mark that tick for the elements they move. Neither check reports a marked jump, and both still report an unmarked jump in the same tick. | `core` (value, element), `tools` (jumps) | `smooth.test.ts`, `motion.test.ts`, `check-browser.test.ts` |
