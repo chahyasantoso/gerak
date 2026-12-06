@@ -483,3 +483,233 @@ describe("E80: timeline registration and poses()", () => {
     expect(entry?.cuts()).toEqual([]);
   });
 });
+
+describe("E86: timeline kept places, stable labels, and dispose", () => {
+  interface PlaceItem {
+    readonly name: string;
+    readonly placeholder?: boolean;
+  }
+
+  function createPlaceWriter(parent: PlaceItem[]) {
+    const places = new Map<PlaceItem, PlaceItem>();
+    const lastPoses = new Map<PlaceItem, Pose>();
+    const detaches: Array<{ node: PlaceItem; keep: boolean }> = [];
+    let disposed = false;
+    const writer: Writer<PlaceItem> = {
+      write: (node, pose) => {
+        const placeholder = places.get(node);
+        if (placeholder !== undefined) {
+          places.delete(node);
+          const idx = parent.indexOf(placeholder);
+          if (idx !== -1) parent[idx] = node;
+        }
+        lastPoses.set(node, { ...pose });
+      },
+      detach: (node, options) => {
+        const keep = options?.keep === true;
+        detaches.push({ node, keep });
+        if (keep) {
+          if (places.has(node)) return;
+          const idx = parent.indexOf(node);
+          if (idx !== -1) {
+            const placeholder: PlaceItem = { name: `placeholder:${node.name}`, placeholder: true };
+            parent[idx] = placeholder;
+            places.set(node, placeholder);
+          }
+          return;
+        }
+        const placeholder = places.get(node);
+        if (placeholder !== undefined) {
+          places.delete(node);
+          const idx = parent.indexOf(placeholder);
+          if (idx !== -1) parent.splice(idx, 1);
+        } else {
+          const idx = parent.indexOf(node);
+          if (idx !== -1) parent.splice(idx, 1);
+        }
+      },
+      dispose: () => {
+        disposed = true;
+      },
+    };
+    return { writer, lastPoses, detaches, wasDisposed: () => disposed };
+  }
+
+  it("keeps a removed node's place across seek-back and reproduces the same poses", () => {
+    const a: PlaceItem = { name: "a" };
+    const b: PlaceItem = { name: "b" };
+    const c: PlaceItem = { name: "c" };
+    const parent: PlaceItem[] = [a, b, c];
+    const pw = createPlaceWriter(parent);
+    const clock = createManualClock(0);
+
+    const build = (engine: Engine<PlaceItem>): void => {
+      engine.element(a, { x: 0 });
+      const eb = engine.element(b, { x: 0 });
+      engine.element(c, { x: 0 });
+      eb.run(easeTo, { to: { x: 100 }, ms: 500 });
+      eb.remove({ at: 400 });
+    };
+
+    const timeline = createTimeline({ clock, writer: pw.writer, ms: 800, build });
+
+    timeline.seek(600);
+    expect(parent[0]).toBe(a);
+    expect(parent[1]?.placeholder).toBe(true);
+    expect(parent[2]).toBe(c);
+    expect(pw.detaches).toEqual([{ node: b, keep: true }]);
+
+    timeline.seek(200);
+    expect(parent).toEqual([a, b, c]);
+
+    const freshParent: PlaceItem[] = [a, b, c];
+    const freshPw = createPlaceWriter(freshParent);
+    const fresh = createTimeline({
+      clock: createManualClock(0),
+      writer: freshPw.writer,
+      ms: 800,
+      build,
+    });
+    fresh.seek(200);
+    expect(pw.lastPoses.get(b)).toEqual(freshPw.lastPoses.get(b));
+
+    timeline.seek(600);
+    expect(parent[1]?.placeholder).toBe(true);
+    timeline.seek(200);
+    expect(parent).toEqual([a, b, c]);
+    expect(pw.lastPoses.get(b)).toEqual(freshPw.lastPoses.get(b));
+  });
+
+  it("matches exit poses and detach time with remove({ at }) vs cross(time, at)", () => {
+    const node: PlaceItem = { name: "box" };
+    const clockA = createManualClock(0);
+    const writerA = createCollectingWriter<PlaceItem>(clockA);
+    const timelineA = createTimeline({
+      clock: clockA,
+      writer: writerA,
+      ms: 800,
+      build: (engine) => {
+        const el = engine.element(node, { x: 0, opacity: 1 });
+        el.run(easeTo, { to: { x: 100 }, ms: 600 });
+        el.remove(easeTo, { to: { opacity: 0 }, ms: 100 }, { at: 400 });
+      },
+    });
+
+    const clockB = createManualClock(0);
+    const writerB = createCollectingWriter<PlaceItem>(clockB);
+    const timelineB = createTimeline({
+      clock: clockB,
+      writer: writerB,
+      ms: 800,
+      build: (engine) => {
+        const el = engine.element(node, { x: 0, opacity: 1 });
+        el.run(easeTo, { to: { x: 100 }, ms: 600 });
+        engine.cross(engine.time(), 400, () => {
+          el.remove(easeTo, { to: { opacity: 0 }, ms: 100 });
+        });
+      },
+    });
+
+    timelineA.seek(450);
+    timelineB.seek(400);
+    timelineB.seek(450);
+    expect(writerA.poseAt(node, Number.POSITIVE_INFINITY)).toEqual(
+      writerB.poseAt(node, Number.POSITIVE_INFINITY),
+    );
+
+    timelineA.seek(600);
+    timelineB.seek(600);
+    expect(writerA.detached).toHaveLength(1);
+    expect(writerB.detached).toHaveLength(1);
+    expect(writerA.detached[0]?.keep).toBe(true);
+  });
+
+  it("keeps same-named node numbering stable in poses() and cuts() after an earlier node is removed", () => {
+    const n1: PlaceItem = { name: "item" };
+    const n2: PlaceItem = { name: "item" };
+    const clock = createManualClock(0);
+    const writer = createCollectingWriter<PlaceItem>(clock);
+    const timeline = createTimeline({
+      clock,
+      writer,
+      ms: 800,
+      build: (engine) => {
+        const e1 = engine.element(n1, { x: 0 });
+        const e2 = engine.element(n2, { x: 10 });
+        e2.cut();
+        e1.remove({ at: 400 });
+      },
+    });
+
+    const entry = readRegisteredTimelines().at(-1);
+    expect(Object.keys(entry?.poses() ?? {})).toEqual(["item#1", "item#2"]);
+    expect(entry?.cuts()).toEqual(["item#2"]);
+
+    timeline.seek(600);
+    expect(Object.keys(entry?.poses() ?? {})).toEqual(["item#2"]);
+    expect(entry?.cuts()).toEqual(["item#2"]);
+  });
+
+  it("dispose() detaches kept nodes for good, removes timeline registration, throws on play/seek, and does not dispose writer", () => {
+    const a: PlaceItem = { name: "a" };
+    const b: PlaceItem = { name: "b" };
+    const parent: PlaceItem[] = [a, b];
+    const pw = createPlaceWriter(parent);
+    const clock = createManualClock(0);
+    const beforeCount = readRegisteredTimelines().length;
+
+    const timeline = createTimeline({
+      clock,
+      writer: pw.writer,
+      ms: 800,
+      build: (engine) => {
+        engine.element(a, { x: 0 });
+        const eb = engine.element(b, { x: 0 });
+        eb.remove({ at: 400 });
+      },
+    });
+    expect(readRegisteredTimelines().length).toBe(beforeCount + 1);
+
+    timeline.seek(600);
+    expect(parent[1]?.placeholder).toBe(true);
+
+    timeline.dispose();
+    timeline.dispose();
+    expect(parent).toEqual([a]);
+    expect(readRegisteredTimelines().length).toBe(beforeCount);
+    expect(pw.wasDisposed()).toBe(false);
+    expect(() => timeline.seek(100)).toThrow("gerak: timeline used after dispose");
+    expect(() => timeline.play()).toThrow("gerak: timeline used after dispose");
+    expect(() => timeline.pause()).not.toThrow();
+  });
+
+  it("restores a removed node in its place when a looping timeline wraps", () => {
+    const a: PlaceItem = { name: "a" };
+    const b: PlaceItem = { name: "b" };
+    const c: PlaceItem = { name: "c" };
+    const parent: PlaceItem[] = [a, b, c];
+    const pw = createPlaceWriter(parent);
+    const clock = createManualClock(0);
+
+    const timeline = createTimeline({
+      clock,
+      writer: pw.writer,
+      ms: 500,
+      loop: true,
+      build: (engine) => {
+        engine.element(a, { x: 0 });
+        const eb = engine.element(b, { x: 0 });
+        engine.element(c, { x: 0 });
+        eb.remove({ at: 300 });
+      },
+    });
+
+    timeline.play();
+    clock.to(400);
+    expect(parent[1]?.placeholder).toBe(true);
+
+    clock.to(600);
+    expect(parent).toEqual([a, b, c]);
+    timeline.dispose();
+  });
+});

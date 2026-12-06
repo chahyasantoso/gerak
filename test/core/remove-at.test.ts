@@ -116,7 +116,7 @@ describe("E85: remove at a time", () => {
     el.remove({ at: 20 });
 
     clock.step(16);
-    expect(writer.detached).toEqual([{ node: "card", time: 116 }]);
+    expect(writer.detached).toEqual([{ node: "card", time: 116, keep: false }]);
   });
 
   it("never calls a move scheduled after removal and forget() removes entries while keeping heap order", () => {

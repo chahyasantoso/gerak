@@ -58,9 +58,15 @@ export interface TimelineEntry {
   cuts(): string[];
 }
 
-/** Adds a timeline entry to the list on `globalThis`. */
-export function registerTimeline(entry: TimelineEntry): void {
+/** Adds a timeline entry to `globalThis`; returns a function that removes it. */
+export function registerTimeline(entry: TimelineEntry): () => void {
   const existing: unknown = Reflect.get(globalThis, TIMELINES);
   if (Array.isArray(existing)) existing.push(entry);
   else Reflect.set(globalThis, TIMELINES, [entry]);
+  return () => {
+    const list: unknown = Reflect.get(globalThis, TIMELINES);
+    if (!Array.isArray(list)) return;
+    const index = list.indexOf(entry);
+    if (index !== -1) list.splice(index, 1);
+  };
 }
