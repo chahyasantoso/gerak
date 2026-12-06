@@ -270,6 +270,7 @@ describe("gerak render: a page drawn on virtual time", () => {
         verified: false,
         same: true,
         looped: true,
+        seam: "bytes",
         differences: [],
       });
     } finally {
@@ -292,6 +293,7 @@ describe("gerak render: a page drawn on virtual time", () => {
       expect(report.clean).toBe(false);
       expect(report.same).toBe(true);
       expect(report.looped).toBe(false);
+      expect(report.seam).toBe("bytes");
       expect(report.differences).toContain("frame 0 and final frame 9 differed");
     } finally {
       await rm(out, { recursive: true, force: true });
@@ -355,6 +357,7 @@ describe("gerak render: a page drawn on virtual time", () => {
         verified: true,
         same: true,
         looped: true,
+        seam: "bytes",
         differences: [],
       });
 
@@ -386,9 +389,99 @@ describe("gerak render: a page drawn on virtual time", () => {
         verified: true,
         same: true,
         looped: false,
+        seam: "bytes",
       });
     } finally {
       await rm(dir, { recursive: true, force: true });
+    }
+  });
+
+  it("E80: passes loop check with seam poses on a seamless looping timeline", async () => {
+    const out = await mkdtemp(join(tmpdir(), "gerak-render-loop-poses-pass-"));
+    try {
+      const report = await renderPage(ROOT, "test/tools/pages/loop-seamless.html", {
+        ms: 300,
+        fps: 30,
+        width: 320,
+        height: 80,
+        out: join(out, "frames"),
+        loop: true,
+      });
+
+      expect(report.clean).toBe(true);
+      expect(report.looped).toBe(true);
+      expect(report.seam).toBe("poses");
+      expect(report.differences).toEqual([]);
+    } finally {
+      await rm(out, { recursive: true, force: true });
+    }
+  });
+
+  it("E80: reports a seam jump on a looping timeline whose element wraps", async () => {
+    const out = await mkdtemp(join(tmpdir(), "gerak-render-loop-poses-fail-"));
+    try {
+      const report = await renderPage(ROOT, "test/tools/pages/loop-jump.html", {
+        ms: 300,
+        fps: 30,
+        width: 320,
+        height: 80,
+        out: join(out, "frames"),
+        loop: true,
+      });
+
+      expect(report.clean).toBe(false);
+      expect(report.looped).toBe(false);
+      expect(report.seam).toBe("poses");
+      expect(
+        report.differences.some(
+          (d) =>
+            d.includes("dot#1") && d.includes("position") && d.includes("jumps at the loop seam"),
+        ),
+      ).toBe(true);
+    } finally {
+      await rm(out, { recursive: true, force: true });
+    }
+  });
+
+  it("E80: skips the seam step when the wrapping element is cut at scene time 0", async () => {
+    const out = await mkdtemp(join(tmpdir(), "gerak-render-loop-poses-cut-"));
+    try {
+      const report = await renderPage(ROOT, "test/tools/pages/loop-cut.html", {
+        ms: 300,
+        fps: 30,
+        width: 320,
+        height: 80,
+        out: join(out, "frames"),
+        loop: true,
+      });
+
+      expect(report.clean).toBe(true);
+      expect(report.looped).toBe(true);
+      expect(report.seam).toBe("poses");
+      expect(report.differences).toEqual([]);
+    } finally {
+      await rm(out, { recursive: true, force: true });
+    }
+  });
+
+  it("E80: fails loop check when a looping timeline has fewer than 6 frames below ms", async () => {
+    const out = await mkdtemp(join(tmpdir(), "gerak-render-loop-poses-short-"));
+    try {
+      const report = await renderPage(ROOT, "test/tools/pages/loop-seamless.html", {
+        ms: 150,
+        fps: 30,
+        width: 320,
+        height: 80,
+        out: join(out, "frames"),
+        loop: true,
+      });
+
+      expect(report.clean).toBe(false);
+      expect(report.looped).toBe(false);
+      expect(report.seam).toBe("poses");
+      expect(report.differences).toContain("loop check requires at least 6 frames below ms");
+    } finally {
+      await rm(out, { recursive: true, force: true });
     }
   });
 });

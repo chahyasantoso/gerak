@@ -311,3 +311,175 @@ describe("E28: createTimeline", () => {
     expect(timeline.time).toBe(400);
   });
 });
+
+interface RegisteredTimeline {
+  readonly ms: number;
+  readonly loop: boolean;
+  poses(): Record<string, Pose>;
+  cuts(): string[];
+}
+
+function readRegisteredTimelines(): RegisteredTimeline[] {
+  const raw: unknown = Reflect.get(globalThis, "__gerakTimelines");
+  if (!Array.isArray(raw)) return [];
+  const out: RegisteredTimeline[] = [];
+  for (const item of raw) {
+    if (typeof item !== "object" || item === null) continue;
+    const ms: unknown = Reflect.get(item, "ms");
+    const loop: unknown = Reflect.get(item, "loop");
+    const posesFn: unknown = Reflect.get(item, "poses");
+    const cutsFn: unknown = Reflect.get(item, "cuts");
+    if (typeof ms === "number" && typeof loop === "boolean" && typeof posesFn === "function") {
+      out.push({
+        ms,
+        loop,
+        poses: () => {
+          const res: unknown = Reflect.apply(posesFn, item, []);
+          return typeof res === "object" && res !== null
+            ? Object.fromEntries(Object.entries(res))
+            : {};
+        },
+        cuts: () => {
+          if (typeof cutsFn !== "function") return [];
+          const res: unknown = Reflect.apply(cutsFn, item, []);
+          return Array.isArray(res)
+            ? res.filter((entry): entry is string => typeof entry === "string")
+            : [];
+        },
+      });
+    }
+  }
+  return out;
+}
+
+describe("E80: timeline registration and poses()", () => {
+  it("registers on globalThis.__gerakTimelines with ms, loop and poses()", () => {
+    const before = readRegisteredTimelines().length;
+    const clock = createManualClock(0);
+    const writer = createCollectingWriter<Node>(clock);
+    createTimeline({
+      clock,
+      writer,
+      ms: 400,
+      loop: true,
+      build: (engine) => {
+        engine.element({ name: "dot" }, { x: 10 });
+      },
+    });
+    const list = readRegisteredTimelines();
+    expect(list.length).toBe(before + 1);
+    const entry = list.at(-1);
+    expect(entry?.ms).toBe(400);
+    expect(entry?.loop).toBe(true);
+    expect(entry?.poses()).toEqual({ "dot#1": { x: 10 } });
+  });
+
+  it("keys poses by id, else name, else node, counting same labels from 1", () => {
+    const clock = createManualClock(0);
+    const writer = createCollectingWriter<object>(clock);
+    const byId = { id: "hero", name: "ignored" };
+    const byId2 = { id: "hero" };
+    const byName = { name: "box" };
+    const byNameEmptyId = { id: "", name: "box" };
+    const plain = {};
+    const timeline = createTimeline({
+      clock,
+      writer,
+      ms: 500,
+      build: (engine) => {
+        engine.element(byId, { x: 1 }).run(easeTo, { to: { x: 101 }, ms: 500 });
+        engine.element(byId2, { x: 2 });
+        engine.element(byName, { y: 3 });
+        engine.element(byNameEmptyId, { y: 4 });
+        engine.element(plain, { opacity: 0.5 });
+      },
+    });
+    const entry = readRegisteredTimelines().at(-1);
+    expect(entry).toBeDefined();
+    timeline.seek(500);
+    expect(entry?.poses()).toEqual({
+      "hero#1": { x: 101 },
+      "hero#2": { x: 2 },
+      "box#1": { y: 3 },
+      "box#2": { y: 4 },
+      "node#1": { opacity: 0.5 },
+    });
+  });
+
+  it("clears poses from an earlier build on backward seek rebuild", () => {
+    const clock = createManualClock(0);
+    const writer = createCollectingWriter<Node>(clock);
+    let buildCount = 0;
+    const timeline = createTimeline({
+      clock,
+      writer,
+      ms: 500,
+      build: (engine) => {
+        buildCount += 1;
+        engine.element({ name: "kept" }, { x: buildCount * 10 });
+        if (buildCount === 1) engine.element({ name: "onlyFirst" }, { x: 99 });
+      },
+    });
+    const entry = readRegisteredTimelines().at(-1);
+    expect(entry?.poses()).toEqual({
+      "kept#1": { x: 10 },
+      "onlyFirst#1": { x: 99 },
+    });
+
+    timeline.seek(200);
+    timeline.seek(100);
+    expect(entry?.poses()).toEqual({
+      "kept#1": { x: 20 },
+    });
+  });
+
+  it("forwards cut to the writer before write, lists t=0 cuts in cuts(), and clears on rebuild", () => {
+    const clock = createManualClock(0);
+    const log: string[] = [];
+    const writer: Writer<Node> = {
+      write: (node) => log.push(`write:${node.name}`),
+      detach: (node) => log.push(`detach:${node.name}`),
+      cut: (node) => log.push(`cut:${node.name}`),
+    };
+    let buildCount = 0;
+    const timeline = createTimeline({
+      clock,
+      writer,
+      ms: 500,
+      build: (engine) => {
+        buildCount += 1;
+        const a = engine.element({ name: "a" }, { x: 0 });
+        const b = engine.element({ name: "b" }, { x: 0 });
+        if (buildCount === 1) a.cut();
+        a.run(easeTo, { to: { x: 100 }, ms: 400 });
+        b.run(easeTo, { to: { x: 100 }, ms: 400 });
+        // Cut b later (not at scene time 0)
+        let cutLater = false;
+        b.run(
+          (t) => {
+            if (t >= 100 && !cutLater) {
+              cutLater = true;
+              b.cut();
+            }
+            return { x: t };
+          },
+          {},
+          { lane: "later" },
+        );
+      },
+    });
+    const entry = readRegisteredTimelines().at(-1);
+    const cutAt = log.indexOf("cut:a");
+    expect(cutAt).toBeGreaterThanOrEqual(0);
+    expect(log[cutAt + 1]).toBe("write:a");
+    expect(entry?.cuts()).toEqual(["a#1"]);
+
+    // Advancing past 100ms triggers b.cut() at t > 0, which must not appear in cuts().
+    timeline.seek(200);
+    expect(entry?.cuts()).toEqual(["a#1"]);
+
+    // Backward seek rebuilds without a.cut(), clearing cuts().
+    timeline.seek(100);
+    expect(entry?.cuts()).toEqual([]);
+  });
+});

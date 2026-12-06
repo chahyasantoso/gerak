@@ -190,7 +190,7 @@ against the last frame passes by construction. The seam that matters is the last
 
 Status:
 
-- [ ] Built in [kite-plan.md](kite-plan.md): poses compared across the seam, and `engine.md` says so.
+- [x] Built in [kite-plan.md](kite-plan.md): poses compared across the seam, and `engine.md` says so.
 
 ### D51: page tools on a canvas-heavy page
 

@@ -3,6 +3,9 @@ import type { Pose } from "./types.ts";
 /** Global key holding the list of page-side readers for `gerak check`, `replay` and probes. */
 export const READERS = "__gerakReaders";
 
+/** Global key holding the list of timelines for `gerak render --loop`. */
+export const TIMELINES = "__gerakTimelines";
+
 /** A node drawn at an opacity below this reads hidden, for every reader and the page check. */
 export const HIDDEN_OPACITY = 0.05;
 
@@ -39,4 +42,19 @@ export function registerReader(reader: Reader, readNode?: NodeReader): void {
   const existing: unknown = Reflect.get(globalThis, READERS);
   if (Array.isArray(existing)) existing.push(entry);
   else Reflect.set(globalThis, READERS, [entry]);
+}
+
+/** A timeline entry registered on `globalThis` for loop seam checks. */
+export interface TimelineEntry {
+  readonly ms: number;
+  readonly loop: boolean;
+  poses(): Record<string, Pose>;
+  cuts(): string[];
+}
+
+/** Adds a timeline entry to the list on `globalThis`. */
+export function registerTimeline(entry: TimelineEntry): void {
+  const existing: unknown = Reflect.get(globalThis, TIMELINES);
+  if (Array.isArray(existing)) existing.push(entry);
+  else Reflect.set(globalThis, TIMELINES, [entry]);
 }
