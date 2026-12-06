@@ -19,4 +19,4 @@ Current project state only. Replace stale entries rather than append history.
 
 ## Next in line
 
-- **Next session:** build `plan/kite-plan.md`, starting at batch K1 (docs and skills), one pull request per batch, in its order: K1 docs, K2 `keyframes` `smooth` and `stepped`, K3 `engine.cross` with `jump` and `cut`, K4 `render --loop` on a looping timeline, K5 `engine.derive` and `gerak/rig`. The owner decided on 2026-12-06 to build D9 and D45–D55 now. `plan/deferred-plan.md` is the backlog (D1–D55); the items not in the kite plan wait on their trigger.
+- **Next session:** build `plan/kite-plan.md`, starting at batch K1 (docs and skills), one pull request per batch, in its order: K1 docs, K2 `keyframes` `smooth` and `stepped`, K3 `engine.cross` with `jump` and `cut` and sideways `scrollValue`, K4 `render --loop` on a looping timeline, K5 `engine.derive` and `gerak/rig`. Then `plan/lifecycle-plan.md`: L1 kept places and `dispose` on every writer, L2 `remove` at a time. The owner decided on 2026-12-06 to build D3, D4, D9, D36 and D45–D55 now. `plan/deferred-plan.md` is the backlog (D1–D55); the items in neither plan wait on their trigger.

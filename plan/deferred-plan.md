@@ -26,7 +26,7 @@ Built items keep their row; git and the pull request hold their spec. Build-next
 | D1 | 3D transforms on DOM elements (`rotateX`, `rotateY`, `depth`, `perspective`) | `engine.md` (Pose) | Built ([PR #11](https://github.com/chahyasantoso/gerak/pull/11), `E43`) |
 | D2 | Physics between elements (Gap 8) | `engine.md` (Moves) | On a brief |
 | D3 | Horizontal scroll in `scrollValue` | `engine.md` ("vertical only") | Build next ([kite-plan.md](kite-plan.md)) |
-| D4 | `remove` at a scene time in a timeline | `engine.md` (Timeline) | On a brief |
+| D4 | `remove` at a scene time in a timeline | `engine.md` (Timeline) | Build next ([lifecycle-plan.md](lifecycle-plan.md)) |
 | D5 | `place` and `relayout` under a scaled or rotated ancestor | `engine.md` (Ancestor limit) | Limit |
 | D6 | `lensOf` with a view offset or film offset | `engine.md` (3D) | Limit |
 | D7 | A writer that throws; frame-rate parity for a run that throws | `engine.md` (Elements and runs) | Limit |
@@ -58,7 +58,7 @@ Built items keep their row; git and the pull request hold their spec. Build-next
 | D33 | Agents do not find what `gerak` has: agent skills instead of one long document | `skills/`, `npx gerak skills` | Built ([skills-plan.md](skills-plan.md), `E69`); measured when the owner asks |
 | D34 | `check` passes motion that is smooth but wrong | `engine.md` (Checking a page) | Built ([PR #24](https://github.com/chahyasantoso/gerak/pull/24), `E60`–`E61`); `expect` on a brief |
 | D35 | The browser `check` sees only DOM boxes and `createThreeWriter` | `engine.md` (`registerReader`, Checking a page) | Built ([PR #24](https://github.com/chahyasantoso/gerak/pull/24), `E57`) |
-| D36 | A writer's reader stays registered for the page's life | plan only | On a brief |
+| D36 | A writer's reader stays registered for the page's life | plan only | Build next ([lifecycle-plan.md](lifecycle-plan.md)) |
 | D37 | A page that busy-waits on the frozen `performance.now()` hangs the page tools and leaves a renderer spinning | `engine.md` (Checking a page) | Built ([writers-plan.md](writers-plan.md), `E71`) |
 | D38 | A time value that pauses and resumes with its elapsed time kept | plan only | On a brief |
 | D39 | A motion module fed by `scrollValue` trails the scroll by one frame | `gerak` skill (scroll reference) | On a brief |
@@ -79,7 +79,7 @@ Built items keep their row; git and the pull request hold their spec. Build-next
 | D54 | A smoothed value that lands at once on a deliberate move | plan only | Build next ([kite-plan.md](kite-plan.md)) |
 | D55 | Lenis-like smooth scroll on a page of fixed layers is `engine.smooth` on the scroll value | `gerak` skill (scroll reference) names `engine.smooth` only | Build next ([kite-plan.md](kite-plan.md)) |
 
-`kite-plan.md` waits to be built; every other plan named here is built, and the items left wait on their trigger.
+`kite-plan.md` and then `lifecycle-plan.md` wait to be built; every other plan named here is built, and the items left wait on their trigger.
 
 ## From the reef site
 
@@ -332,7 +332,7 @@ running to `opacity: 0` and stays in the page.
 Status:
 
 - [x] `engine.md` (Timeline) states it and the way to leave a scene.
-- [ ] Built when a reel needs it.
+- [ ] Built in [lifecycle-plan.md](lifecycle-plan.md), batch L2 (owner, 2026-12-06).
 
 ### D36: a writer's reader stays registered for the page's life
 
@@ -346,7 +346,7 @@ holds, and its reads in every `check` frame.
 
 Status:
 
-- [ ] Built when a page rebuilds its engine.
+- [ ] Built in [lifecycle-plan.md](lifecycle-plan.md), batch L1 (owner, 2026-12-06): `dispose` frees the places a timeline keeps for D4, and the reader.
 
 ### D38: a time value that pauses and resumes
 
