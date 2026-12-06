@@ -77,6 +77,8 @@ card.remove(throwOut, { vx: 200, vy: -500, ms: 600 });        // exit, then node
   element derived from it, transitively, is cut in the same tick.
 - `remove()` with no exit takes the node out at the next frame. The node keeps its attributes; after `remove`, calls
   on the element do nothing. Hand each node to the engine once.
+- `remove({ at })` and `remove(exit, params, { at })` start the removal at clock time `at`, as `run`'s `at` (an `at`
+  in the past is now); calls before `at` act as without it, and a second `remove` while one waits does nothing.
 - A move that throws loses its run. From `run`, `change` or `remove` the call is undone and throws. In a frame, that
   run is dropped as if it never ran, every other element still draws, and the frame throws the error once after it
   finishes; under `value.set` the value keeps the new number and the `set` throws once. The dropped run's `change`
@@ -457,8 +459,10 @@ const removeBar = scrubber(timeline);
 
 - A build runs `build(engine)` on a fresh manual clock at `0`; every `at` in `build` is a scene time in ms. Calls on
   that engine after `build` returns are lost at the next build.
-- `remove` has no `at`, so in `build` it takes the node out at scene time `0`; leave a scene by running to `opacity: 0`
-  or out of view so the node stays in the page for every scene time.
+- `remove(..., { at })` in `build` takes the node out at scene time `at`; the timeline detaches with `{ keep: true }`,
+  so seeking back before `at` puts the node back in its place showing the same frame. `timeline.dispose()` stops
+  playback, takes every kept node out for good and removes the timeline from the page's list; `play` and `seek` after
+  it throw. A live engine never keeps.
 - `createTimeline` builds and shows `0`, paused. `play()` plays from `time` (at `ms` without `loop`, it first shows `0`);
   `pause()` stops advancing; `seek(time)` clamps to `[0, ms]` and shows it at once (`RangeError` for non-finite input);
   with `loop: true` the scene wraps at `ms` and rebuilds on wrap or backward seek. `onTime(fn)` listens to every shown
@@ -480,8 +484,8 @@ same motion at 60 Hz, 144 Hz or on a slow machine. `engine.onCall(fn)` sees ever
   `step(ms)` move time and run scheduled ticks, `set(ms)` moves time without drawing, and `pending()` reports whether
   a tick is waiting.
 - `createCollectingWriter(clock)` from `gerak` returns a `Writer` that records every `write` (`writes`), `detach`
-  (`detached`) and `flush` (`flushes`) with `clock.now()`, plus `poseAt(node, time)` for the latest pose written at
-  or before `time`.
+  (`detached`, each entry recording `keep`) and `flush` (`flushes`) with `clock.now()`, plus `poseAt(node, time)` for
+  the latest pose written at or before `time`.
 
 ## Checking the motion
 

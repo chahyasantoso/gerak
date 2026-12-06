@@ -49,6 +49,11 @@ export interface ReleaseOptions {
   readonly at?: number;
 }
 
+/** The clock time the removal starts; `at` means what it means for `run`. */
+export interface RemoveOptions {
+  readonly at?: number;
+}
+
 export interface RunOptions {
   readonly lane?: string;
   readonly at?: number;
@@ -86,8 +91,8 @@ export interface Element<N> {
   release(name: string, options: ReleaseOptions): void;
   run<P>(move: Move<P>, params: P, options?: RunOptions): Run<P>;
   cut(): void;
-  remove(): void;
-  remove<P>(exit: Move<P>, params: P): void;
+  remove(options?: RemoveOptions): void;
+  remove<P>(exit: Move<P>, params: P, options?: RemoveOptions): void;
 }
 
 export interface EngineOptions<N> {
@@ -180,6 +185,7 @@ export type Call<N> =
       readonly time: number;
       readonly element: number;
       readonly exit: Bound | undefined;
+      readonly at: number | undefined;
     }
   | {
       readonly kind: "value";

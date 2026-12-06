@@ -27,6 +27,7 @@ import type {
   Move,
   Pose,
   ReleaseOptions,
+  RemoveOptions,
   Run,
   Start,
   RunOptions,
@@ -263,8 +264,11 @@ export function createEngine<N>(options: EngineOptions<N>): Engine<N> {
     }
   };
 
+  const removedBy = (element: ElementState<N>, now: number): boolean =>
+    element.removeAt !== undefined && now >= element.removeAt;
+
   const active = (element: ElementState<N>, now: number): boolean => {
-    if (element.written === undefined || element.removing) return true;
+    if (element.written === undefined || element.removeAt !== undefined) return true;
     for (const lane of lanesInOrder(element)) {
       if (
         weightSettling(lane.weight, now) ||
@@ -291,6 +295,7 @@ export function createEngine<N>(options: EngineOptions<N>): Engine<N> {
 
   const detach = (element: ElementState<N>): void => {
     elements.delete(element);
+    starts.forget(element);
     readers.delete(element);
     for (const used of uses.get(element) ?? []) users.get(used)?.delete(element);
     uses.delete(element);
@@ -509,7 +514,7 @@ export function createEngine<N>(options: EngineOptions<N>): Engine<N> {
     };
     const leaving: ElementState<N>[] = [];
     for (const element of [...elements]) {
-      if (element.removing && element.exit.runs.length === 0) {
+      if (removedBy(element, now) && element.exit.runs.length === 0) {
         leaving.push(element);
         continue;
       }
@@ -525,7 +530,7 @@ export function createEngine<N>(options: EngineOptions<N>): Engine<N> {
         const exit = element.exit.runs[0];
         return exit !== undefined && moving(element, exit, now);
       };
-      if (element.removing && !recover(now, exitMoving, onError)) {
+      if (removedBy(element, now) && !recover(now, exitMoving, onError)) {
         leaving.push(element);
         continue;
       }
@@ -584,12 +589,12 @@ export function createEngine<N>(options: EngineOptions<N>): Engine<N> {
       rest: { ...rest },
       lanes: [createLane<N>(MAIN, "replace", 0, 0, FULL)],
       exit: createLane<N>("", "replace", Number.POSITIVE_INFINITY, -1, FULL),
-      removing: false,
+      removeAt: undefined,
       written: undefined,
     };
     elements.add(state);
     byId.set(id, state);
-    const live = (): boolean => elements.has(state) && !state.removing;
+    const live = (): boolean => elements.has(state) && !removedBy(state, clock.now());
     const own: World = {
       poseOf: (other, time) => {
         readers.add(state);
@@ -759,26 +764,47 @@ export function createEngine<N>(options: EngineOptions<N>): Engine<N> {
         markCut(state);
         schedule();
       },
-      remove: <P>(...args: [] | [exit: Move<P>, params: P]): void => {
+      remove: <P>(
+        ...args:
+          | [options?: RemoveOptions | undefined]
+          | [exit: Move<P>, params: P, options?: RemoveOptions | undefined]
+      ): void => {
         failed = undefined;
         let bound: Bound | undefined;
         let step: Step | undefined;
-        if (args.length === 2) {
-          const [exit, params] = args;
+        let removeOptions: RemoveOptions | undefined;
+        const isExit = (
+          given:
+            | [options?: RemoveOptions | undefined]
+            | [exit: Move<P>, params: P, options?: RemoveOptions | undefined],
+        ): given is [exit: Move<P>, params: P, options?: RemoveOptions | undefined] =>
+          typeof given[0] === "function";
+        if (isExit(args)) {
+          const [exit, params, opts] = args;
           bound = (use) => use(exit, params);
           step = (t, start) => exit(t, start, params, own);
+          removeOptions = opts;
+        } else {
+          removeOptions = args[0];
         }
-        emit({ kind: "remove", time: clock.now(), element: id, exit: bound });
-        if (!live()) return;
+        emit({
+          kind: "remove",
+          time: clock.now(),
+          element: id,
+          exit: bound,
+          at: removeOptions?.at,
+        });
+        if (!live() || state.removeAt !== undefined) return;
         const now = settleBefore();
+        const at = Math.max(removeOptions?.at ?? now, now);
         const exitRun =
-          step === undefined ? undefined : begin(state.exit, ids++, step, now, undefined);
-        state.removing = true;
+          step === undefined ? undefined : begin(state.exit, ids++, step, at, undefined);
+        state.removeAt = at;
         try {
           relearn(now, around(state));
         } catch (error) {
           if (exitRun !== undefined) drop(exitRun);
-          state.removing = false;
+          state.removeAt = undefined;
           relearn(now, around(state));
           throw error;
         }

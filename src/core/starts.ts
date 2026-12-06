@@ -5,6 +5,8 @@ export interface Starts<T> {
   first(): { readonly at: number; readonly item: T } | undefined;
   /** Forgets the earliest item. */
   shift(): void;
+  /** Drops every entry of `item` and restores the heap. */
+  forget(item: T): void;
 }
 
 export function createStarts<T>(): Starts<T> {
@@ -20,6 +22,19 @@ export function createStarts<T>(): Starts<T> {
     const first = heap[a];
     const second = heap[b];
     return first !== undefined && second !== undefined && first.at < second.at;
+  };
+  const siftDown = (start: number): void => {
+    let i = start;
+    while (true) {
+      const left = 2 * i + 1;
+      const right = left + 1;
+      let least = i;
+      if (before(left, least)) least = left;
+      if (before(right, least)) least = right;
+      if (least === i) return;
+      swap(i, least);
+      i = least;
+    }
   };
   return {
     push: (at, item) => {
@@ -37,17 +52,20 @@ export function createStarts<T>(): Starts<T> {
       const last = heap.pop();
       if (last === undefined || heap.length === 0) return;
       heap[0] = last;
-      let i = 0;
-      while (true) {
-        const left = 2 * i + 1;
-        const right = left + 1;
-        let least = i;
-        if (before(left, least)) least = left;
-        if (before(right, least)) least = right;
-        if (least === i) return;
-        swap(i, least);
-        i = least;
+      siftDown(0);
+    },
+    forget: (item) => {
+      let write = 0;
+      for (let read = 0; read < heap.length; read += 1) {
+        const entry = heap[read];
+        if (entry !== undefined && entry.item !== item) {
+          heap[write] = entry;
+          write += 1;
+        }
       }
+      if (write === heap.length) return;
+      heap.length = write;
+      for (let i = (heap.length >> 1) - 1; i >= 0; i -= 1) siftDown(i);
     },
   };
 }

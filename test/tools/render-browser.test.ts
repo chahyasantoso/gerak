@@ -577,6 +577,30 @@ describe("E25: loaded() awaits window.__gerakReady before frame 0", () => {
     }
   });
 
+  it("E86: render --verify and --loop pass on a looping timeline with timed remove", async () => {
+    const out = await mkdtemp(join(tmpdir(), "gerak-render-remove-at-"));
+    try {
+      const report = await renderPage(ROOT, "test/tools/pages/remove-at.html", {
+        ms: 2000,
+        fps: 10,
+        width: 320,
+        height: 160,
+        out: join(out, "frames"),
+        verify: true,
+        loop: true,
+      });
+
+      expect(report.clean).toBe(true);
+      expect(report.pageErrors).toEqual([]);
+      expect(report.verified).toBe(true);
+      expect(report.same).toBe(true);
+      expect(report.looped).toBe(true);
+      expect(report.differences).toEqual([]);
+    } finally {
+      await rm(out, { recursive: true, force: true });
+    }
+  });
+
   it("throws the timeout message when a ready promise never settles", async () => {
     const dir = await mkdtemp(join(tmpdir(), "gerak-ready-timeout-"));
     try {

@@ -9,6 +9,7 @@ export interface Written<N> {
 export interface Detached<N> {
   readonly time: number;
   readonly node: N;
+  readonly keep: boolean;
 }
 
 export interface Cut<N> {
@@ -42,8 +43,8 @@ export function createCollectingWriter<N>(clock: Pick<Clock, "now">): Collecting
     cut: (node) => {
       cuts.push({ time: clock.now(), node });
     },
-    detach: (node) => {
-      detached.push({ time: clock.now(), node });
+    detach: (node, options) => {
+      detached.push({ time: clock.now(), node, keep: options?.keep === true });
     },
     flush: () => {
       flushes.push(clock.now());
