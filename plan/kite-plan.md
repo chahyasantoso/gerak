@@ -1,0 +1,155 @@
+# Kite: what a drawn film and its scroll page taught gerak
+
+## Goal
+
+An agent building a 2D canvas film or a scroll-driven picture book with `gerak` uses these pieces when it would
+otherwise write them itself:
+
+- a stepped layer
+- a camera carried smoothly through several stops
+- crossings on its own scroll value
+- a deliberate jump
+- a looping reel's seam
+- a character's arm
+
+`gerak check` then sees all of them as poses.
+
+Every item comes from the kite reel and its page (`C:\Data\dev\kite-reel`, `findings.md` 1–13). Each was written
+there by hand in 4 to 15 lines, or worked around, with no change to `gerak`. The backlog entries are D9 and D45–D55 in
+`deferred-plan.md`, which keeps each case and its evidence. The owner decided on 2026-12-06 to build all of them now,
+whether or not their triggers are met, and to add D3 (sideways scroll), which galleries and carousels need.
+
+## Decisions
+
+- **Order.** Five batches, one pull request each, in the order below.
+  - Docs first, because they cost nothing and change no behaviour.
+  - The rig last, because it builds on the derived node.
+  - Each batch is merged before the next one starts.
+- **One owner per question.**
+  - Crossings get one owner, `engine.cross`. `scrollValue`'s `cross` becomes a call to it and stops owning a loop of
+    its own.
+  - A deliberate jump gets one marker. The check reads that marker and nothing else.
+- **The reel is the acceptance test.** After each code batch, the kite reel's own code is replaced by the new piece
+  in a scratch copy of the reel (never committed there), and:
+  - `npx gerak check` is still clean;
+  - a frame of the reel is byte-identical to what it was before;
+  - D52 and D54 only: the scratch copy's `tools/site-check.json` loses its `steps` entry for `y`.
+
+  Only a check like this shows that the piece fits the need it came from.
+- **API shapes below are the decisions.** If a test shows that a shape cannot keep an invariant, the session changes
+  the shape in this plan first, then builds it.
+
+### Batch K1: docs and skills (D46, D47 doc, D48, D50 doc, D51, D55, finding 11)
+
+- `engine.md` gets these:
+  - **Particles.** "When a particle is the wrong tool": a canvas scene with a camera is a custom `Writer`. Its `write`
+    keeps each pose by name; its `flush` draws the frame from all of them. Two cameras in one frame are two plain
+    elements. (D46)
+  - **Moves, `keyframes`.** Each stop's ease starts from rest. Two fades on one element whose spans overlap take one
+    run per property. (D47)
+  - **Checking a page.** Both of these:
+    - the page tools draw a 2D canvas in software, so canvas work at load costs several times what it does in a
+      browser (D51);
+    - the missing-`playwright-core` message names the version of the browser that is installed, not the latest one.
+      That one is code: a test reads the message.
+- **The `gerak` skill's scroll reference** gets these:
+  - **Lenis.** A row saying that a smooth scroll like Lenis, on a page whose layers are fixed, is `engine.smooth` on
+    the scroll value. Its damping is critical at 2·√stiffness, and 90/19 rests in about 0.7 s. (D55)
+  - **Scroll plus plays-by-itself.** The pattern as lanes (finding 11):
+    - the scroll's pose is a `scrub` run in `main`;
+    - what plays by itself is clock runs in `replace` lanes above it;
+    - passing a point back releases that lane.
+- **The `gerak-check` skill** gets the reel recipe: one `call` and one `settle` past the film's length, with no
+  `probe` steps. (D48)
+- D50's doc line comes with the code in K4.
+
+### Batch K2: moves (D47, D45)
+
+- **`keyframes` with `smooth: true`.**
+  - Each key runs on a monotone cubic through its stops: C1, with no overshoot between two stops.
+  - It starts from rest at the first stop and ends at rest at the last one.
+  - A stop that leaves a key out leaves that key's curve with no knot there.
+  - With `smooth`, a stop's `ease` is an error, not ignored.
+  - The kite reel's `curveEase` (`src/motion.js`, 15 lines) is the reference algorithm. Copy it with its tests;
+    never import it.
+- **`stepped(move, { fps })` in `gerak/moves`.**
+  - It asks the inner move at `start.at + t` rounded down to a grid of `fps` counted from time 0. So every stepped
+    layer at one `fps` steps on the same frames.
+  - The returned move carries its grid in a way the motion check can read from the run.
+  - The check allows a step of a key that a stepped run writes, at a grid time, within that run's own size of step.
+  - A jump of the same element off the grid, or of a key the stepped run does not write, is still a jump.
+  - This replaces `limits[name].steps` for stepped layers. `steps` stays for everything else.
+
+### Batch K3: values and scroll (D52, D53 + D54, D3)
+
+- **`engine.cross(signal, at, listener)`.** It returns an unsubscribe.
+  - **On a `Value`,** it fires inside `set`, after the value has changed.
+  - **On a smoothed signal,** it fires in the tick in which the sampled value passes `at`. It is built on
+    `engine.watch`.
+  - **Order.** One `set` or tick that passes several points fires them in the order they are passed: ascending when
+    the value rises, descending when it falls. Points at the same `at` fire in the order they were added.
+  - **Exceptions.** A listener that throws does not stop the others; the error is reported as `watch` reports one.
+  - **`scrollValue(...).cross`** calls `engine.cross` on its value. Its behaviour is unchanged except for the order,
+    which was a bug.
+- **A deliberate jump, one marker for both.**
+  - `value.set(v, { jump: true })`: every follower made with `engine.smooth` lands on `v` at once, at speed 0. Every
+    run that reads the value or a follower moves in that tick.
+  - `element.cut()`: the element's next pose is a cut, not a jump.
+  - The engine records each marked tick, per element. The motion check and the browser check skip jumps at a marked
+    tick, for marked elements only.
+  - A run started on a value set with `jump` begins from rest.
+  - An unmarked jump in the same tick, on another element, is still reported.
+- **Sideways scroll (D3, owner 2026-12-06: galleries and carousels are common).**
+  - `scrollValue(engine, { axis: "x" })` reads horizontal scroll of the page, a container or a section, the way it
+    reads vertical scroll. The default stays `"y"`.
+  - `pass`, `pin` and `cross` work the same way on either axis.
+  - `gerak check` gets a sideways scroll step, so a sideways page can be swept like a vertical one.
+
+### Batch K4: a looping reel's seam (D50)
+
+- With a `createTimeline({ loop: true })` page, `render --loop` compares poses across the seam:
+  - the last frame before `ms` against frame 0, for every element, under the jump rule (`jumpsIn`);
+  - reported per element and key, as `check` reports a jump.
+- With a timeline that does not loop, the byte check stays as it is.
+- `engine.md` (Checking a page, a reel) says what `--loop` compares in each case.
+
+### Batch K5: derived nodes and a rig (D49, D9)
+
+- **`engine.derive(name, [a, b, ...], (pa, pb, ...) => pose)`.** This is in core.
+  - It makes an element whose pose is computed from its inputs' poses in the same tick, after them.
+  - It is written, checked and replayed like any element.
+  - A cycle between derived elements is an error when it is made.
+- **`gerak/rig`.** An add-on entry point, like `gerak/three`. It costs nothing unless it is imported.
+  - **Joints.** A rig is named joints in a chain: a parent, a length and a rest angle each.
+  - **Poses.** The rig's driving keys are poses of one element. Each joint is a derived element, so the hand is a
+    node and `check` sees it.
+  - **Solving.** A two-bone IK is solved from rest each frame, toward a target that is a point or another element's
+    pose. It is solved again from scratch each time, so the rig seeks and replays.
+  - **2D first.** It is 2D first, for the kite reel's girl (hip, lean, shoulder, elbow, hand, head tilt).
+  - **3D.** It is tested in 3D against the reef octopus's FABRIK (`C:\Data\dev\gerak-reef`), where the shape allows;
+    otherwise 3D is left to a later plan, and `engine.md` says so.
+- The kite reel's string, from the hand to the tow point, then becomes one derived element. With that, `findings.md`
+  5 and 6 close.
+
+## Invariants
+
+| # | Invariant | Owner | Test |
+| --- | --- | --- | --- |
+| E74 | Every `gerak docs` name and every link added by K1 resolves. The `playwright-core` message names the installed browser's version. | `docs/`, `skills/`, `tools` (bin) | `skills.test.ts`, `launch.test.ts` |
+| E75 | `keyframes` with `smooth: true` is C1 at every inner stop of each key. It never leaves the range of the two stops either side of a span. It is at rest at its first and last stops. With `smooth: true`, a stop with `ease` throws. | `moves` (keyframes) | `keyframes.test.ts` |
+| E76 | `stepped` returns the inner move's pose at the grid time at or below `start.at + t`. Two stepped runs at one `fps` step on the same ticks. The motion check reports no jump for a grid step of a key a stepped run writes, and still reports an off-grid jump of the same element, and a jump of another key. | `moves` (stepped), `tools` (motion) | `stepped.test.ts`, `motion.test.ts` |
+| E77 | `engine.cross` fires once per pass, in the direction passed. One set or tick that passes several points fires them in the order passed. A smoothed signal's crossing fires in the tick its sampled value passes. `scrollValue`'s `cross` goes through it. | `core` (cross) | `cross.test.ts`, `scroll-browser.test.ts` |
+| E78 | After `set(v, { jump: true })`, every smoothed follower reads `v` at speed 0 in that tick. `cut()` and `jump` mark that tick for the elements they move. Neither check reports a marked jump, and both still report an unmarked jump in the same tick. | `core` (value, element), `tools` (jumps) | `smooth.test.ts`, `motion.test.ts`, `check-browser.test.ts` |
+| E79 | `scrollValue` with `axis: "x"` gives the same value, `pass`, `pin` and crossings for a sideways page, container or section as `"y"` gives for the same layout turned upright. A `check` sideways scroll step sweeps it clean. | `dom` (scroll), `tools` (page) | `scroll-browser.test.ts`, `scroll-steps-browser.test.ts` |
+| E80 | `render --loop` on a looping timeline compares poses across the seam under `jumpsIn`, and fails on a seam jump it is given. On a timeline that does not loop, it keeps the byte check. | `tools` (render) | `render-browser.test.ts` |
+| E81 | A derived element's pose in a tick is its function of its inputs' poses in that same tick. A cycle throws when made. Seek and replay give the same derived poses. | `core` (derive) | `derive.test.ts` |
+| E82 | A rig's joints solve from rest each frame. The same driving poses give the same joints, whatever the order of seeks. A reachable IK target is met within 1e-6 of a length unit. An unreachable one leaves the chain straight toward it. | `rig` | `rig.test.ts` |
+
+## Status
+
+- [x] K1: docs and skills (D46, D47 doc, D48, D51, D55, finding 11); E74.
+- [ ] K2: `keyframes` `smooth`, `stepped` and the check reading its grid (D47, D45); E75, E76.
+- [ ] K3: `engine.cross`; `jump` and `cut`; sideways `scrollValue` (D52, D53, D54, D3); E77, E78, E79.
+- [ ] K4: `render --loop` on a looping timeline (D50); E80.
+- [ ] K5: `engine.derive` and `gerak/rig` (D49, D9); E81, E82.
+- [ ] Each code batch passes on a scratch copy of the kite reel, as Decisions says.

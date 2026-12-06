@@ -8,7 +8,9 @@ is one line, and a rule this file does not carry is not a rule.
 1. [docs/SESSION-STATUS.md](docs/SESSION-STATUS.md) is the only document allowed to claim what has
    landed, and it states current state only. Rewrite the entry your slice makes stale rather than
    appending one beside it, and verify a claim against the pull request or the tree before writing it.
-2. No plan is waiting to be built. [plan/deferred-plan.md](plan/deferred-plan.md) is the backlog, each item
+2. [plan/kite-plan.md](plan/kite-plan.md), then [plan/lifecycle-plan.md](plan/lifecycle-plan.md), wait to be
+   built, batch by batch in their order.
+   [plan/deferred-plan.md](plan/deferred-plan.md) is the backlog, each item
    with a decision, a status and its trigger ([plan/skills-plan.md](plan/skills-plan.md),
    [plan/writers-plan.md](plan/writers-plan.md), [plan/check-plan.md](plan/check-plan.md),
    [plan/motion-check-plan.md](plan/motion-check-plan.md), [plan/gaps-plan.md](plan/gaps-plan.md) and

@@ -2,7 +2,7 @@
 
 Current project state only. Replace stale entries rather than append history.
 
-- **Captured:** 2026-12-04, Asia/Jakarta.
+- **Captured:** 2026-12-06, Asia/Jakarta.
 
 ## Now
 
@@ -19,4 +19,4 @@ Current project state only. Replace stale entries rather than append history.
 
 ## Next in line
 
-- **Next session:** no pull request is open and no plan waits to be built; `plan/deferred-plan.md` is the backlog (D1–D44), each item waiting on its trigger. Ask the owner what gerak is for next before planning new work.
+- **Next session:** `plan/kite-plan.md` is in progress, one pull request per batch: K1 (docs and skills, `E74`) is done; next K2 `keyframes` `smooth` and `stepped`, then K3 `engine.cross` with `jump` and `cut` and sideways `scrollValue`, K4 `render --loop` on a looping timeline, K5 `engine.derive` and `gerak/rig`. Then `plan/lifecycle-plan.md`: L1 kept places and `dispose` on every writer, L2 `remove` at a time. The owner decided on 2026-12-06 to build D3, D4, D9, D36 and D45–D55 now. `plan/deferred-plan.md` is the backlog (D1–D55); the items in neither plan wait on their trigger.

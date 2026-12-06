@@ -154,6 +154,9 @@ Spring moves: A unit-mass spring. It rings when damping is below `2 * sqrt(stiff
 
 <!-- end of moves -->
 
+In `keyframes`, each stop's ease starts from rest, so speed drops to 0 at an inner stop. Two fades on one element whose
+spans overlap take one run per property.
+
 Physics between elements (collisions, contact, stacking) is not covered: a step that carries state from frame to
 frame would break seek, replay and the same frames at any frame rate. A move computes a burst directly, each piece on
 its own ballistic arc that bounces off a flat floor from its last landing. A real collision can be simulated ahead of
@@ -373,6 +376,9 @@ its frames.
   ratio and the drawing stays sharp. Resizing a canvas clears it, so call `writer.redraw()` after.
 - One engine runs DOM elements and particles with `routeWriters(isDomNode, createDomWriter(), canvasWriter)`; DOM
   writes do not redraw the canvas.
+- **When a particle is the wrong tool:** a canvas scene with a camera is a custom `Writer`, not `createCanvasWriter`.
+  Its `write` keeps each pose by name, and its `flush` draws the frame from all of them. Two cameras in one frame are
+  two plain elements.
 
 ## Text
 
@@ -497,15 +503,18 @@ export default function motion({ engine, clock, node }) {
 The motion is checked from its module (Checking the motion); the commands below play the page in Chromium for what
 numbers cannot show, the looks and the wiring, and for a page whose motion is not in a module.
 
-`npx gerak` drives Chromium through `playwright-core`. Pass the folder and the page's path in it, `index.html`
-with no leading slash. Each command exits 0 when clean, and its check is enough: write no other browser test.
+`npx gerak` drives Chromium through `playwright-core`. If `playwright-core` is missing, the error names any Chromium
+builds in Playwright's cache so you can install the matching `playwright-core` version, or gives the install command.
+Pass the folder and the page's path in it, `index.html` with no leading slash. Each command exits 0 when clean, and its
+check is enough: write no other browser test.
 
 - **A page:** `npx gerak check . index.html script.json` plays the script on virtual time at 60 fps and reads every
   followed node after each frame. Two passes play. The `overlapping` pass takes each step `after` ms after the one
   before. The `slow` pass plays only when a click, hover or scroll step has `after` above 0, and takes each step
   `settle` ms after the one before. Probes and frames come from the overlapping pass. Chromium launches on the GPU
   where one is present and falls back to SwiftShader; `renderer` in the report is what WebGL reports. `render` and
-  `replay` always draw on SwiftShader.
+  `replay` always draw on SwiftShader. The page tools draw a 2D canvas in software too, so canvas work at load costs
+  several times what it does in a browser.
 - **0 followed means nothing was checked.** `followed.elements` and `followed.nodes` are the counts to read first.
 - **The script:**
 

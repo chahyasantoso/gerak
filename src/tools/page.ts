@@ -1,3 +1,6 @@
+import { readdirSync } from "node:fs";
+import { homedir } from "node:os";
+import { join } from "node:path";
 import type { Centred } from "./finding.ts";
 import type { SpanBox } from "./frames.ts";
 import { jumpsIn, type JumpStep } from "./jumps.ts";
@@ -162,14 +165,53 @@ export function launchArgs(mode: LaunchMode): readonly string[] {
   }
 }
 
+/** Playwright's browser cache path from `PLAYWRIGHT_BROWSERS_PATH` or the OS default. */
+function playwrightCacheDir(): string {
+  const configured = process.env.PLAYWRIGHT_BROWSERS_PATH;
+  if (configured !== undefined && configured !== "") return configured;
+  if (process.platform === "win32") {
+    const localAppData = process.env.LOCALAPPDATA;
+    return localAppData !== undefined && localAppData !== ""
+      ? join(localAppData, "ms-playwright")
+      : join(homedir(), "AppData", "Local", "ms-playwright");
+  }
+  if (process.platform === "darwin") return join(homedir(), "Library", "Caches", "ms-playwright");
+  return join(homedir(), ".cache", "ms-playwright");
+}
+
+/** Directory names in `cacheDir`, or empty when the cache directory is missing. */
+function installedBrowsers(cacheDir: string): readonly string[] {
+  try {
+    return readdirSync(cacheDir);
+  } catch {
+    return [];
+  }
+}
+
+/** Builds the error message when `playwright-core` cannot be imported. */
+export function missingPlaywrightMessage(dirs: readonly string[], cacheDir: string): string {
+  const chromium = dirs.filter((dir) => dir.startsWith("chromium")).sort();
+  if (chromium.length > 0) {
+    return (
+      `gerak: the tools need playwright-core. Found Chromium in ${cacheDir}: ${chromium.join(", ")}. ` +
+      "Install the playwright-core version whose browser revision matches it, or run " +
+      "`npm i -D playwright-core` and `npx playwright-core install chromium-headless-shell`."
+    );
+  }
+  return (
+    `gerak: the tools need playwright-core (no Chromium build found in ${cacheDir}). ` +
+    "Install it with `npm i -D playwright-core` and then run " +
+    "`npx playwright-core install chromium-headless-shell`."
+  );
+}
+
 export async function launch(mode: LaunchMode = "software"): Promise<Browser> {
   let loaded: typeof import("playwright-core");
   try {
     loaded = await import("playwright-core");
   } catch {
-    throw new Error(
-      "gerak: the tools need playwright-core; install it with `npm i -D playwright-core`",
-    );
+    const cacheDir = playwrightCacheDir();
+    throw new Error(missingPlaywrightMessage(installedBrowsers(cacheDir), cacheDir));
   }
   return loaded.chromium.launch({ args: [...launchArgs(mode)] });
 }
