@@ -123,7 +123,7 @@ a 4-line `stepped(move, fps)` that asks the inner move at `start.at + t` rounded
 
 Status:
 
-- [ ] Built in [kite-plan.md](kite-plan.md): `stepped` in `gerak/moves`, and the check reading the grid from the run.
+- [x] Built in [kite-plan.md](kite-plan.md): `stepped` in `gerak/moves`, and the check reading the grid from the run.
 
 ### D46: a canvas scene with a camera
 
@@ -155,7 +155,7 @@ restarts its speed. The reel works around it with one segment per run and `sprin
 Status:
 
 - [x] `engine.md` (Moves, `keyframes`) says each stop's ease starts from rest.
-- [ ] Built in [kite-plan.md](kite-plan.md): `keyframes` with `smooth: true`.
+- [x] Built in [kite-plan.md](kite-plan.md): `keyframes` with `smooth: true`.
 
 ### D48: a timed reel's module check
 

@@ -159,3 +159,204 @@ describe("keyframes", () => {
     ).toThrow(RangeError);
   });
 });
+
+/** Reference monotone cubic from kite-reel's `curveEase` (`end: "moving"`). */
+function referenceCurveEase(pts: readonly (readonly [number, number])[]): (u: number) => number {
+  const n = pts.length;
+  const X = pts.map((p) => p[0]);
+  const Y = pts.map((p) => p[1]);
+  const d: number[] = [];
+  const m: number[] = [];
+  for (let i = 0; i < n - 1; i++) d.push((Y[i + 1]! - Y[i]!) / (X[i + 1]! - X[i]!));
+  for (let i = 0; i < n; i++) {
+    if (i === 0 || i === n - 1) {
+      m.push(i ? d[n - 2]! : 0);
+      continue;
+    }
+    const h0 = X[i]! - X[i - 1]!;
+    const h1 = X[i + 1]! - X[i]!;
+    const w1 = 2 * h1 + h0;
+    const w2 = h1 + 2 * h0;
+    m.push(d[i - 1]! * d[i]! <= 0 ? 0 : (w1 + w2) / (w1 / d[i - 1]! + w2 / d[i]!));
+  }
+  const f = (s: number): number => {
+    let i = 0;
+    while (i < n - 2 && s > X[i + 1]!) i++;
+    const h = X[i + 1]! - X[i]!;
+    const u = Math.max(0, Math.min(1, (s - X[i]!) / h));
+    const u2 = u * u;
+    const u3 = u2 * u;
+    return (
+      (2 * u3 - 3 * u2 + 1) * Y[i]! +
+      (u3 - 2 * u2 + u) * h * m[i]! +
+      (-2 * u3 + 3 * u2) * Y[i + 1]! +
+      (u3 - u2) * h * m[i + 1]!
+    );
+  };
+  return (u: number) => (f(X[0]! + u * (X[n - 1]! - X[0]!)) - Y[0]!) / (Y[n - 1]! - Y[0]!);
+}
+
+describe("E75: keyframes with smooth", () => {
+  it("is C1 at every inner stop for 4+ unevenly spaced stops", () => {
+    const from = start({ x: 0 });
+    const params = {
+      smooth: true as const,
+      stops: [
+        { at: 120, to: { x: 40 } },
+        { at: 200, to: { x: 150 } },
+        { at: 550, to: { x: 260 } },
+        { at: 700, to: { x: 400 } },
+      ],
+    };
+    const dt = 1e-4;
+    for (const inner of [120, 200, 550]) {
+      const left =
+        (at(keyframes, inner, from, params).x! - at(keyframes, inner - dt, from, params).x!) / dt;
+      const right =
+        (at(keyframes, inner + dt, from, params).x! - at(keyframes, inner, from, params).x!) / dt;
+      expect(Math.abs(left - right)).toBeLessThan(1e-3);
+      expect(left).toBeGreaterThan(0);
+    }
+  });
+
+  it("never leaves [min, max] of the two stops either side of each span, including non-monotone sequences", () => {
+    const from = start({ x: 10 });
+    const stops = [
+      { at: 100, to: { x: 120 } },
+      { at: 220, to: { x: 30 } },
+      { at: 400, to: { x: 200 } },
+      { at: 500, to: { x: 200 } },
+      { at: 650, to: { x: 50 } },
+    ];
+    const params = { smooth: true as const, stops };
+    const knots = [{ at: 0, x: 10 }, ...stops.map((s) => ({ at: s.at, x: s.to.x }))];
+    for (let i = 0; i < knots.length - 1; i++) {
+      const a = knots[i]!;
+      const b = knots[i + 1]!;
+      const lo = Math.min(a.x, b.x) - 1e-9;
+      const hi = Math.max(a.x, b.x) + 1e-9;
+      for (let step = 0; step <= 100; step++) {
+        const t = a.at + ((b.at - a.at) * step) / 100;
+        const val = at(keyframes, t, from, params).x!;
+        expect(val).toBeGreaterThanOrEqual(lo);
+        expect(val).toBeLessThanOrEqual(hi);
+      }
+    }
+  });
+
+  it("starts at rest, ends at rest for smooth: true, and ends at last secant slope for end: moving", () => {
+    const from = start({ x: 0 });
+    const stops = [
+      { at: 100, to: { x: 50 } },
+      { at: 300, to: { x: 250 } },
+    ];
+    const dt = 1e-4;
+
+    const restParams = { smooth: true as const, stops };
+    const startSlopeRest =
+      (at(keyframes, dt, from, restParams).x! - at(keyframes, 0, from, restParams).x!) / dt;
+    const endSlopeRest =
+      (at(keyframes, 300, from, restParams).x! - at(keyframes, 300 - dt, from, restParams).x!) / dt;
+    expect(Math.abs(startSlopeRest)).toBeLessThan(1e-3);
+    expect(Math.abs(endSlopeRest)).toBeLessThan(1e-3);
+
+    const movingParams = { smooth: { end: "moving" as const }, stops };
+    const startSlopeMoving =
+      (at(keyframes, dt, from, movingParams).x! - at(keyframes, 0, from, movingParams).x!) / dt;
+    const endSlopeMoving =
+      (at(keyframes, 300, from, movingParams).x! - at(keyframes, 300 - dt, from, movingParams).x!) /
+      dt;
+    const lastSecant = (250 - 50) / (300 - 100);
+    expect(Math.abs(startSlopeMoving)).toBeLessThan(1e-3);
+    expect(endSlopeMoving).toBeCloseTo(lastSecant, 3);
+  });
+
+  it("gives a key omitted from a middle stop no knot there", () => {
+    const from = start({ x: 0, y: 0 });
+    const combined = {
+      smooth: true as const,
+      stops: [
+        { at: 100, to: { x: 50 } },
+        { at: 200, to: { x: 150, y: 100 } },
+        { at: 300, to: { x: 200 } },
+        { at: 400, to: { x: 300, y: 200 } },
+      ],
+    };
+    const yOnly = {
+      smooth: true as const,
+      stops: [
+        { at: 200, to: { y: 100 } },
+        { at: 400, to: { y: 200 } },
+      ],
+    };
+    for (let t = 0; t <= 400; t += 20) {
+      expect(at(keyframes, t, from, combined).y).toBeCloseTo(at(keyframes, t, from, yOnly).y!, 12);
+    }
+  });
+
+  it("matches the kite reel curveEase reference within 1e-9 at every 1/60 s", () => {
+    const pts: readonly (readonly [number, number])[] = [
+      [20, Math.log2(1.5)],
+      [23.5, Math.log2(3.3)],
+      [25, Math.log2(9.6)],
+      [26, Math.log2(11)],
+      [26.5, Math.log2(30)],
+    ];
+    const ref = referenceCurveEase(pts);
+    const y0 = pts[0]![1];
+    const yEnd = pts[pts.length - 1]![1];
+    const from = start({ lz: y0 });
+    const params = {
+      smooth: { end: "moving" as const },
+      stops: pts.slice(1).map(([s, v]) => ({ at: (s - 20) * 1000, to: { lz: v } })),
+    };
+    const totalMs = 6500;
+    const frames = Math.round((totalMs / 1000) * 60);
+    for (let f = 0; f <= frames; f++) {
+      const t = (f * 1000) / 60;
+      const u = t / totalMs;
+      const expected = y0 + ref(u) * (yEnd - y0);
+      expect(at(keyframes, t, from, params).lz).toBeCloseTo(expected, 9);
+    }
+  });
+
+  it("throws RangeError with keyframes: prefix for stop.ease or duplicate at for same key", () => {
+    const from = start({ x: 0 });
+    expect(() =>
+      keyframes(
+        0,
+        from,
+        { smooth: true, stops: [{ at: 100, to: { x: 10 }, ease: ease.quadIn }] },
+        NO_WORLD,
+      ),
+    ).toThrow(/^keyframes:/);
+    expect(() =>
+      keyframes(
+        0,
+        from,
+        {
+          smooth: true,
+          stops: [
+            { at: 100, to: { x: 10 } },
+            { at: 100, to: { x: 20 } },
+          ],
+        },
+        NO_WORLD,
+      ),
+    ).toThrow(/^keyframes:/);
+    expect(() =>
+      keyframes(
+        0,
+        from,
+        {
+          smooth: true,
+          stops: [
+            { at: 0, to: { x: 10 } },
+            { at: 0, to: { x: 20 } },
+          ],
+        },
+        NO_WORLD,
+      ),
+    ).toThrow(/^keyframes:/);
+  });
+});
