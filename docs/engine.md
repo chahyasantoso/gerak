@@ -212,6 +212,12 @@ after the value has changed. On a smoothed signal or `engine.time()`, it fires i
 descending falling; ties in add order). A throwing listener is removed; the others still run and the first error is
 rethrown. Returns a function that stops it.
 
+- `derive(node, inputs, fn)` (on `engine`): makes an element whose pose in each tick is `fn(...poses)` of its `inputs`'
+  poses in that same tick, with rest `fn` of their poses when made. `fn` must return the same keys every time, as a
+  move must. It runs in `main`; other runs on the derived element go in their own lanes. Empty `inputs` or an input
+  from another engine throws a `RangeError`; a loop through another run (such as an input following the derived
+  element) throws the engine's loop error. Remove a derived element before its inputs.
+
 `engine.time()` is a read-only value of the engine clock's time in ms (`speed` 1000), the same object on every call,
 for a uniform that runs with time; a manual clock moves it. It cannot be a run's `time` or a lane's `weight`: passing
 it throws a `TypeError`.

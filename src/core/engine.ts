@@ -28,6 +28,7 @@ import type {
   Pose,
   ReleaseOptions,
   Run,
+  Start,
   RunOptions,
   SetOptions,
   Signal,
@@ -98,6 +99,15 @@ function fireCrossings(
   }
 }
 
+interface DerivedParams<N> {
+  readonly inputs: readonly Element<N>[];
+  readonly fn: (...poses: Pose[]) => Pose;
+}
+
+function derived<N>(t: number, start: Start, params: DerivedParams<N>, world: World): Pose {
+  return params.fn(...params.inputs.map((input) => world.poseOf(input, start.at + t)));
+}
+
 function samePose(a: Pose, b: Pose): boolean {
   const names = Object.keys(a);
   if (names.length !== Object.keys(b).length) return false;
@@ -107,6 +117,7 @@ function samePose(a: Pose, b: Pose): boolean {
 export function createEngine<N>(options: EngineOptions<N>): Engine<N> {
   const { clock, writer } = options;
   const elements = new Set<ElementState<N>>();
+  const ownHandles = new WeakSet<Element<N>>();
   const pendingCuts = new Set<ElementState<N>>();
   /** Elements one of whose moves has read another element through `world.poseOf`. */
   const readers = new Set<ElementState<N>>();
@@ -591,7 +602,7 @@ export function createEngine<N>(options: EngineOptions<N>): Engine<N> {
     dirty = true;
     schedule();
 
-    return {
+    const handle: Element<N> = {
       id,
       node,
       lane: (name: string, lane: LaneOptions): void => {
@@ -744,6 +755,26 @@ export function createEngine<N>(options: EngineOptions<N>): Engine<N> {
         schedule();
       },
     };
+    ownHandles.add(handle);
+    return handle;
+  };
+
+  const derive = (
+    node: N,
+    inputs: readonly Element<N>[],
+    fn: (...poses: Pose[]) => Pose,
+  ): Element<N> => {
+    if (inputs.length === 0)
+      throw new RangeError("gerak: derive requires at least one input element");
+    for (const input of inputs) {
+      if (!ownHandles.has(input))
+        throw new RangeError(`gerak: derive input ${input.id} is not an element of this engine`);
+    }
+    const now = clock.now();
+    const initialPoses = inputs.map((input) => world.poseOf(input, now));
+    const handle = element(node, fn(...initialPoses));
+    handle.run(derived, { inputs: [...inputs], fn });
+    return handle;
   };
 
   const value = (initial: number): Value => {
@@ -844,6 +875,7 @@ export function createEngine<N>(options: EngineOptions<N>): Engine<N> {
 
   return {
     element,
+    derive,
     value,
     smooth,
     draw,
