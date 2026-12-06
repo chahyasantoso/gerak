@@ -92,6 +92,11 @@ export interface Engine<N> {
    * first tick after `watch`. Returns a function that stops it.
    */
   watch(signal: Signal, fn: (value: number) => void): () => void;
+  /**
+   * Calls `listener("forward")` when `signal` goes from below `at` to `at` or above, `"back"` the other way;
+   * never at creation. Returns a function that stops it.
+   */
+  cross(signal: Signal, at: number, listener: (direction: "forward" | "back") => void): () => void;
   /** The clock's time in ms as a signal; the same object on every call. Not a run's `time` or a lane's `weight`. */
   time(): Signal;
   onCall(listener: (call: Call<N>) => void): () => void;

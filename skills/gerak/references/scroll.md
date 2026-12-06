@@ -23,7 +23,7 @@ it.
 | Parallax | a move that returns a pose proportional to the number, run with `{ time: signal }` |
 | A pinned object that must stay on its slot when the window resizes | a container the page places on the slot; the engine moves the object inside it: engine.md "Layout", A layout that changes with the window |
 | A piecewise-linear map of the number | `keyframes` with stops from 0 to 1; wrap it in `scrub` only if a stop ends before 1 |
-| Something that fires once at a point | `scroll.cross(at, listener)`: one listener, called with "forward" or "back" |
+| Something that fires once at a point | `scroll.cross(at, listener)`: one listener, called with "forward" or "back"; `engine.cross` does the same on any value, including one a motion module owns |
 | Smooth, lagging scroll | `engine.smooth` on the value, once |
 | Smooth scroll like Lenis on a page whose layers are fixed and drawn from poses | `engine.smooth` on the scroll value: damping is critical at 2·√stiffness, `{ stiffness: 90, damping: 19 }` rests in about 0.7 s; does not cover a page whose own content scrolls natively |
 | A second section reading the same progress | the same smoothed signal, passed as its run's `{ time }` option |

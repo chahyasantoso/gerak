@@ -47,6 +47,7 @@ const PAGE = `<!doctype html>
     <div id="container"><div id="container-content"></div></div>
     <div id="flat-container"><div id="flat-content"></div></div>
     <script type="module">
+      import { createEngine, createManualClock } from "gerak";
       import { reducedMotion, scrollValue } from "gerak/dom";
 
       window.__api = {
@@ -54,24 +55,14 @@ const PAGE = `<!doctype html>
         scrollValue,
         fakeEngine() {
           const sets = [];
-          let current = 0;
-          return {
-            sets,
-            engine: {
-              value(initial) {
-                current = initial;
-                return {
-                  get current() {
-                    return current;
-                  },
-                  set(n) {
-                    current = n;
-                    sets.push(n);
-                  },
-                };
-              },
-            },
-          };
+          const engine = createEngine({
+            clock: createManualClock(0),
+            writer: { write() {}, detach() {} },
+          });
+          engine.onCall((call) => {
+            if (call.kind === "set") sets.push(call.n);
+          });
+          return { sets, engine };
         },
       };
       window.__ready = true;
@@ -334,6 +325,35 @@ describe("E24: scrollValue and reducedMotion in Chromium", () => {
     expect(result.events).toEqual(["back", "forward"]);
     expect(result.setsAfterStop).toBe(result.setsBeforeStop);
     expect(result.lastAfterStop).toBe(result.lastBeforeStop);
+  });
+
+  it("E77: a fast jump past several crossings fires them in pass order", async () => {
+    const result = await page.evaluate(async () => {
+      const api = Reflect.get(window, "__api");
+      const { engine } = api.fakeEngine();
+      const s = api.scrollValue(engine);
+      const events: string[] = [];
+      s.cross(0.6, (dir: string) => events.push(`0.6:${dir}`));
+      s.cross(0.2, (dir: string) => events.push(`0.2:${dir}`));
+      s.cross(0.4, (dir: string) => events.push(`0.4:${dir}`));
+
+      const scrollTo = (y: number) =>
+        new Promise<void>((resolve) => {
+          window.addEventListener("scroll", () => resolve(), { once: true });
+          window.scrollTo({ top: y, behavior: "instant" });
+        });
+
+      await scrollTo(1500);
+      const goingDown = [...events];
+      events.length = 0;
+      await scrollTo(0);
+      const goingUp = [...events];
+      s.stop();
+      return { goingDown, goingUp };
+    });
+
+    expect(result.goingDown).toEqual(["0.2:forward", "0.4:forward", "0.6:forward"]);
+    expect(result.goingUp).toEqual(["0.6:back", "0.4:back", "0.2:back"]);
   });
 
   it("reports reducedMotion() from prefers-reduced-motion", async () => {

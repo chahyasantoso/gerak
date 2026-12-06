@@ -18,7 +18,7 @@ It is JavaScript with types, for a `<script type="module">` under a dev server t
 **Without a bundler:** map `"gerak"`, `"gerak/moves"` and `"gerak/dom"` to `dist/gerak.browser.js` (exported as `gerak/browser`) in a `<script type="importmap">`.
 
 - `createEngine({ clock, writer })` from `gerak` creates an engine (one per page) with `element`, `value`, `smooth`,
-  `watch`, `time`, `draw` and `onCall`.
+  `watch`, `cross`, `time`, `draw` and `onCall`.
 - `createFrameClock()` from `gerak/dom` returns a `Clock` backed by `performance.now()` and `requestAnimationFrame`.
 
 ## Pose
@@ -200,6 +200,13 @@ smoothed value keeps the loop ticking until it lands, and `engine.time()` keeps 
 function that stops it. A `fn` that throws is stopped; the other watches and the flush still run, and the error is
 rethrown after the tick. `fn` writes no pose and adds no call, so `record` and `replay` see the same poses with or
 without it.
+
+`engine.cross(signal, at, listener)` calls `listener("forward")` when `signal` goes from below `at` to `at` or above,
+and `"back"` when it goes from `at` or above to below `at`; never at creation. On a `Value`, it fires inside `set`
+after the value has changed. On a smoothed signal or `engine.time()`, it fires in the tick the sampled value passes
+`at`, where `watch` fires. One `set` or tick that passes several points fires them in pass order (ascending rising,
+descending falling; ties in add order). A throwing listener is removed; the others still run and the first error is
+rethrown. Returns a function that stops it.
 
 `engine.time()` is a read-only value of the engine clock's time in ms (`speed` 1000), the same object on every call,
 for a uniform that runs with time; a manual clock moves it. It cannot be a run's `time` or a lane's `weight`: passing

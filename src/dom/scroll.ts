@@ -1,4 +1,4 @@
-import type { Value } from "../core/index.ts";
+import type { Signal, Value } from "../core/index.ts";
 import { clamp } from "../moves/math/numbers.ts";
 
 /** Options for `scrollValue`: an optional scroll container, a tracked section and its span mode. */
@@ -21,11 +21,6 @@ export interface ScrollValue {
   cross(at: number, listener: (direction: "forward" | "back") => void): () => void;
   /** Removes every listener and observer; the value keeps its last number. */
   stop(): void;
-}
-
-interface Crossing {
-  readonly at: number;
-  readonly listener: (direction: "forward" | "back") => void;
 }
 
 function readScroll(options?: ScrollOptions): number {
@@ -64,29 +59,27 @@ function readScroll(options?: ScrollOptions): number {
 
 /** Drives an engine `Value` in `[0, 1]` from vertical page, container or section scroll. */
 export function scrollValue(
-  engine: { value(initial: number): Value },
+  engine: {
+    value(initial: number): Value;
+    cross(
+      signal: Signal,
+      at: number,
+      listener: (direction: "forward" | "back") => void,
+    ): () => void;
+  },
   options?: ScrollOptions,
 ): ScrollValue {
   let current = readScroll(options);
   const value = engine.value(current);
-  const crossings = new Set<Crossing>();
+  const stops = new Set<() => void>();
   let stopped = false;
 
   const update = (): void => {
     if (stopped) return;
     const next = readScroll(options);
     if (next === current) return;
-    const prev = current;
     current = next;
-    try {
-      value.set(next);
-    } finally {
-      for (const entry of [...crossings]) {
-        if (!crossings.has(entry)) continue;
-        if (prev < entry.at && next >= entry.at) entry.listener("forward");
-        else if (prev >= entry.at && next < entry.at) entry.listener("back");
-      }
-    }
+    value.set(next);
   };
 
   const scrollTarget: EventTarget = options?.container ?? window;
@@ -106,11 +99,14 @@ export function scrollValue(
   return {
     value,
     cross: (at, listener) => {
-      const entry: Crossing = { at, listener };
-      if (!stopped) crossings.add(entry);
-      return () => {
-        crossings.delete(entry);
+      if (stopped) return () => {};
+      const off = engine.cross(value, at, listener);
+      const stop = (): void => {
+        stops.delete(stop);
+        off();
       };
+      stops.add(stop);
+      return stop;
     },
     stop: () => {
       if (stopped) return;
@@ -118,7 +114,8 @@ export function scrollValue(
       scrollTarget.removeEventListener("scroll", update);
       window.removeEventListener("resize", update);
       observer?.disconnect();
-      crossings.clear();
+      for (const off of [...stops]) off();
+      stops.clear();
     },
   };
 }

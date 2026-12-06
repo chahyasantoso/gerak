@@ -43,6 +43,7 @@ import {
   setValue,
   speedAt,
   valueAt,
+  type SetValueState,
   type ValueState,
 } from "./value.ts";
 
@@ -54,7 +55,46 @@ type Watched = { readonly kind: "value"; readonly state: ValueState } | { readon
 interface Watcher {
   readonly source: Watched;
   readonly fn: (value: number) => void;
+  readonly stopOnError: boolean;
   passed: { readonly n: number } | undefined;
+}
+
+interface Crossing {
+  readonly at: number;
+  readonly order: number;
+  readonly listener: (direction: "forward" | "back") => void;
+}
+
+function fireCrossings(
+  entries: Set<Crossing>,
+  prev: number,
+  next: number,
+  onError: (error: unknown) => void,
+): void {
+  if (entries.size === 0 || next === prev || Number.isNaN(prev) || Number.isNaN(next)) return;
+  const direction: "forward" | "back" = next > prev ? "forward" : "back";
+  const passed: Crossing[] = [];
+  for (const entry of entries) {
+    if (
+      direction === "forward"
+        ? prev < entry.at && next >= entry.at
+        : prev >= entry.at && next < entry.at
+    )
+      passed.push(entry);
+  }
+  if (passed.length === 0) return;
+  passed.sort((a, b) =>
+    direction === "forward" ? a.at - b.at || a.order - b.order : b.at - a.at || a.order - b.order,
+  );
+  for (const entry of passed) {
+    if (!entries.has(entry)) continue;
+    try {
+      entry.listener(direction);
+    } catch (error) {
+      entries.delete(entry);
+      onError(error);
+    }
+  }
 }
 
 function samePose(a: Pose, b: Pose): boolean {
@@ -141,6 +181,12 @@ export function createEngine<N>(options: EngineOptions<N>): Engine<N> {
   };
 
   const watchers = new Set<Watcher>();
+  const setCrossings = new WeakMap<SetValueState, Set<Crossing>>();
+  const watchedCrossings = new WeakMap<
+    Signal,
+    { readonly entries: Set<Crossing>; readonly stop: () => void }
+  >();
+  let crossOrder = 0;
   const timeSignal: Signal = {
     get current() {
       return clock.now();
@@ -306,22 +352,97 @@ export function createEngine<N>(options: EngineOptions<N>): Engine<N> {
       try {
         watcher.fn(n);
       } catch (error) {
-        watchers.delete(watcher);
+        if (watcher.stopOnError) watchers.delete(watcher);
         onError(error);
       }
     }
     return fired;
   };
 
-  const watch = (signal: Signal, fn: (value: number) => void): (() => void) => {
-    const source: Watched =
-      signal === timeSignal ? { kind: "time" } : { kind: "value", state: watchedState(signal) };
-    const watcher: Watcher = { source, fn, passed: undefined };
+  const addWatcher = (
+    source: Watched,
+    fn: (value: number) => void,
+    stopOnError: boolean,
+  ): (() => void) => {
+    const watcher: Watcher = { source, fn, stopOnError, passed: undefined };
     watchers.add(watcher);
     schedule();
     return () => {
       watchers.delete(watcher);
     };
+  };
+
+  const watch = (signal: Signal, fn: (value: number) => void): (() => void) => {
+    const source: Watched =
+      signal === timeSignal ? { kind: "time" } : { kind: "value", state: watchedState(signal) };
+    return addWatcher(source, fn, true);
+  };
+
+  const crossWatched = (
+    signal: Signal,
+    source: Watched,
+    initial: number,
+    entry: Crossing,
+  ): (() => void) => {
+    let group = watchedCrossings.get(signal);
+    if (group === undefined) {
+      const entries = new Set<Crossing>();
+      let prev = initial;
+      const stop = addWatcher(
+        source,
+        (n) => {
+          const before = prev;
+          prev = n;
+          let caught: { readonly error: unknown } | undefined;
+          fireCrossings(entries, before, n, (error) => {
+            caught ??= { error };
+          });
+          if (entries.size === 0 && watchedCrossings.get(signal) === group) {
+            watchedCrossings.delete(signal);
+            stop();
+          }
+          if (caught !== undefined) throw caught.error;
+        },
+        false,
+      );
+      group = { entries, stop };
+      watchedCrossings.set(signal, group);
+    }
+    group.entries.add(entry);
+    const activeGroup = group;
+    return () => {
+      activeGroup.entries.delete(entry);
+      if (activeGroup.entries.size === 0 && watchedCrossings.get(signal) === activeGroup) {
+        watchedCrossings.delete(signal);
+        activeGroup.stop();
+      }
+    };
+  };
+
+  const cross = (
+    signal: Signal,
+    at: number,
+    listener: (direction: "forward" | "back") => void,
+  ): (() => void) => {
+    const entry: Crossing = { at, order: crossOrder++, listener };
+    if (signal === timeSignal) return crossWatched(signal, { kind: "time" }, clock.now(), entry);
+    const state = watchedState(signal);
+    switch (state.kind) {
+      case "set": {
+        let entries = setCrossings.get(state);
+        if (entries === undefined) {
+          entries = new Set<Crossing>();
+          setCrossings.set(state, entries);
+        }
+        entries.add(entry);
+        const activeEntries = entries;
+        return () => {
+          activeEntries.delete(entry);
+        };
+      }
+      case "smooth":
+        return crossWatched(signal, { kind: "value", state }, valueAt(state, clock.now()), entry);
+    }
   };
 
   const watchedState = (signal: Signal): ValueState => {
@@ -659,6 +780,8 @@ export function createEngine<N>(options: EngineOptions<N>): Engine<N> {
           onError,
         );
         schedule();
+        const entries = setCrossings.get(state);
+        if (entries !== undefined) fireCrossings(entries, previous, n, onError);
         if (caught !== undefined) throw caught.error;
       },
     };
@@ -708,6 +831,7 @@ export function createEngine<N>(options: EngineOptions<N>): Engine<N> {
     smooth,
     draw,
     watch,
+    cross,
     time: () => timeSignal,
     onCall: (listener) => {
       listeners.add(listener);
