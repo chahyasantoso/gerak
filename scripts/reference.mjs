@@ -23,6 +23,7 @@ const MOVES = [
 const FUNCTIONS = [
   "loop",
   "scrub",
+  "stepped",
   "path",
   "stagger",
   "backEase",

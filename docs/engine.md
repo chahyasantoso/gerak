@@ -136,6 +136,7 @@ Spring moves: A unit-mass spring. It rings when damping is below `2 * sqrt(stiff
 - `ease`: Curves, each `(u) => number`: `linear`, `sineIn`, `sineOut`, `sineInOut`, `quadIn`, `quadOut`, `quadInOut`, `cubicIn`, `cubicOut`, `cubicInOut`, `quartIn`, `quartOut`, `quartInOut`, `expoIn`, `expoOut`, `expoInOut`, `backIn`, `backOut`, `backInOut`, `elasticOut`, `bounceOut`, `bounceIn`.
 - `loop(move, options)`: Repeats `move` every `options.ms` (`{ ms }`, in the run's time units) from the run's start; never ends, and throws if `move` ends before `ms`.
 - `scrub(move, options)`: Clamps `t` to `[0, options.ms]` (`{ ms }`) so a value-driven run never ends and plays backwards when the value falls; throws if `move` returns null inside `[0, ms]`.
+- `stepped(move, options)`: Asks `move` at `start.at + t` rounded down to a global grid of `options.fps` frames per second.
 - `path(data)`: Reads SVG path data or cubic Béziers and builds the arc-length table once for `along`. Throws a `RangeError` for malformed data, an empty path, or more than one subpath.
 - `stagger(i, count, options)`: Returns `each` times item `i`'s distance from `from` among `count` items.
 - `backEase(options)`: A back curve that pulls back by `amount` before it goes (`"in"`), overshoots by it as it ends (`"out"`), or both (`"inOut"`); `amount: 0` is the cubic.
@@ -494,7 +495,8 @@ export default function motion({ engine, clock, node }) {
   `limits[name][group]` (`{ "jar-cookie": { "position": 0.3 } }`, by the name without its `#n`), or else 5% of
   the farthest the group gets from where it was first drawn in that stretch. A step where the element's `opacity`
   is below 0.05 on either frame is no jump outside `opacity`, and the keys in `limits[name].steps`
-  (`{ "card": { "steps": ["z"] } }`) change in whole steps and are never jumps.
+  (`{ "card": { "steps": ["z"] } }`) change in whole steps and are never jumps. A `stepped` run's keys are checked on
+  its grid, so a stepped layer needs no `steps`.
 - The check reads the module, not the page: the page shows this motion only when its events call these inputs
   with these numbers. `npx gerak check . index.html clicks.json --sheet sheet.png` with `frame` steps shows the
   page's looks and wiring.

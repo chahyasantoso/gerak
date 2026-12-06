@@ -199,3 +199,34 @@ describe("the cookie motion: the reference is clean and each scorer fault is fou
     expect(report[finding].some((line) => line.includes(text))).toBe(true);
   });
 });
+
+describe("E76: stepped runs in the motion check", () => {
+  it("reports a stepped bob on y at 8 fps as clean without limits.steps", async () => {
+    const report = await run("stepped.mjs", {
+      bursts: [[{ call: "start" }]],
+      settle: 1500,
+    });
+    expect(report.jumps).toEqual([]);
+    expect(report.clean).toBe(true);
+  });
+
+  it("still reports an off-grid jump of the stepped key y", async () => {
+    // 8 fps grid ticks are at 0, 125, 250, 375 ms; 300 ms is off-grid.
+    const report = await run("stepped.mjs", {
+      bursts: [[{ call: "start" }, { call: "offGridJumpY", after: 300 }]],
+      settle: 1000,
+    });
+    expect(report.clean).toBe(false);
+    expect(report.jumps.some((line) => line.startsWith("kite position jumps"))).toBe(true);
+  });
+
+  it("still reports a jump of an unstepped key x even on a grid tick", async () => {
+    // 250 ms is on the 8 fps grid, but x is not stepped.
+    const report = await run("stepped.mjs", {
+      bursts: [[{ call: "start" }, { call: "gridJumpX", after: 250 }]],
+      settle: 1000,
+    });
+    expect(report.clean).toBe(false);
+    expect(report.jumps.some((line) => line.startsWith("kite position jumps"))).toBe(true);
+  });
+});

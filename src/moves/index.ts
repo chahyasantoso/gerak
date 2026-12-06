@@ -14,6 +14,8 @@ export { loop, oscillate } from "./periodic.ts";
 export type { LoopOptions, OscillateParams } from "./periodic.ts";
 export { scrub } from "./scrub.ts";
 export type { ScrubOptions } from "./scrub.ts";
+export { stepped } from "./stepped.ts";
+export type { SteppedOptions } from "./stepped.ts";
 export { keyframes } from "./keyframes.ts";
 export type { Keyframe, KeyframesParams } from "./keyframes.ts";
 export { along, path } from "./path.ts";
