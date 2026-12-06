@@ -55,8 +55,9 @@ function sampleSmooth(knots: readonly Knot[], t: number, end: "rest" | "moving")
 
   const d: number[] = [];
   for (let i = 0; i < n - 1; i++) {
-    const a = knots[i]!;
-    const b = knots[i + 1]!;
+    const a = knots[i];
+    const b = knots[i + 1];
+    if (a === undefined || b === undefined) continue;
     d.push((b.value - a.value) / (b.at - a.at));
   }
 
@@ -72,13 +73,23 @@ function sampleSmooth(knots: readonly Knot[], t: number, end: "rest" | "moving")
 
   const m: number[] = [0];
   for (let i = 1; i < n - 1; i++) {
-    const d0 = d[i - 1]!;
-    const d1 = d[i]!;
-    if (d0 * d1 <= 0) {
+    const d0 = d[i - 1];
+    const d1 = d[i];
+    const prev = knots[i - 1];
+    const cur = knots[i];
+    const next = knots[i + 1];
+    if (
+      d0 === undefined ||
+      d1 === undefined ||
+      prev === undefined ||
+      cur === undefined ||
+      next === undefined ||
+      d0 * d1 <= 0
+    ) {
       m.push(0);
     } else {
-      const h0 = knots[i]!.at - knots[i - 1]!.at;
-      const h1 = knots[i + 1]!.at - knots[i]!.at;
+      const h0 = cur.at - prev.at;
+      const h1 = next.at - cur.at;
       const w1 = 2 * h1 + h0;
       const w2 = h1 + 2 * h0;
       m.push((w1 + w2) / (w1 / d0 + w2 / d1));
@@ -87,18 +98,25 @@ function sampleSmooth(knots: readonly Knot[], t: number, end: "rest" | "moving")
   m.push(endSlope);
 
   let i = 0;
-  while (i < n - 2 && t > knots[i + 1]!.at) i++;
-  const a = knots[i]!;
-  const b = knots[i + 1]!;
+  while (i < n - 2) {
+    const next = knots[i + 1];
+    if (next === undefined || t <= next.at) break;
+    i++;
+  }
+  const a = knots[i];
+  const b = knots[i + 1];
+  const m0 = m[i];
+  const m1 = m[i + 1];
+  if (a === undefined || b === undefined || m0 === undefined || m1 === undefined) return last.value;
   const h = b.at - a.at;
   const u = (t - a.at) / h;
   const u2 = u * u;
   const u3 = u2 * u;
   return (
     (2 * u3 - 3 * u2 + 1) * a.value +
-    (u3 - 2 * u2 + u) * h * m[i]! +
+    (u3 - 2 * u2 + u) * h * m0 +
     (-2 * u3 + 3 * u2) * b.value +
-    (u3 - u2) * h * m[i + 1]!
+    (u3 - u2) * h * m1
   );
 }
 
@@ -121,8 +139,8 @@ function smoothKnots(stops: readonly Keyframe[], startPose: Pose): Map<string, K
         atZero.add(name);
         knots[0] = { at: 0, value: target };
       } else {
-        const prev = knots[knots.length - 1]!;
-        if (prev.at === stop.at)
+        const prev = knots[knots.length - 1];
+        if (prev !== undefined && prev.at === stop.at)
           throw new RangeError(
             `keyframes: duplicate stop at ${stop.at} for "${name}" with smooth.`,
           );
