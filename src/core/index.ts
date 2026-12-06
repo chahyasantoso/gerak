@@ -20,6 +20,7 @@ export type {
   Move,
   Pose,
   ReleaseOptions,
+  RemoveOptions,
   Run,
   RunOptions,
   SetOptions,
