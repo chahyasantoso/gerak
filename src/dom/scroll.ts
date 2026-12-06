@@ -1,15 +1,17 @@
 import type { Signal, Value } from "../core/index.ts";
 import { clamp } from "../moves/math/numbers.ts";
 
-/** Options for `scrollValue`: an optional scroll container, a tracked section and its span mode. */
+/** Options for `scrollValue`: an optional scroll container, a tracked section, its span mode and axis. */
 export interface ScrollOptions {
   /** The scrolling element; default the page. */
   readonly container?: Element;
   /** The element whose travel through the view the number measures; default the whole scroll range. */
   readonly section?: Element;
-  /** `pass` (default): 0 as the section enters the view, 1 as it leaves. `pin`: 0 when its top meets the
-   * view's top, 1 when its bottom meets the view's bottom. */
+  /** `pass` (default): 0 as the section enters the view, 1 as it leaves. `pin`: 0 when its start meets the
+   * view's start, 1 when its end meets the view's end. */
   readonly span?: "pass" | "pin";
+  /** Which scroll axis to read: `"y"` (default) or `"x"`. */
+  readonly axis?: "x" | "y";
 }
 
 /** A scroll-driven `Value` with threshold crossing listeners and a `stop` teardown. */
@@ -23,32 +25,70 @@ export interface ScrollValue {
   stop(): void;
 }
 
+interface ScrollAxis {
+  scrollOffset(target: Element): number;
+  scrollSize(target: Element): number;
+  clientSize(target: Element): number;
+  rectStart(rect: DOMRect): number;
+  rectEnd(rect: DOMRect): number;
+  rectSize(rect: DOMRect): number;
+  windowSize(): number;
+}
+
+function axisOf(axis: "x" | "y"): ScrollAxis {
+  switch (axis) {
+    case "y":
+      return {
+        scrollOffset: (target) => target.scrollTop,
+        scrollSize: (target) => target.scrollHeight,
+        clientSize: (target) => target.clientHeight,
+        rectStart: (rect) => rect.top,
+        rectEnd: (rect) => rect.bottom,
+        rectSize: (rect) => rect.height,
+        windowSize: () => window.innerHeight,
+      };
+    case "x":
+      return {
+        scrollOffset: (target) => target.scrollLeft,
+        scrollSize: (target) => target.scrollWidth,
+        clientSize: (target) => target.clientWidth,
+        rectStart: (rect) => rect.left,
+        rectEnd: (rect) => rect.right,
+        rectSize: (rect) => rect.width,
+        windowSize: () => window.innerWidth,
+      };
+  }
+}
+
 function readScroll(options?: ScrollOptions): number {
   const container = options?.container;
   const section = options?.section;
+  const axis = axisOf(options?.axis ?? "y");
   if (section === undefined) {
     const target = container ?? document.scrollingElement ?? document.documentElement;
-    const range = target.scrollHeight - target.clientHeight;
-    return range <= 0 ? 0 : clamp(target.scrollTop / range, 0, 1);
+    const range = axis.scrollSize(target) - axis.clientSize(target);
+    return range <= 0 ? 0 : clamp(axis.scrollOffset(target) / range, 0, 1);
   }
-  const view =
-    container !== undefined
-      ? container.getBoundingClientRect()
-      : { top: 0, bottom: window.innerHeight, height: window.innerHeight };
+  const viewRect = container?.getBoundingClientRect();
+  const viewStart = viewRect !== undefined ? axis.rectStart(viewRect) : 0;
+  const viewSize = viewRect !== undefined ? axis.rectSize(viewRect) : axis.windowSize();
+  const viewEnd = viewRect !== undefined ? axis.rectEnd(viewRect) : viewSize;
   const rect = section.getBoundingClientRect();
+  const rectStart = axis.rectStart(rect);
+  const rectSize = axis.rectSize(rect);
   const span = options?.span ?? "pass";
   switch (span) {
     case "pass": {
-      const denom = rect.height + view.height;
-      return denom <= 0 ? 0 : clamp((view.bottom - rect.top) / denom, 0, 1);
+      const denom = rectSize + viewSize;
+      return denom <= 0 ? 0 : clamp((viewEnd - rectStart) / denom, 0, 1);
     }
     case "pin": {
-      const denom = rect.height - view.height;
+      const denom = rectSize - viewSize;
       return denom <= 0
-        ? rect.top <= view.top
+        ? rectStart <= viewStart
           ? 1
           : 0
-        : clamp((view.top - rect.top) / denom, 0, 1);
+        : clamp((viewStart - rectStart) / denom, 0, 1);
     }
     default: {
       const never: never = span;
@@ -57,7 +97,7 @@ function readScroll(options?: ScrollOptions): number {
   }
 }
 
-/** Drives an engine `Value` in `[0, 1]` from vertical page, container or section scroll. */
+/** Drives an engine `Value` in `[0, 1]` from page, container or section scroll. */
 export function scrollValue(
   engine: {
     value(initial: number): Value;

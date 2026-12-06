@@ -234,9 +234,9 @@ title.run(scrub(keyframes, { ms: 1 }), { stops: [{ at: 0.5, to: { y: -40 } }, { 
 scroll.cross(0.5, (direction) => (direction === "forward" ? openPanel() : closePanel()));
 ```
 
-- `scrollValue(engine, { container?, section?, span? })` sets a value to how far the page (or `container`) has
+- `scrollValue(engine, { container?, section?, span?, axis? })` sets a value to how far the page (or `container`) has
   scrolled, from 0 to 1, only when that number changes, on scroll and when the container, section or page resizes.
-  It is vertical only. Without `section` it is the whole scroll range. With `section`, `span: "pass"` (default) runs
+  `axis` is `"y"` (default) or `"x"` for sideways scroll. Without `section` it is the whole scroll range. With `section`, `span: "pass"` (default) runs
   from the section's top entering the view's bottom to its bottom leaving the view's top; `span: "pin"` runs from its
   top meeting the view's top to its bottom meeting the view's bottom, the stretch a `position: sticky` child stays
   pinned (a section no taller than the view steps from 0 to 1 when its top reaches the view's top).
@@ -550,7 +550,7 @@ check is enough: write no other browser test.
     non-empty `follow`.
   - `bursts` is a list of bursts, each a list of steps, then `settle` ms (default 2500). A step is `[selector, ms]`
     (a click `ms` after the step before), `{ "click": selector, "after": ms }`, `{ "hover": selector, "after": ms }`,
-    `{ "scroll": share, "after": ms, "ms": ms }`, `{ "probe": label, "after": ms }` or
+    `{ "scroll": share, "axis": "y", "after": ms, "ms": ms }` (`axis` is `"y"` by default, or `"x"` for sideways scroll), `{ "probe": label, "after": ms }` or
     `{ "frame": label, "after": ms }`. `after` defaults to 0. A scroll step scrolls the page to `share` (0 to 1) of
     its range by the same distance every frame over `ms` (default 1000). A probe records the followed nodes at that
     moment; a frame is a viewport screenshot. Each clicked or hovered element must be inside the page when its step

@@ -112,4 +112,40 @@ describe("E37: routeWriters", () => {
     expect(isDomNode("div")).toBe(false);
     expect(isDomNode({ style: {} })).toBe(false);
   });
+
+  it("E78: composeWriters forwards cut to each inner writer and routeWriters forwards it to the routed one", () => {
+    const log: string[] = [];
+    const a: Writer<string> = {
+      write: () => {},
+      cut: (node) => log.push(`a:cut:${node}`),
+      detach: () => {},
+    };
+    const b: Writer<string> = {
+      write: () => {},
+      detach: () => {},
+    };
+    const c: Writer<string> = {
+      write: () => {},
+      cut: (node) => log.push(`c:cut:${node}`),
+      detach: () => {},
+    };
+    const composed = composeWriters(a, b, c);
+    composed.cut?.("card");
+    expect(log).toEqual(["a:cut:card", "c:cut:card"]);
+
+    log.length = 0;
+    const nums: Writer<number> = {
+      write: () => {},
+      cut: (node) => log.push(`num:cut:${node}`),
+      detach: () => {},
+    };
+    const routed = routeWriters(
+      (node: string | number): node is string => typeof node === "string",
+      a,
+      nums,
+    );
+    routed.cut?.("card");
+    routed.cut?.(7);
+    expect(log).toEqual(["a:cut:card", "num:cut:7"]);
+  });
 });

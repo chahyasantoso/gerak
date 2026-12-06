@@ -66,7 +66,7 @@ the next frame.
 
 ## What scroll does not cover
 
-- `scrollValue` reads vertical scroll only and runs on the main thread, not on the compositor. A page that scrolls
+- `scrollValue` runs on the main thread, not on the compositor (pass `{ axis: "x" }` for sideways scroll). A page that scrolls
   fast shows what is under a fixed canvas for a frame or two; `3d.md` names the fixed-canvas traps.
 - Input from scroll lands at the browser's moments, so a smoothed scroll can differ by a few px between 60 and 30
   fps in `npx gerak replay`; a time-driven motion does not (engine.md "Same calls, same frames").

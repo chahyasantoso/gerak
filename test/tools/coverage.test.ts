@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { movedIn } from "../../src/tools/coverage.ts";
-import type { Frame } from "../../src/tools/page.ts";
+import { scrollTravel, type Frame } from "../../src/tools/page.ts";
 
 function frame(scrollY: number, seen: Record<string, readonly [number, number]>): Frame {
   const places: Frame["seen"] = {};
@@ -25,5 +25,12 @@ describe("movedIn: a followed node moved in the viewport and on the page", () =>
   it("ignores moves of 1 px or less and a node not shown in both reads", () => {
     expect(movedIn([frame(0, { a: [10, 40] }), frame(0, { a: [11, 41] })]).size).toBe(0);
     expect(movedIn([frame(0, {}), frame(0, { a: [500, 500] }), frame(0, {})]).size).toBe(0);
+  });
+
+  it("E79: scrollTravel sums vertical and horizontal scroll distance between frames", () => {
+    const a: Frame = { t: 0, seen: {}, scrollY: 10, scrollX: 20 };
+    const b: Frame = { t: 16, seen: {}, scrollY: 40, scrollX: 5 };
+    expect(scrollTravel(a, b)).toBe(45);
+    expect(scrollTravel({ t: 0, seen: {} }, { t: 16, seen: {}, scrollX: 30 })).toBe(30);
   });
 });

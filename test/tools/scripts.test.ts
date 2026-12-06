@@ -57,6 +57,8 @@ describe("E26: parseScript reads click tuples and step objects into Step", () =>
       { scroll: -0.1 },
       { scroll: 1.1 },
       { scroll: 0.5, ms: -10 },
+      { scroll: 0.5, axis: "z" },
+      { scroll: 0.5, axis: 1 },
       { click: "#a", after: -1 },
       { hover: 123 },
     ];

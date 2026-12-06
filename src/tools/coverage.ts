@@ -11,14 +11,15 @@ export function movedIn(frames: readonly Frame[]): Set<string> {
     const before = frames[i - 1];
     const after = frames[i];
     if (before === undefined || after === undefined) continue;
-    const scrolled = (after.scrollY ?? 0) - (before.scrollY ?? 0);
+    const scrolledY = (after.scrollY ?? 0) - (before.scrollY ?? 0);
+    const scrolledX = (after.scrollX ?? 0) - (before.scrollX ?? 0);
     for (const [key, place] of Object.entries(after.seen)) {
       const was = before.seen[key];
       if (was === undefined) continue;
-      const dx = Math.abs(place.x - was.x);
+      const dx = place.x - was.x;
       const dy = place.y - was.y;
-      const inViewport = dx > MOVE_PX || Math.abs(dy) > MOVE_PX;
-      const onPage = dx > MOVE_PX || Math.abs(dy + scrolled) > MOVE_PX;
+      const inViewport = Math.abs(dx) > MOVE_PX || Math.abs(dy) > MOVE_PX;
+      const onPage = Math.abs(dx + scrolledX) > MOVE_PX || Math.abs(dy + scrolledY) > MOVE_PX;
       if (inViewport && onPage) moved.add(key);
     }
   }

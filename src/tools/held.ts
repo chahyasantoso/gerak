@@ -1,5 +1,5 @@
 import { findingOf, type Finding, type Pass } from "./finding.ts";
-import { DEFAULTS, type Frame, type Script } from "./page.ts";
+import { DEFAULTS, scrollTravel, type Frame, type Script } from "./page.ts";
 
 interface Run {
   readonly key: string;
@@ -55,7 +55,7 @@ export function heldOverTextIn(
       const run = open.get(id);
       if (run === undefined) open.set(id, { ...pair, first: frame, last: frame, travel: 0 });
       else {
-        run.travel += Math.abs((frame.scrollY ?? 0) - (run.last.scrollY ?? 0));
+        run.travel += scrollTravel(run.last, frame);
         run.last = frame;
       }
     }

@@ -11,7 +11,13 @@ import { HIDDEN_OPACITY, READERS } from "../core/reader.ts";
 export type Step =
   | { readonly kind: "click"; readonly selector: string; readonly after: number }
   | { readonly kind: "hover"; readonly selector: string; readonly after: number }
-  | { readonly kind: "scroll"; readonly to: number; readonly after: number; readonly ms: number }
+  | {
+      readonly kind: "scroll";
+      readonly to: number;
+      readonly after: number;
+      readonly ms: number;
+      readonly axis?: "x" | "y";
+    }
   | { readonly kind: "probe"; readonly label: string; readonly after: number }
   | { readonly kind: "frame"; readonly label: string; readonly after: number };
 
@@ -89,6 +95,7 @@ export interface Frame {
   /** The shown followed centres; jumps read these only. */
   readonly seen: Seen;
   readonly scrollY?: number;
+  readonly scrollX?: number;
   /** Every followed element and node, shown or not; virtual sessions read it. */
   readonly drawn?: Readonly<Record<string, Drawn>>;
   /** Per followed key, the text elements it covers; virtual sessions read it. */
@@ -430,7 +437,10 @@ export const READ = `(() => {
     const surfaces = [];
     const seen = readFull(track, name, leaving, follow, surfaces);
     const root = document.scrollingElement;
-    const range = root ? Math.max(0, root.scrollHeight - root.clientHeight) : 0;
+    const range = root
+      ? Math.max(0, root.scrollHeight - root.clientHeight) +
+        Math.max(0, root.scrollWidth - root.clientWidth)
+      : 0;
     return { seen, covers: covering(seen, surfaces), range };
   };
   const read = (track, name, leaving, follow) => {
@@ -477,9 +487,11 @@ export const READ = `(() => {
             t: performance.now(),
             seen: read(track, name, leaving, follow),
             scrollY: window.scrollY,
+            scrollX: window.scrollX,
             middle: window.scrollY + window.innerHeight / 2,
             range: document.scrollingElement
-              ? Math.max(0, document.scrollingElement.scrollHeight - document.scrollingElement.clientHeight)
+              ? Math.max(0, document.scrollingElement.scrollHeight - document.scrollingElement.clientHeight) +
+                Math.max(0, document.scrollingElement.scrollWidth - document.scrollingElement.clientWidth)
               : 0,
           }),
         0,
@@ -560,11 +572,20 @@ function toDrawnFrames(value: unknown): Frame[] {
   for (const entry of value)
     if (isRecord(entry) && typeof entry.t === "number") {
       const scrollY = typeof entry.scrollY === "number" ? entry.scrollY : 0;
+      const scrollX = typeof entry.scrollX === "number" ? entry.scrollX : 0;
       const read = isRecord(entry.seen) ? entry.seen : {};
       const drawn = toDrawn(read.seen);
       const scrollRange = typeof read.range === "number" ? read.range : 0;
       const covers = toCovers(read.covers);
-      frames.push({ t: entry.t, seen: shownOf(drawn), scrollY, drawn, covers, scrollRange });
+      frames.push({
+        t: entry.t,
+        seen: shownOf(drawn),
+        scrollY,
+        scrollX,
+        drawn,
+        covers,
+        scrollRange,
+      });
     }
   return frames;
 }
@@ -608,7 +629,8 @@ function toFrames(value: unknown): Frame[] {
   for (const entry of value)
     if (isRecord(entry) && typeof entry.t === "number") {
       const scrollY = typeof entry.scrollY === "number" ? entry.scrollY : 0;
-      const frame: Frame = { t: entry.t, seen: toSeen(entry.seen), scrollY };
+      const scrollX = typeof entry.scrollX === "number" ? entry.scrollX : 0;
+      const frame: Frame = { t: entry.t, seen: toSeen(entry.seen), scrollY, scrollX };
       const { middle, range } = entry;
       frames.push(
         typeof middle === "number" && typeof range === "number"
@@ -658,6 +680,14 @@ interface FrameStep extends JumpStep {
   readonly centred: Centred;
 }
 
+/** Total scroll distance in px between two frames across vertical and horizontal axes. */
+export function scrollTravel(before: Frame, after: Frame): number {
+  return (
+    Math.abs((after.scrollY ?? 0) - (before.scrollY ?? 0)) +
+    Math.abs((after.scrollX ?? 0) - (before.scrollX ?? 0))
+  );
+}
+
 /** The jumps of followed elements by `jumpsIn`, each step allowed `limit` px per 1/60 s plus the scroll
  * between its frames. */
 export function jumps(frames: readonly Frame[], limit: number): Jump[] {
@@ -668,7 +698,7 @@ export function jumps(frames: readonly Frame[], limit: number): Jump[] {
     const after = frames[i];
     if (before === undefined || after === undefined) continue;
     const frameLength = Math.max(1, (after.t - before.t) / (1000 / 60));
-    const scrolled = Math.abs((after.scrollY ?? 0) - (before.scrollY ?? 0));
+    const scrolled = scrollTravel(before, after);
     const allowed = limit * frameLength + scrolled;
     const stepped = new Set<string>();
     for (const [name, now] of Object.entries(after.seen)) {
@@ -833,20 +863,33 @@ async function targetCentre(
   return [x, y];
 }
 
-async function scrollReal(page: Page, to: number, ms: number): Promise<void> {
+async function scrollReal(
+  page: Page,
+  to: number,
+  ms: number,
+  axis: "x" | "y" = "y",
+): Promise<void> {
   await page.evaluate(
-    ({ to, ms }) =>
+    ({ to, ms, axis }) =>
       new Promise<void>((resolve) => {
         const el = document.scrollingElement;
         if (el === null) {
           resolve();
           return;
         }
-        const range = Math.max(0, el.scrollHeight - el.clientHeight);
-        const startY = el.scrollTop;
-        const endY = range * to;
-        if (ms <= 0 || startY === endY) {
-          el.scrollTo({ top: endY, behavior: "instant" });
+        const horizontal = axis === "x";
+        const range = horizontal
+          ? Math.max(0, el.scrollWidth - el.clientWidth)
+          : Math.max(0, el.scrollHeight - el.clientHeight);
+        const start = horizontal ? el.scrollLeft : el.scrollTop;
+        const end = range * to;
+        const go = (pos: number): void => {
+          el.scrollTo(
+            horizontal ? { left: pos, behavior: "instant" } : { top: pos, behavior: "instant" },
+          );
+        };
+        if (ms <= 0 || start === end) {
+          go(end);
           resolve();
           return;
         }
@@ -861,28 +904,31 @@ async function scrollReal(page: Page, to: number, ms: number): Promise<void> {
         const tick = () => {
           drawn += 1;
           const u = Math.min(1, drawn / frames);
-          el.scrollTo({ top: startY + (endY - startY) * u, behavior: "instant" });
+          go(start + (end - start) * u);
           if (u >= 1) resolve();
           else ask(tick);
         };
         ask(tick);
       }),
-    { to, ms },
+    { to, ms, axis },
   );
 }
 
-async function setScrollAndWait(page: Page, targetY: number): Promise<void> {
+async function setScrollAndWait(page: Page, target: number, axis: "x" | "y" = "y"): Promise<void> {
   await page.evaluate(
-    (y) =>
+    ({ target, axis }) =>
       new Promise<void>((resolve) => {
         const el = document.scrollingElement;
         if (el === null) {
           resolve();
           return;
         }
-        const before = el.scrollTop;
-        el.scrollTo({ top: y, behavior: "instant" });
-        if (el.scrollTop === before) {
+        const horizontal = axis === "x";
+        const before = horizontal ? el.scrollLeft : el.scrollTop;
+        el.scrollTo(
+          horizontal ? { left: target, behavior: "instant" } : { top: target, behavior: "instant" },
+        );
+        if ((horizontal ? el.scrollLeft : el.scrollTop) === before) {
           resolve();
           return;
         }
@@ -893,7 +939,7 @@ async function setScrollAndWait(page: Page, targetY: number): Promise<void> {
           requestAnimationFrame(() => resolve());
         }
       }),
-    targetY,
+    { target, axis },
   );
 }
 
@@ -962,7 +1008,10 @@ export async function realSession(
             break;
           }
           case "scroll": {
-            await guard.call(() => scrollReal(page, step.to, step.ms), guard.stall + step.ms);
+            await guard.call(
+              () => scrollReal(page, step.to, step.ms, step.axis ?? "y"),
+              guard.stall + step.ms,
+            );
             break;
           }
           case "probe":
@@ -1061,7 +1110,7 @@ export async function virtualSession(
             const timeFn: unknown = Reflect.get(window, "__gerakTime");
             const readFn: unknown = Reflect.get(window, "__gerakReadCheck");
             if (typeof timeFn !== "function" || typeof readFn !== "function") return [];
-            const batch: { t: number; seen: unknown; scrollY: number }[] = [];
+            const batch: { t: number; seen: unknown; scrollY: number; scrollX: number }[] = [];
             for (let i = start; i <= end; i += 1) {
               const t = i * frameStep;
               Reflect.apply(timeFn, window, [t, true]);
@@ -1069,6 +1118,7 @@ export async function virtualSession(
                 t,
                 seen: Reflect.apply(readFn, window, [track, name, leaving, follow]),
                 scrollY: window.scrollY,
+                scrollX: window.scrollX,
               });
             }
             return batch;
@@ -1126,17 +1176,23 @@ export async function virtualSession(
             break;
           }
           case "scroll": {
+            const axis = step.axis ?? "y";
             const bounds = await guard.call(() =>
-              page.evaluate(() => {
+              page.evaluate((scrollAxis) => {
                 const el = document.scrollingElement;
-                if (el === null) return { startY: 0, range: 0 };
-                return {
-                  startY: el.scrollTop,
-                  range: Math.max(0, el.scrollHeight - el.clientHeight),
-                };
-              }),
+                if (el === null) return { start: 0, range: 0 };
+                return scrollAxis === "x"
+                  ? {
+                      start: el.scrollLeft,
+                      range: Math.max(0, el.scrollWidth - el.clientWidth),
+                    }
+                  : {
+                      start: el.scrollTop,
+                      range: Math.max(0, el.scrollHeight - el.clientHeight),
+                    };
+              }, axis),
             );
-            const endY = bounds.range * step.to;
+            const end = bounds.range * step.to;
             const scrollStart = at;
             const scrollEnd = at + step.ms;
             if (step.ms > 0) {
@@ -1144,9 +1200,9 @@ export async function virtualSession(
                 drawn += 1;
                 const t = drawn * frameStep;
                 const u = Math.min(1, Math.max(0, (t - scrollStart) / step.ms));
-                const targetY = bounds.startY + (endY - bounds.startY) * u;
+                const target = bounds.start + (end - bounds.start) * u;
                 guard.mark({ ...position, time: t });
-                await guard.call(() => setScrollAndWait(page, targetY));
+                await guard.call(() => setScrollAndWait(page, target, axis));
                 const raw: unknown = await guard.call(() =>
                   page.evaluate(
                     ({ t, track, name, leaving, follow }) => {
@@ -1158,6 +1214,7 @@ export async function virtualSession(
                         t,
                         seen: Reflect.apply(readFn, window, [track, name, leaving, follow]),
                         scrollY: window.scrollY,
+                        scrollX: window.scrollX,
                       };
                     },
                     {
@@ -1174,7 +1231,7 @@ export async function virtualSession(
             }
             at = scrollEnd;
             guard.mark({ ...position, time: at });
-            await guard.call(() => setScrollAndWait(page, endY));
+            await guard.call(() => setScrollAndWait(page, end, axis));
             await guard.call(() => callPage(page, "__gerakTime", [at, false]));
             break;
           }
