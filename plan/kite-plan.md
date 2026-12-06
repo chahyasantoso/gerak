@@ -161,21 +161,39 @@ whether or not their triggers are met, and to add D3 (sideways scroll), which ga
 
 ### Batch K5: derived nodes and a rig (D49, D9)
 
-- **`engine.derive(name, [a, b, ...], (pa, pb, ...) => pose)`.** This is in core.
-  - It makes an element whose pose is computed from its inputs' poses in the same tick, after them.
-  - It is written, checked and replayed like any element.
-  - A cycle between derived elements is an error when it is made.
-- **`gerak/rig`.** An add-on entry point, like `gerak/three`. It costs nothing unless it is imported.
-  - **Joints.** A rig is named joints in a chain: a parent, a length and a rest angle each.
-  - **Poses.** The rig's driving keys are poses of one element. Each joint is a derived element, so the hand is a
-    node and `check` sees it.
-  - **Solving.** A two-bone IK is solved from rest each frame, toward a target that is a point or another element's
-    pose. It is solved again from scratch each time, so the rig seeks and replays.
-  - **2D first.** It is 2D first, for the kite reel's girl (hip, lean, shoulder, elbow, hand, head tilt).
-  - **3D.** It is tested in 3D against the reef octopus's FABRIK (`C:\Data\dev\gerak-reef`), where the shape allows;
-    otherwise 3D is left to a later plan, and `engine.md` says so.
-- The kite reel's string, from the hand to the tow point, then becomes one derived element. With that, `findings.md`
-  5 and 6 close.
+- **`engine.derive(node, [a, b, ...], (pa, pb, ...) => pose)`.** This is in core and returns an `Element`.
+  - It makes an element whose pose is computed from its inputs' poses in the same tick. Its rest is the function of
+    its inputs' poses when it is made.
+  - Its function returns the same keys every time, as a move must.
+  - It is an element with one run in `main` that never ends: a move that reads each input through
+    `world.poseOf(input, start.at + t)`. So it is written, checked and replayed like any element, with no new path.
+  - Other runs on a derived element go in their own lanes; a replace lane takes only the keys it writes.
+  - An input from another engine throws when the element is made. Its inputs exist before it, so derived elements
+    alone cannot form a cycle; a cycle through another run (an input that follows the derived element) throws the
+    engine's existing "follows itself through a loop" error. Remove a derived element before its inputs.
+- **`gerak/rig`.** An add-on entry point, like `gerak/three`. It costs nothing unless it is imported. It is also in
+  `gerak/browser`.
+  - **Shape.** `rig(engine, driver, { joints, ik? }, nodeOf)` returns each joint's `Element`, by name.
+  - **Joints.** Each joint is `{ name, parent?, length, rest }`. A parent comes before its children. A joint with
+    no parent starts at the driver's `x`, `y`. A duplicate name, an unknown or later parent, or a length that is
+    not finite and at least 0 throws.
+  - **Driving keys.** The driver is one element. Its `x` and `y` place the chain's start, and its `rotate` turns
+    the chain. A key named after a joint adds that many degrees to the joint's `rest`.
+  - **Angles.** Angles are in degrees, measured from +x toward +y, as CSS `rotate` turns on screen. A joint's
+    absolute angle is its parent's, plus its `rest`, plus its key.
+  - **Joint poses.** Each joint is `engine.derive` of the driver and its parent joint. Its pose is
+    `{ x, y, rotate }`: the joint's end point and its absolute angle. So the hand is a node, and `check` sees it.
+  - **IK.** `ik: { upper, lower, target, bend: "cw" | "ccw" }` solves two chained joints toward `target`, which
+    is a point `{ x, y }` or an `Element` (its `x`, `y`).
+    - The law of cosines solves it from scratch each frame, so the rig seeks and replays.
+    - `bend` picks the side the lower joint turns.
+    - A target out of reach, too far or too near, leaves both joints straight toward it.
+    - The driver keys of those two joints are not read. A target element is an input of both joints.
+  - **2D only.** It is for the kite reel's girl (hip, lean, shoulder, elbow, hand). The reef octopus is an N-bone
+    3D FABRIK chain, a shape a two-bone 2D rig does not have, so 3D is left to a later plan, and `engine.md` says so.
+- **Acceptance on the reel.** In the scratch copy, the girl's string hand is a rig joint, and the string is one
+  derived element of the hand and the kite. The poses match the reel's within 1e-9, and `check` is clean. With
+  that, `findings.md` 5 and 6 close.
 
 ## Invariants
 
@@ -188,7 +206,7 @@ whether or not their triggers are met, and to add D3 (sideways scroll), which ga
 | E78 | After `set(v, { jump: true })`, every smoothed follower reads `v` at speed 0 in that tick. `cut()` and `jump` mark that tick for the elements they move. Neither check reports a marked jump, and both still report an unmarked jump in the same tick. | `core` (value, element), `tools` (jumps) | `smooth.test.ts`, `motion.test.ts`, `check-browser.test.ts` |
 | E79 | `scrollValue` with `axis: "x"` gives the same value, `pass`, `pin` and crossings for a sideways page, container or section as `"y"` gives for the same layout turned upright. A `check` sideways scroll step sweeps it clean. | `dom` (scroll), `tools` (page) | `scroll-browser.test.ts`, `scroll-steps-browser.test.ts` |
 | E80 | `render --loop` on a looping timeline compares poses across the seam under `jumpsIn`, and fails on a seam jump it is given. On a timeline that does not loop, it keeps the byte check. | `tools` (render) | `render-browser.test.ts` |
-| E81 | A derived element's pose in a tick is its function of its inputs' poses in that same tick. A cycle throws when made. Seek and replay give the same derived poses. | `core` (derive) | `derive.test.ts` |
+| E81 | A derived element's pose in a tick is its function of its inputs' poses in that same tick. A cycle through another run throws. Seek and replay give the same derived poses. | `core` (derive) | `derive.test.ts` |
 | E82 | A rig's joints solve from rest each frame. The same driving poses give the same joints, whatever the order of seeks. A reachable IK target is met within 1e-6 of a length unit. An unreachable one leaves the chain straight toward it. | `rig` | `rig.test.ts` |
 
 ## Status
