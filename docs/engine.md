@@ -496,7 +496,8 @@ export default function motion({ engine, clock, node }) {
   the farthest the group gets from where it was first drawn in that stretch. A step where the element's `opacity`
   is below 0.05 on either frame is no jump outside `opacity`, and the keys in `limits[name].steps`
   (`{ "card": { "steps": ["z"] } }`) change in whole steps and are never jumps. A `stepped` run's keys are checked on
-  its grid, so a stepped layer needs no `steps`.
+  its own grid, so its steps are not jumps; a move that is fast on that grid (an `expoOut` or `backOut` over one or
+  two drawings) is still a jump and takes `steps` or a limit like any other.
 - The check reads the module, not the page: the page shows this motion only when its events call these inputs
   with these numbers. `npx gerak check . index.html clicks.json --sheet sheet.png` with `frame` steps shows the
   page's looks and wiring.

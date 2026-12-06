@@ -593,19 +593,24 @@ function groupsInPoses(poses: readonly Pose[], stepKeys: ReadonlySet<string>): s
 export function buildMotionJumpSteps(
   poses: readonly Pose[],
   groupNameIn: string,
-  options: { readonly limit?: number; readonly stepKeys?: ReadonlySet<string> } = {},
+  options: {
+    readonly limit?: number;
+    readonly stepKeys?: ReadonlySet<string>;
+    readonly distance?: (a: Pose, b: Pose) => number;
+  } = {},
 ): JumpStep[] {
   const first = poses[0];
   if (first === undefined || poses.length < 2) return [];
   const group = groupOf(groupNameIn);
   const stepKeys = options.stepKeys ?? new Set<string>();
+  const measure = options.distance ?? ((a: Pose, b: Pose) => groupDistance(group, a, b, stepKeys));
   let allowed = options.limit;
   if (allowed === undefined) {
     let span = 0;
     for (let i = 1; i < poses.length; i += 1) {
       const pose = poses[i];
       if (pose === undefined) continue;
-      span = Math.max(span, groupDistance(group, first, pose, stepKeys));
+      span = Math.max(span, measure(first, pose));
     }
     allowed = 0.05 * span;
   }
@@ -617,7 +622,7 @@ export function buildMotionJumpSteps(
     const hidden =
       groupNameIn !== "opacity" &&
       (keyValue(prev, "opacity") < HIDDEN_OPACITY || keyValue(next, "opacity") < HIDDEN_OPACITY);
-    const size = hidden ? 0 : groupDistance(group, prev, next, stepKeys);
+    const size = hidden ? 0 : measure(prev, next);
     steps.push({ size, frameLength: 1, allowed });
   }
   return steps;
@@ -758,46 +763,27 @@ function collectJumps(
         let otherFirstTime = 0;
 
         for (const run of runs) {
-          const first = run.poses[0];
-          if (first === undefined || run.poses.length < 2) continue;
-          let allowed = limit;
-          if (allowed === undefined) {
-            let span = 0;
-            for (let i = 1; i < run.poses.length; i += 1) {
-              const pose = run.poses[i];
-              if (pose === undefined) continue;
-              span = Math.max(span, steppedGroupDistance(group, keys, first, pose));
-            }
-            allowed = 0.05 * span;
-          }
-
+          const distance = (a: Pose, b: Pose) => steppedGroupDistance(group, keys, a, b);
+          const allSteps = buildMotionJumpSteps(
+            run.poses,
+            groupStr,
+            limit === undefined ? { distance } : { limit, distance },
+          );
           const gridSteps: JumpStep[] = [];
           const gridTimes: number[] = [];
           const otherSteps: JumpStep[] = [];
           const otherTimes: number[] = [];
 
-          for (let i = 1; i < run.poses.length; i += 1) {
-            const prev = run.poses[i - 1];
-            const next = run.poses[i];
-            const tPrev = run.times[i - 1];
-            const tNext = run.times[i];
-            if (
-              prev === undefined ||
-              next === undefined ||
-              tPrev === undefined ||
-              tNext === undefined
-            )
-              continue;
-            const hidden =
-              groupStr !== "opacity" &&
-              (keyValue(prev, "opacity") < HIDDEN_OPACITY ||
-                keyValue(next, "opacity") < HIDDEN_OPACITY);
-            const size = hidden ? 0 : steppedGroupDistance(group, keys, prev, next);
+          for (let i = 0; i < allSteps.length; i += 1) {
+            const step = allSteps[i];
+            const tPrev = run.times[i];
+            const tNext = run.times[i + 1];
+            if (step === undefined || tPrev === undefined || tNext === undefined) continue;
             if (gridIndex(tNext, fps) !== gridIndex(tPrev, fps)) {
-              gridSteps.push({ size, frameLength: 60 / fps, allowed });
+              gridSteps.push({ size: step.size, frameLength: 60 / fps, allowed: step.allowed });
               gridTimes.push(tNext);
             } else {
-              otherSteps.push({ size, frameLength: 1, allowed });
+              otherSteps.push(step);
               otherTimes.push(tNext);
             }
           }

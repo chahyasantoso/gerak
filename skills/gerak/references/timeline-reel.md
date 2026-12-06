@@ -16,7 +16,7 @@ combine. The engine.md sections "Timeline" and "Checking a page" (A reel) have t
 | Parts that enter one after another | `stagger` for the delays, each run started at `start + delay` |
 | A scene to play, pause and seek | `createTimeline`, driven by `timeline.play()`, `timeline.pause()`, `timeline.seek(ms)` and `timeline.onTime(fn)` |
 | A scene that repeats | `createTimeline({ loop: true })` for a whole scene; the `loop` move for one repeating motion |
-| A layer drawn on 8 or 12 fps under a smooth camera | `stepped(move, { fps })` so every stepped layer at that rate steps on the same global ticks |
+| A layer drawn on 8 or 12 fps under a smooth camera | `stepped(move, { fps })`: every stepped layer at that rate steps on the same global ticks, and the motion check checks its keys on that grid (a fast move over one or two drawings still takes a limit or steps) |
 | A bar a visitor drags through the scene | `scrubber(timeline)` |
 | Title letters or words entering | `splitText`, then `stagger` over the spans |
 | Data the page loads itself (an image, a file) before the first frame | `ready(promise)`; fonts and the network are already waited for |
