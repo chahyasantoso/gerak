@@ -36,12 +36,18 @@ export type Reader = (names: readonly string[]) => Record<string, ReaderEntry>;
 /** Reads one written node by itself, or gives `undefined` when this writer did not write it. */
 export type NodeReader = (node: object) => ReaderEntry | undefined;
 
-/** Adds a reader, and optionally a reader of single nodes, to the list on `globalThis`. */
-export function registerReader(reader: Reader, readNode?: NodeReader): void {
+/** Adds a reader, and optionally a single-node reader, to `globalThis`; returns a function that removes it. */
+export function registerReader(reader: Reader, readNode?: NodeReader): () => void {
   const entry = readNode === undefined ? { read: reader } : { read: reader, node: readNode };
   const existing: unknown = Reflect.get(globalThis, READERS);
   if (Array.isArray(existing)) existing.push(entry);
   else Reflect.set(globalThis, READERS, [entry]);
+  return () => {
+    const list: unknown = Reflect.get(globalThis, READERS);
+    if (!Array.isArray(list)) return;
+    const index = list.indexOf(entry);
+    if (index !== -1) list.splice(index, 1);
+  };
 }
 
 /** A timeline entry registered on `globalThis` for loop seam checks. */

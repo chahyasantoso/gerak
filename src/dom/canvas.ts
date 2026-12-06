@@ -51,9 +51,11 @@ export function createCanvasWriter<N extends object>(
   if (context === null) throw new TypeError("canvas has no 2D context");
 
   const entries = new Map<N, Entry<N>>();
-  const cuts = new WeakMap<N, number>();
+  const kept = new Map<N, number>();
+  let cuts = new WeakMap<N, number>();
   let nextOrder = 0;
   let dirty = false;
+  let disposed = false;
 
   const readEntry = (entry: Entry<N>, rect: DOMRect, shown: boolean): ReaderEntry => {
     const { pose } = entry;
@@ -80,7 +82,7 @@ export function createCanvasWriter<N extends object>(
   };
   const canvasShown = (rect: DOMRect): boolean =>
     rect.width > 0 && rect.height > 0 && canvas.checkVisibility({ visibilityProperty: true });
-  registerReader(
+  const unregister = registerReader(
     (names) => {
       const wanted = new Set(names);
       const out: Record<string, ReaderEntry> = {};
@@ -139,31 +141,60 @@ export function createCanvasWriter<N extends object>(
 
   return {
     write: (node, pose) => {
+      if (disposed) throw new Error("gerak: write after dispose");
       const existing = entries.get(node);
       if (existing !== undefined) {
         existing.pose = { ...pose };
       } else {
-        entries.set(node, { node, pose: { ...pose }, order: nextOrder });
-        nextOrder += 1;
+        const savedOrder = kept.get(node);
+        if (savedOrder !== undefined) {
+          kept.delete(node);
+          entries.set(node, { node, pose: { ...pose }, order: savedOrder });
+        } else {
+          entries.set(node, { node, pose: { ...pose }, order: nextOrder });
+          nextOrder += 1;
+        }
       }
       dirty = true;
     },
 
     cut: (node) => {
+      if (disposed) return;
       cuts.set(node, (cuts.get(node) ?? 0) + 1);
     },
 
-    detach: (node) => {
+    detach: (node, detachOptions) => {
+      if (disposed) return;
+      if (detachOptions?.keep) {
+        const existing = entries.get(node);
+        if (existing !== undefined) {
+          entries.delete(node);
+          kept.set(node, existing.order);
+          dirty = true;
+        }
+        return;
+      }
+      kept.delete(node);
       if (entries.delete(node)) dirty = true;
     },
 
     flush: () => {
-      if (!dirty) return;
+      if (disposed || !dirty) return;
       render();
     },
 
     redraw: () => {
+      if (disposed) return;
       render();
+    },
+
+    dispose: () => {
+      if (disposed) return;
+      entries.clear();
+      kept.clear();
+      unregister();
+      cuts = new WeakMap();
+      disposed = true;
     },
   };
 }

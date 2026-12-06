@@ -348,4 +348,75 @@ describe("E42: createCanvasWriter in Chromium", () => {
 
     expect(errorName).toBe("TypeError");
   });
+
+  it("E83/E84: keeps draw order across keep-detach/write, puts plain-detached last, and disposes reader and writes", async () => {
+    const result = await page.evaluate(() => {
+      const { createCanvasWriter } = Reflect.get(window, "__api");
+      const canvas = document.getElementById("stage");
+      if (!(canvas instanceof HTMLCanvasElement)) throw new Error("missing #stage");
+      const context = canvas.getContext("2d");
+      if (context === null) throw new Error("missing 2d context");
+
+      const readersBefore = Array.isArray(Reflect.get(window, "__gerakReaders"))
+        ? Reflect.get(window, "__gerakReaders").length
+        : 0;
+      const writer = createCanvasWriter({
+        canvas,
+        draw: (ctx: CanvasRenderingContext2D, node: { color: string }) => {
+          ctx.fillStyle = node.color;
+          ctx.fillRect(-10, -10, 20, 20);
+        },
+      });
+      const readersDuring = Reflect.get(window, "__gerakReaders").length;
+
+      const p0 = { color: "#ff0000" };
+      const p1 = { color: "#00ff00" };
+      const p2 = { color: "#0000ff" };
+      writer.write(p0, { x: 100, y: 100, z: 0 });
+      writer.write(p1, { x: 100, y: 100, z: 0 });
+      writer.write(p2, { x: 100, y: 100, z: 0 });
+      writer.flush?.();
+      const pixelBefore = [...context.getImageData(100, 100, 1, 1).data];
+
+      // Keep-detach p0 and p1, restore in reverse order: p2 must still be on top.
+      writer.detach(p0, { keep: true });
+      writer.detach(p1, { keep: true });
+      writer.write(p1, { x: 100, y: 100, z: 0 });
+      writer.write(p0, { x: 100, y: 100, z: 0 });
+      writer.flush?.();
+      const pixelAfterKeepRestore = [...context.getImageData(100, 100, 1, 1).data];
+
+      // Plain detach p0 then write: p0 gets a new order and draws last (on top).
+      writer.detach(p0);
+      writer.write(p0, { x: 100, y: 100, z: 0 });
+      writer.flush?.();
+      const pixelAfterPlainDetach = [...context.getImageData(100, 100, 1, 1).data];
+
+      writer.dispose?.();
+      const readersAfter = Reflect.get(window, "__gerakReaders").length;
+      let writeError = "";
+      try {
+        writer.write(p0, { x: 100, y: 100 });
+      } catch (err) {
+        writeError = err instanceof Error ? err.message : String(err);
+      }
+
+      return {
+        readersBefore,
+        readersDuring,
+        readersAfter,
+        pixelBefore,
+        pixelAfterKeepRestore,
+        pixelAfterPlainDetach,
+        writeError,
+      };
+    });
+
+    expect(result.readersDuring).toBe(result.readersBefore + 1);
+    expect(result.pixelBefore).toEqual([0, 0, 255, 255]);
+    expect(result.pixelAfterKeepRestore).toEqual([0, 0, 255, 255]);
+    expect(result.pixelAfterPlainDetach).toEqual([255, 0, 0, 255]);
+    expect(result.readersAfter).toBe(result.readersBefore);
+    expect(result.writeError).toBe("gerak: write after dispose");
+  });
 });

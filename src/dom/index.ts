@@ -170,13 +170,15 @@ export function createDomWriter<N extends DomNode = DomNode>(
   options?: DomWriterOptions<N>,
 ): Writer<N> {
   const custom = options?.custom;
-  const written = new WeakMap<N, Set<string>>();
-  const writtenCustom = new WeakMap<N, Set<string>>();
-  const records = new WeakMap<Element, DomRecord>();
-  const cuts = new WeakMap<Element, number>();
+  let written = new WeakMap<N, Set<string>>();
+  let writtenCustom = new WeakMap<N, Set<string>>();
+  let records = new WeakMap<Element, DomRecord>();
+  let cuts = new WeakMap<Element, number>();
   const refs = new Set<WeakRef<Element>>();
+  const places = new Map<N, Comment>();
   let count = 0;
-  registerReader(
+  let disposed = false;
+  const unregister = registerReader(
     (names) => {
       const wanted = new Set(names);
       const out: Record<string, ReaderEntry> = {};
@@ -202,6 +204,12 @@ export function createDomWriter<N extends DomNode = DomNode>(
   );
   return {
     write: (node, given) => {
+      if (disposed) throw new Error("gerak: write after dispose");
+      const placeholder = places.get(node);
+      if (placeholder !== undefined) {
+        places.delete(node);
+        if (placeholder.parentNode !== null) placeholder.replaceWith(node);
+      }
       const pose: Pose = {};
       const stylePose: Pose = {};
       const nowCustom = new Set<string>();
@@ -244,23 +252,53 @@ export function createDomWriter<N extends DomNode = DomNode>(
       }
     },
     cut: (node) => {
+      if (disposed) return;
       cuts.set(node, (cuts.get(node) ?? 0) + 1);
     },
-    detach: (node) => {
+    detach: (node, detachOptions) => {
+      if (disposed) return;
+      if (detachOptions?.keep) {
+        if (places.has(node)) return;
+        if (node.parentNode !== null) {
+          const placeholder = document.createComment("");
+          node.replaceWith(placeholder);
+          places.set(node, placeholder);
+        }
+        return;
+      }
+      const placeholder = places.get(node);
+      if (placeholder !== undefined) {
+        placeholder.remove();
+        places.delete(node);
+      }
       records.delete(node);
       node.remove();
+    },
+    dispose: () => {
+      if (disposed) return;
+      for (const placeholder of places.values()) placeholder.remove();
+      places.clear();
+      unregister();
+      refs.clear();
+      records = new WeakMap();
+      written = new WeakMap();
+      writtenCustom = new WeakMap();
+      cuts = new WeakMap();
+      disposed = true;
     },
   };
 }
 
-/** Combines writers into one writer that forwards write, detach and optional flush in order. */
+/** Combines writers into one writer that forwards write, detach, optional cut, flush and dispose in order. */
 export function composeWriters<N>(...writers: readonly Writer<N>[]): Writer<N> {
+  let disposed = false;
   const composed: { -readonly [K in keyof Writer<N>]: Writer<N>[K] } = {
     write: (node, pose) => {
+      if (disposed) throw new Error("gerak: write after dispose");
       for (const writer of writers) writer.write(node, pose);
     },
-    detach: (node) => {
-      for (const writer of writers) writer.detach(node);
+    detach: (node, options) => {
+      for (const writer of writers) writer.detach(node, options);
     },
   };
   if (writers.some((writer) => writer.cut !== undefined)) {
@@ -273,24 +311,33 @@ export function composeWriters<N>(...writers: readonly Writer<N>[]): Writer<N> {
       for (const writer of writers) writer.flush?.();
     };
   }
+  if (writers.some((writer) => writer.dispose !== undefined)) {
+    composed.dispose = () => {
+      if (disposed) return;
+      disposed = true;
+      for (const writer of new Set(writers)) writer.dispose?.();
+    };
+  }
   return composed;
 }
 
-/** Routes each node's writes and detaches to `a` when `is(node)` holds, else `b`, and flushes
- * `a` then `b`. */
+/** Routes each node's writes, cuts and detaches to `a` when `is(node)` holds, else `b`, and flushes
+ * or disposes `a` then `b`. */
 export function routeWriters<A, B>(
   is: (node: A | B) => node is A,
   a: Writer<A>,
   b: Writer<B>,
 ): Writer<A | B> {
+  let disposed = false;
   const routed: { -readonly [K in keyof Writer<A | B>]: Writer<A | B>[K] } = {
     write: (node, pose) => {
+      if (disposed) throw new Error("gerak: write after dispose");
       if (is(node)) a.write(node, pose);
       else b.write(node, pose);
     },
-    detach: (node) => {
-      if (is(node)) a.detach(node);
-      else b.detach(node);
+    detach: (node, options) => {
+      if (is(node)) a.detach(node, options);
+      else b.detach(node, options);
     },
   };
   if (a.cut !== undefined || b.cut !== undefined) {
@@ -303,6 +350,14 @@ export function routeWriters<A, B>(
     routed.flush = () => {
       a.flush?.();
       b.flush?.();
+    };
+  }
+  if (a.dispose !== undefined || b.dispose !== undefined) {
+    routed.dispose = () => {
+      if (disposed) return;
+      disposed = true;
+      a.dispose?.();
+      if (!Object.is(a, b)) b.dispose?.();
     };
   }
   return routed;
