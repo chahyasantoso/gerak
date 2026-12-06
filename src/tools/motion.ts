@@ -5,6 +5,7 @@ import {
   createCollectingWriter,
   createEngine,
   createManualClock,
+  derivedInputs,
   identity,
   type MotionScene,
   type Pose,
@@ -143,7 +144,8 @@ interface PassResult {
   readonly errors: readonly string[];
   readonly stillMoving: readonly string[];
   readonly probes: Readonly<Record<string, Readonly<Record<string, Pose>>>>;
-  readonly steppedKeys: ReadonlyMap<string, ReadonlyMap<string, number>>;
+  readonly steppedKeys: ReadonlyMap<string, ReadonlyMap<string, ReadonlySet<number>>>;
+  readonly derivedFrom: ReadonlyMap<string, readonly string[]>;
   readonly cuts: ReadonlyMap<string, readonly number[]>;
 }
 
@@ -286,7 +288,8 @@ async function runPass(
   const actions: Action[] = [];
   const seenBaseNames = new Set<string>();
   const probes: Record<string, Readonly<Record<string, Pose>>> = {};
-  const steppedKeys = new Map<string, Map<string, number>>();
+  const steppedKeys = new Map<string, Map<string, Set<number>>>();
+  const derivedFrom = new Map<string, readonly string[]>();
   const failed = (): PassResult => ({
     frames,
     burstEnds,
@@ -297,6 +300,7 @@ async function runPass(
     stillMoving: [],
     probes,
     steppedKeys,
+    derivedFrom,
     cuts: new Map(),
   });
 
@@ -328,6 +332,15 @@ async function runPass(
     const name = elementNamesById.get(call.element);
     if (name === undefined) return;
     call.bound((move, params) => {
+      const inputIds = derivedInputs(move, params);
+      if (inputIds !== undefined) {
+        const inputNames: string[] = [];
+        for (const id of inputIds) {
+          const inputName = elementNamesById.get(id);
+          if (inputName !== undefined) inputNames.push(inputName);
+        }
+        derivedFrom.set(name, inputNames);
+      }
       const moveFps = gridOf(move);
       if (moveFps === undefined) return;
       try {
@@ -335,11 +348,16 @@ async function runPass(
         if (pose === null) return;
         let byKey = steppedKeys.get(name);
         if (byKey === undefined) {
-          byKey = new Map<string, number>();
+          byKey = new Map<string, Set<number>>();
           steppedKeys.set(name, byKey);
         }
         for (const key of Object.keys(pose)) {
-          if (!byKey.has(key)) byKey.set(key, moveFps);
+          let grids = byKey.get(key);
+          if (grids === undefined) {
+            grids = new Set<number>();
+            byKey.set(key, grids);
+          }
+          grids.add(moveFps);
         }
       } catch {
         // A move that throws at t = 0 gets no stepped allowance.
@@ -524,6 +542,7 @@ async function runPass(
     stillMoving,
     probes,
     steppedKeys,
+    derivedFrom,
     cuts: cutsByName,
   };
 }
@@ -689,15 +708,28 @@ function collectJumps(
   }
   const findings: string[] = [];
 
+  const resolvedDerived = new Map<string, Set<number>>();
+  for (const [derivedName, inputNames] of pass.derivedFrom) {
+    const grids = new Set<number>();
+    for (const inputName of inputNames) {
+      const inputStepped = pass.steppedKeys.get(inputName);
+      if (inputStepped !== undefined) {
+        for (const fpsSet of inputStepped.values()) {
+          for (const fps of fpsSet) grids.add(fps);
+        }
+      }
+      const inputDerived = resolvedDerived.get(inputName);
+      if (inputDerived !== undefined) {
+        for (const fps of inputDerived) grids.add(fps);
+      }
+    }
+    if (grids.size > 0) resolvedDerived.set(derivedName, grids);
+  }
+
   for (const name of elementNames) {
     const base = baseNameOf(name);
     const elementLimits = limits?.[base];
     const declaredSteps = new Set<string>(elementLimits?.steps ?? []);
-    const steppedByKey = pass.steppedKeys.get(name);
-    const stepKeys = new Set<string>(declaredSteps);
-    if (steppedByKey !== undefined) {
-      for (const key of steppedByKey.keys()) stepKeys.add(key);
-    }
 
     // Collect unbroken runs of frames where this element exists, split at cuts.
     const elementCuts = pass.cuts.get(name) ?? [];
@@ -721,6 +753,28 @@ function collectJumps(
     }
 
     const allPoses = runs.flatMap((run) => run.poses);
+    const steppedByKey = new Map<string, Set<number>>();
+    const ownStepped = pass.steppedKeys.get(name);
+    if (ownStepped !== undefined) {
+      for (const [key, fpsSet] of ownStepped) steppedByKey.set(key, new Set(fpsSet));
+    }
+    const derivedGrids = resolvedDerived.get(name);
+    if (derivedGrids !== undefined) {
+      for (const pose of allPoses) {
+        for (const key of Object.keys(pose)) {
+          if (declaredSteps.has(key)) continue;
+          let grids = steppedByKey.get(key);
+          if (grids === undefined) {
+            grids = new Set<number>();
+            steppedByKey.set(key, grids);
+          }
+          for (const fps of derivedGrids) grids.add(fps);
+        }
+      }
+    }
+    const stepKeys = new Set<string>(declaredSteps);
+    for (const key of steppedByKey.keys()) stepKeys.add(key);
+
     const groups = groupsInPoses(allPoses, stepKeys);
 
     for (const group of groups) {
@@ -754,22 +808,28 @@ function collectJumps(
       }
     }
 
-    if (steppedByKey !== undefined) {
-      const steppedGroups = new Map<string, { group: string; fps: number; keys: Set<string> }>();
-      for (const [key, fps] of steppedByKey) {
-        if (declaredSteps.has(key)) continue;
+    if (steppedByKey.size > 0) {
+      const steppedGroups = new Map<
+        string,
+        { group: string; fpsList: readonly number[]; keys: Set<string> }
+      >();
+      for (const [key, fpsSet] of steppedByKey) {
+        if (declaredSteps.has(key) || fpsSet.size === 0) continue;
         const group = groupName(groupOf(key));
-        const bucketKey = `${group}@${fps}`;
+        const fpsList = [...fpsSet].sort((a, b) => a - b);
+        const bucketKey = `${group}@${fpsList.join("/")}`;
         let bucket = steppedGroups.get(bucketKey);
         if (bucket === undefined) {
-          bucket = { group, fps, keys: new Set<string>() };
+          bucket = { group, fpsList, keys: new Set<string>() };
           steppedGroups.set(bucketKey, bucket);
         }
         bucket.keys.add(key);
       }
 
-      for (const { group: groupStr, fps, keys } of steppedGroups.values()) {
+      for (const { group: groupStr, fpsList, keys } of steppedGroups.values()) {
         const group = groupOf(groupStr);
+        const maxFps = fpsList[fpsList.length - 1] ?? 60;
+        const gridLabel = fpsList.join("/");
         const rawLimit = elementLimits?.[groupStr];
         const limit = typeof rawLimit === "number" ? rawLimit : undefined;
         let gridCount = 0;
@@ -796,8 +856,8 @@ function collectJumps(
             const tPrev = run.times[i];
             const tNext = run.times[i + 1];
             if (step === undefined || tPrev === undefined || tNext === undefined) continue;
-            if (gridIndex(tNext, fps) !== gridIndex(tPrev, fps)) {
-              gridSteps.push({ size: step.size, frameLength: 60 / fps, allowed: step.allowed });
+            if (fpsList.some((fps) => gridIndex(tNext, fps) !== gridIndex(tPrev, fps))) {
+              gridSteps.push({ size: step.size, frameLength: 60 / maxFps, allowed: step.allowed });
               gridTimes.push(tNext);
             } else {
               otherSteps.push(step);
@@ -825,7 +885,7 @@ function collectJumps(
 
         if (gridCount > 0) {
           findings.push(
-            `${name} ${groupStr} jumps ${gridCount} ${gridCount === 1 ? "time" : "times"}, the largest ${formatNumber(gridLargest)}, the first at ${Math.round(gridFirstTime)} ms, ${passName} pass on the ${fps} fps grid`,
+            `${name} ${groupStr} jumps ${gridCount} ${gridCount === 1 ? "time" : "times"}, the largest ${formatNumber(gridLargest)}, the first at ${Math.round(gridFirstTime)} ms, ${passName} pass on the ${gridLabel} fps grid`,
           );
         }
         if (otherCount > 0) {

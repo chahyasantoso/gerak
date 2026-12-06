@@ -108,6 +108,20 @@ function derived<N>(t: number, start: Start, params: DerivedParams<N>, world: Wo
   return params.fn(...params.inputs.map((input) => world.poseOf(input, start.at + t)));
 }
 
+/** Input element ids when `move` is the engine's derived move, else `undefined`. */
+export function derivedInputs(move: unknown, params: unknown): readonly number[] | undefined {
+  if (move !== derived || typeof params !== "object" || params === null) return undefined;
+  const inputs: unknown = Reflect.get(params, "inputs");
+  if (!Array.isArray(inputs)) return undefined;
+  const ids: number[] = [];
+  for (const item of inputs) {
+    if (typeof item !== "object" || item === null) continue;
+    const id: unknown = Reflect.get(item, "id");
+    if (typeof id === "number") ids.push(id);
+  }
+  return ids;
+}
+
 function samePose(a: Pose, b: Pose): boolean {
   const names = Object.keys(a);
   if (names.length !== Object.keys(b).length) return false;

@@ -230,6 +230,8 @@ rethrown. Returns a function that stops it.
   move must. It runs in `main`; other runs on the derived element go in their own lanes. Empty `inputs` or an input
   from another engine throws a `RangeError`; a loop through another run (such as an input following the derived
   element) throws the engine's loop error. Remove a derived element before its inputs.
+- `derivedInputs(move, params)`: returns the input element ids when `move` is the engine's derived move, else
+  `undefined`.
 
 `engine.time()` is a read-only value of the engine clock's time in ms (`speed` 1000), the same object on every call,
 for a uniform that runs with time; a manual clock moves it. It cannot be a run's `time` or a lane's `weight`: passing
@@ -526,8 +528,9 @@ export default function motion({ engine, clock, node }) {
   the farthest the group gets from where it was first drawn in that stretch. A step where the element's `opacity`
   is below 0.05 on either frame is no jump outside `opacity`, and the keys in `limits[name].steps`
   (`{ "card": { "steps": ["z"] } }`) change in whole steps and are never jumps. A `stepped` run's keys are checked on
-  its own grid, so its steps are not jumps; a move that is fast on that grid (an `expoOut` or `backOut` over one or
-  two drawings) is still a jump and takes `steps` or a limit like any other.
+  its own grid, and an element derived from a stepped one is checked on its inputs' grids, so their steps are not jumps;
+  a move that is fast on that grid (an `expoOut` or `backOut` over one or two drawings) is still a jump and takes
+  `steps` or a limit like any other.
 - The check reads the module, not the page: the page shows this motion only when its events call these inputs
   with these numbers. `npx gerak check . index.html clicks.json --sheet sheet.png` with `frame` steps shows the
   page's looks and wiring.

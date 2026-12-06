@@ -1,5 +1,5 @@
 export { identity } from "./compose.ts";
-export { createEngine } from "./engine.ts";
+export { createEngine, derivedInputs } from "./engine.ts";
 export { createTimeline } from "./timeline.ts";
 export type { Timeline, TimelineOptions } from "./timeline.ts";
 export { createManualClock } from "./manual-clock.ts";
