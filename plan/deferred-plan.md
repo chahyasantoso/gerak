@@ -31,7 +31,7 @@ Built items keep their row; git and the pull request hold their spec. Build-next
 | D6 | `lensOf` with a view offset or film offset | `engine.md` (3D) | Limit |
 | D7 | A writer that throws; frame-rate parity for a run that throws | `engine.md` (Elements and runs) | Limit |
 | D8 | A value run that starts at the set that ends it rests at its start pose | `engine.md` (Values) | Limit |
-| D9 | Rigs and IK | `engine.md` (Moves) | Out |
+| D9 | Rigs and IK | `engine.md` (Moves) | Build next ([kite-plan.md](kite-plan.md)) |
 | D10 | Compositor hand-off (`ScrollTimeline`) | `engine.md` (Scroll) | Out |
 | D11 | Built-in MP4 and audio export | `engine.md` (`ffmpeg` command) | Out |
 | D12 | Ticks compose every live element, settled ones too | nowhere | Measure first |
@@ -67,8 +67,19 @@ Built items keep their row; git and the pull request hold their spec. Build-next
 | D42 | The Three.js reader keys an object by its Three.js id, which a loader assigns in arrival order | `engine.md` (3D, View) | Built (`E73`) |
 | D43 | A px point on a world plane under a tilted camera: `unproject3d` takes a depth along the view | `engine.md` (3D), `gerak` skill (3d reference) | Fact |
 | D44 | A run whose params follow a value, re-aimed when the layout changes | `engine.md` (Layout: containers, `run.change`) | On a brief |
+| D45 | Stepping a move on a frame grid ("on twos", 8 or 12 fps) under a smooth camera | plan only | Build next ([kite-plan.md](kite-plan.md)) |
+| D46 | A canvas scene with a camera: a writer whose flush draws the whole frame from all poses | plan only | Build next ([kite-plan.md](kite-plan.md)) |
+| D47 | `keyframes` eases each stop from rest, so chained stops kink in speed | plan only | Build next ([kite-plan.md](kite-plan.md)) |
+| D48 | A timed reel's module check: probes shift the slow pass, so `settledOff` misfires | plan only | Build next ([kite-plan.md](kite-plan.md)) |
+| D49 | A derived node (a pose made from other nodes' poses each tick) | plan only | Build next ([kite-plan.md](kite-plan.md)) |
+| D50 | `render --loop` with a looping timeline compares a frame with itself | plan only | Build next ([kite-plan.md](kite-plan.md)) |
+| D51 | Page tools on a canvas-heavy page: load-time canvas work runs in software | plan only | Build next ([kite-plan.md](kite-plan.md)) |
+| D52 | Crossings on any value, fired in the order they are passed, also on a smoothed value | plan only | Build next ([kite-plan.md](kite-plan.md)) |
+| D53 | An intended cut on an element the check would call a jump | plan only | Build next ([kite-plan.md](kite-plan.md)) |
+| D54 | A smoothed value that lands at once on a deliberate move | plan only | Build next ([kite-plan.md](kite-plan.md)) |
+| D55 | Lenis-like smooth scroll on a page of fixed layers is `engine.smooth` on the scroll value | `gerak` skill (scroll reference) names `engine.smooth` only | Build next ([kite-plan.md](kite-plan.md)) |
 
-Every plan named here is built; the items left wait on their trigger.
+`kite-plan.md` waits to be built; every other plan named here is built, and the items left wait on their trigger.
 
 ## From the reef site
 
@@ -83,6 +94,192 @@ the site's own job. Decisions by the owner, 2026-12-04.
 
 D40–D44 come from the Warm Batch cookie site (`C:\Data\dev\gerak-cookie`, `findings.md`), a rebuild of motion5's
 cookie piece on `gerak`: a Three.js scroll site with a jar builder. D41–D44 are the owner's, 2026-12-04.
+
+## From the kite reel
+
+D45–D51 come from the kite reel (`C:\Data\dev\kite-reel`, `findings.md`): a 30 s vertical Ukiyo-e reel drawn on one
+2D canvas, every pose from one motion module in a `createTimeline`, checked clean by `gerak check` and
+`gerak render --verify`, with no change to `gerak`. It also meets D9's trigger a second time (below). D52–D55 come
+from its scroll page (a picture-book retelling with a smoothed scroll). The owner decided on 2026-12-06 to build
+D45–D55 and D9 now, triggers or not, in [kite-plan.md](kite-plan.md). Two of its findings need nothing from `gerak`:
+`gerak` counting in ms where the reel's page tools count in seconds (a one-line helper), and two cameras in one frame
+(each camera is a plain element).
+
+## Build next (kite plan)
+
+Each item below keeps its case and evidence; [kite-plan.md](kite-plan.md) holds the decisions, invariants and tests.
+
+### D45: stepping a move on a frame grid
+
+The reel draws its figure on 8 fps and the kite's tail on 12 while the camera moves on every frame. It wraps moves in
+a 4-line `stepped(move, fps)` that asks the inner move at `start.at + t` rounded down to a global grid.
+
+- **Case for.** Stepped layers are how hand-drawn and print-styled animation reads; any 2D film meets it. The
+  combinator keeps every promise (60/30 fps parity is clean).
+- **Case against.** It is 4 lines a page can write; `limits[name].steps` already covers the check side.
+- **Catch found.** A stepped bob on an otherwise still element reads as position jumps, and naming `y` in `steps`
+  hides that element's real jumps too.
+- **Trigger.** A second film or page that steps a layer.
+
+Status:
+
+- [ ] Built in [kite-plan.md](kite-plan.md): `stepped` in `gerak/moves`, and the check reading the grid from the run.
+
+### D46: a canvas scene with a camera
+
+`createCanvasWriter` draws each node at its own transform from the canvas's top left, so a scene with a camera,
+cached layers and offscreen passes cannot use it. A 5-line custom writer (`write` keeps poses by name, `flush` draws
+the frame from all of them) did the whole reel, with every pose still checked.
+
+- **Case for.** The pattern is not documented, and the next canvas film reaches for `createCanvasWriter` first.
+- **Case against.** It is 5 lines over the documented `Writer` interface.
+- **Trigger.** None needed for the docs; a `createSceneWriter(draw)` export on a second such film.
+
+Status:
+
+- [ ] `engine.md` states the pattern (Particles, "When a particle is the wrong tool").
+
+### D47: `keyframes` eases each stop from rest
+
+Each segment's ease runs from its own stop to the next, so a stop in the middle of a continuous move stops and
+restarts its speed. The reel works around it with one segment per run and `springTo` hand-offs.
+
+- **Case for.** A camera through several points is a common need; a smooth (C1) option through the stops saves the
+  workaround.
+- **Case against.** Hand-offs between runs are gerak's own model, and they work.
+- **Trigger.** A second motion that needs speed carried through a stop.
+- **Met** (kite reel revision 1, 2026-12-05): the camera's zoom through four points needed it; the reel wrote a
+  monotone cubic as a custom `ease` (about 15 lines). Also met there: overlapping fades on one element cannot share
+  one `keyframes` run; one run per property is the answer, worth a line in engine.md.
+
+Status:
+
+- [ ] `engine.md` (Moves, `keyframes`) says each stop's ease starts from rest.
+- [ ] Built in [kite-plan.md](kite-plan.md): `keyframes` with `smooth: true`.
+
+### D48: a timed reel's module check
+
+With `probe` steps in a reel's script, the slow pass waits for rest before each step, so later steps land at other
+scene times and `settledOff` reports elements that are fine. One `call` and `settle` past the film's length is clean.
+
+- **Trigger.** None needed for the docs.
+
+Status:
+
+- [ ] The `gerak-check` skill gives the reel recipe.
+
+### D49: a derived node
+
+The kite string joins the girl's hand (out of her rig) to the kite's tow point; its ends are drawn outside the
+poses, so `check` cannot see them. `derive([a, b], (pa, pb) => pose)`, evaluated after its inputs each tick, would
+make it a node.
+
+- **Case against.** With D9 the hand becomes a node and most of this goes.
+- **Trigger.** Decided with D9.
+
+Status:
+
+- [ ] Built in [kite-plan.md](kite-plan.md), before the rig, which makes its joints from it.
+
+### D50: `render --loop` with a looping timeline
+
+With `createTimeline({ loop: true })` the frame at `ms` is scene time 0, so `--loop`'s byte check of frame 0
+against the last frame passes by construction. The seam that matters is the last frame before `ms` against frame 0.
+
+- **Trigger.** None needed to document it; a pose comparison across the seam on a second looping reel.
+
+Status:
+
+- [ ] Built in [kite-plan.md](kite-plan.md): poses compared across the seam, and `engine.md` says so.
+
+### D51: page tools on a canvas-heavy page
+
+The reel's page builds 29 full-sheet 2D canvases at load. Under `render` (software canvas) that took over 10 s and
+the render stopped at frame 0; `ready()` gives up after 15 s, so it cannot cover it. The page's fix: one blur
+instead of one per stroke, and blocks built in steps that yield. Also, `npm i -D playwright-core`, as the tools'
+message says, installed a version with no browser on the machine.
+
+- **Trigger.** None needed for the docs.
+
+Status:
+
+- [ ] `engine.md` says the page tools draw 2D canvas in software too; the missing-tool message names the browser.
+
+### D52: crossings on any value, for a checkable scroll module (kite reel step 8, 2026-12-05)
+
+The reel's scroll page keeps its motion in a module for `gerak check`, so the module owns the scroll value
+(`engine.value`) and the page calls a `scroll(share)` input. `scrollValue` makes its own value in the page, so it
+cannot feed the module, and `scroll.cross` exists only on it. The page wrote the share itself (about 3 lines) and
+the module wrote its own crossing loop (about 8 lines: points passed forward start clock runs, passed back release
+their lane).
+
+- **Case for.** The module pattern and the scroll helpers are both documented and do not meet; every checked scroll
+  page writes this. `value.cross(at, fn)` on any engine value, or `scrollValue(engine, { value })` that sets a value
+  the module made, closes it.
+- **Case against.** It is about 11 lines.
+- **Trigger.** A second checked scroll page.
+- **Two more needs** (kite page revisions, 2026-12-06):
+  - **Order.** One scroll event can pass several points at once (a fast flick, a jump). They must fire in the order
+    the reader passes them: ascending going forward, descending going back. `scrollValue` fires its crossings in the
+    order they were added, so a page that adds them out of order gets a reveal and its undo in the wrong order. The
+    kite page reverses its list when scrolling up.
+  - **On a smoothed value.** With `engine.smooth(scroll)` the picture lands about 0.7 s after the scrollbar stops. A
+    reveal fired on the raw scroll starts while the frame is still gliding in; fired on the smoothed value, it starts
+    as the frame lands. A smoothed value moves with no `set`, so its crossings are found per tick.
+
+Status:
+
+- [ ] Built in [kite-plan.md](kite-plan.md).
+
+### D53: an intended cut (kite reel step 8, 2026-12-05)
+
+"Read again" snaps the scroll to the top under a full-screen picture: the frames jump 800 px where no one sees them.
+The check flags it, as it must from poses alone; the only answer was naming `y` in `limits[name].steps`, which also
+hides any real jump of those frames.
+
+- **Case for.** Cuts under a cover (a page reset, a film cut, a swap behind a wipe) are deliberate, and the check
+  could be told at the call: `run(..., { cut: true })`, or a `cut(element)` call the check reads as a non-jump at that
+  time only.
+- **Case against.** `steps` covers it at a cost; a cover can also be made with `opacity` 0, which the check already
+  honours.
+- **Trigger.** A second page or film that needs a cut on an element that is not at opacity 0.
+
+Status:
+
+- [ ] Built in [kite-plan.md](kite-plan.md), with D54 as one feature.
+
+### D54: a smoothed value that lands at once on a deliberate move (kite reel revision, 2026-12-06)
+
+The page smooths its scroll (`engine.smooth(scroll)`) for a Lenis-like glide. "Read again" puts the scroll back to 0
+on purpose; the smoothed value springs back through the whole book (about 0.7 s) instead of landing there. It runs
+under a full-window picture, so it is unseen, but every scrubbed element passes through every pose on the way, and
+the check flagged the mist flicking through both page turns in a frame. The page holds the mist clear in its Read
+again lane; there is no way to say "this set is a jump".
+
+- **Case for.** Smoothed scroll plus a programmatic jump (back to top, a table of contents, an anchor link) is
+  common, and D53's cut is the same need on a value instead of an element. `value.set(v, { jump: true })`, which
+  its smoothed followers land on at once (speed 0), or `smooth.snap()`, closes it.
+- **Case against.** A cover hides it here, and lanes can hold whatever must not pass through.
+- **Trigger.** A smoothed scroll with a jump that is not under a cover (an anchor link on a visible page).
+
+Status:
+
+- [ ] Built in [kite-plan.md](kite-plan.md), with D53 as one feature.
+
+### D55: Lenis-like smooth scroll is `engine.smooth` (kite page revision, 2026-12-06)
+
+The owner asked for a smooth scroll "like Lenis". On a page whose layers are all fixed and drawn from poses,
+`engine.smooth(scroll, { stiffness: 90, damping: 19 })` on the scroll value is the whole effect: every scrubbed
+element follows the smoothed value, and the native scrollbar and wheel stay. No library was needed. The scroll
+reference names `engine.smooth`, but not as the answer to "smooth scroll", so an agent reaches for Lenis first.
+
+- **Trigger.** None needed for the docs.
+
+Status:
+
+- [ ] The `gerak` skill's scroll reference has the row: smooth scroll like Lenis on fixed layers is `engine.smooth`,
+      with critical damping (`damping` = 2·√`stiffness`) and the case it does not cover (a page whose own content
+      scrolls natively).
 
 ## On a brief
 
@@ -282,6 +479,9 @@ Status:
   writer routed beside `createThreeWriter` (193 lines), and a spine bent along a path by sampling `along` at `t + lead`
   and `t - lag` (35 lines). It replays the same over 558 frames, so a site-side rig keeps `gerak`'s promises.
   Stays *Out* until a second brief needs a rig (owner, 2026-12-04); the shared-renderer piece is D27.
+- **Met a second time** (kite reel, 2026-12-05, for the owner to decide). A 2D girl whose arm lets out a kite
+  string: a hand-written forward chain (hip, lean, shoulder, elbow, hand) in the drawing code, five pose keys driving
+  it. The hand is where the string starts, an IK target by nature, and is outside the poses (D49).
 - **Shape when built** (owner, 2026-12-04): an add-on entry point, `gerak/rig`, the way `gerak/three` is one; it costs
   nothing unless imported and needs no registration. A rig keeps the promises: solved from rest each frame, it seeks
   and replays.
@@ -290,6 +490,8 @@ Status:
 
 - [x] `engine.md` says rigs are not covered.
 - [x] Decided: one rig (the octopus) is not enough; built on the second.
+- [ ] Built in [kite-plan.md](kite-plan.md) (owner, 2026-12-06), with D49; `engine.md` then says what `gerak/rig`
+      covers.
 
 ### D10: compositor hand-off (`ScrollTimeline`)
 
