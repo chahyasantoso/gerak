@@ -17,7 +17,7 @@ otherwise write them itself:
 Every item comes from the kite reel and its page (`C:\Data\dev\kite-reel`, `findings.md` 1–13). Each was written
 there by hand in 4 to 15 lines, or worked around, with no change to `gerak`. The backlog entries are D9 and D45–D55 in
 `deferred-plan.md`, which keeps each case and its evidence. The owner decided on 2026-12-06 to build all of them now,
-whether or not their triggers are met.
+whether or not their triggers are met, and to add D3 (sideways scroll), which galleries and carousels need.
 
 ## Decisions
 
@@ -80,7 +80,7 @@ whether or not their triggers are met.
   - A jump of the same element off the grid, or of a key the stepped run does not write, is still a jump.
   - This replaces `limits[name].steps` for stepped layers. `steps` stays for everything else.
 
-### Batch K3: values (D52, D53 + D54)
+### Batch K3: values and scroll (D52, D53 + D54, D3)
 
 - **`engine.cross(signal, at, listener)`.** It returns an unsubscribe.
   - **On a `Value`,** it fires inside `set`, after the value has changed.
@@ -99,6 +99,11 @@ whether or not their triggers are met.
     tick, for marked elements only.
   - A run started on a value set with `jump` begins from rest.
   - An unmarked jump in the same tick, on another element, is still reported.
+- **Sideways scroll (D3, owner 2026-12-06: galleries and carousels are common).**
+  - `scrollValue(engine, { axis: "x" })` reads horizontal scroll of the page, a container or a section, the way it
+    reads vertical scroll. The default stays `"y"`.
+  - `pass`, `pin` and `cross` work the same way on either axis.
+  - `gerak check` gets a sideways scroll step, so a sideways page can be swept like a vertical one.
 
 ### Batch K4: a looping reel's seam (D50)
 
@@ -135,15 +140,16 @@ whether or not their triggers are met.
 | E76 | `stepped` returns the inner move's pose at the grid time at or below `start.at + t`. Two stepped runs at one `fps` step on the same ticks. The motion check reports no jump for a grid step of a key a stepped run writes, and still reports an off-grid jump of the same element, and a jump of another key. | `moves` (stepped), `tools` (motion) | `stepped.test.ts`, `motion.test.ts` |
 | E77 | `engine.cross` fires once per pass, in the direction passed. One set or tick that passes several points fires them in the order passed. A smoothed signal's crossing fires in the tick its sampled value passes. `scrollValue`'s `cross` goes through it. | `core` (cross) | `cross.test.ts`, `scroll-browser.test.ts` |
 | E78 | After `set(v, { jump: true })`, every smoothed follower reads `v` at speed 0 in that tick. `cut()` and `jump` mark that tick for the elements they move. Neither check reports a marked jump, and both still report an unmarked jump in the same tick. | `core` (value, element), `tools` (jumps) | `smooth.test.ts`, `motion.test.ts`, `check-browser.test.ts` |
-| E79 | `render --loop` on a looping timeline compares poses across the seam under `jumpsIn`, and fails on a seam jump it is given. On a timeline that does not loop, it keeps the byte check. | `tools` (render) | `render-browser.test.ts` |
-| E80 | A derived element's pose in a tick is its function of its inputs' poses in that same tick. A cycle throws when made. Seek and replay give the same derived poses. | `core` (derive) | `derive.test.ts` |
-| E81 | A rig's joints solve from rest each frame. The same driving poses give the same joints, whatever the order of seeks. A reachable IK target is met within 1e-6 of a length unit. An unreachable one leaves the chain straight toward it. | `rig` | `rig.test.ts` |
+| E79 | `scrollValue` with `axis: "x"` gives the same value, `pass`, `pin` and crossings for a sideways page, container or section as `"y"` gives for the same layout turned upright. A `check` sideways scroll step sweeps it clean. | `dom` (scroll), `tools` (page) | `scroll-browser.test.ts`, `scroll-steps-browser.test.ts` |
+| E80 | `render --loop` on a looping timeline compares poses across the seam under `jumpsIn`, and fails on a seam jump it is given. On a timeline that does not loop, it keeps the byte check. | `tools` (render) | `render-browser.test.ts` |
+| E81 | A derived element's pose in a tick is its function of its inputs' poses in that same tick. A cycle throws when made. Seek and replay give the same derived poses. | `core` (derive) | `derive.test.ts` |
+| E82 | A rig's joints solve from rest each frame. The same driving poses give the same joints, whatever the order of seeks. A reachable IK target is met within 1e-6 of a length unit. An unreachable one leaves the chain straight toward it. | `rig` | `rig.test.ts` |
 
 ## Status
 
 - [ ] K1: docs and skills (D46, D47 doc, D48, D51, D55, finding 11); E74.
 - [ ] K2: `keyframes` `smooth`, `stepped` and the check reading its grid (D47, D45); E75, E76.
-- [ ] K3: `engine.cross`; `jump` and `cut` (D52, D53, D54); E77, E78.
-- [ ] K4: `render --loop` on a looping timeline (D50); E79.
-- [ ] K5: `engine.derive` and `gerak/rig` (D49, D9); E80, E81.
+- [ ] K3: `engine.cross`; `jump` and `cut`; sideways `scrollValue` (D52, D53, D54, D3); E77, E78, E79.
+- [ ] K4: `render --loop` on a looping timeline (D50); E80.
+- [ ] K5: `engine.derive` and `gerak/rig` (D49, D9); E81, E82.
 - [ ] Each code batch passes on a scratch copy of the kite reel, as Decisions says.

@@ -25,7 +25,7 @@ Built items keep their row; git and the pull request hold their spec. Build-next
 | --- | --- | --- | --- |
 | D1 | 3D transforms on DOM elements (`rotateX`, `rotateY`, `depth`, `perspective`) | `engine.md` (Pose) | Built ([PR #11](https://github.com/chahyasantoso/gerak/pull/11), `E43`) |
 | D2 | Physics between elements (Gap 8) | `engine.md` (Moves) | On a brief |
-| D3 | Horizontal scroll in `scrollValue` | `engine.md` ("vertical only") | On a brief |
+| D3 | Horizontal scroll in `scrollValue` | `engine.md` ("vertical only") | Build next ([kite-plan.md](kite-plan.md)) |
 | D4 | `remove` at a scene time in a timeline | `engine.md` (Timeline) | On a brief |
 | D5 | `place` and `relayout` under a scaled or rotated ancestor | `engine.md` (Ancestor limit) | Limit |
 | D6 | `lensOf` with a view offset or film offset | `engine.md` (3D) | Limit |
@@ -317,7 +317,7 @@ Status:
 Status:
 
 - [x] `engine.md` states "vertical only".
-- [ ] Built when a brief needs it.
+- [ ] Built in [kite-plan.md](kite-plan.md), batch K3 (owner, 2026-12-06: galleries and carousels are common).
 
 ### D4: `remove` at a scene time in a timeline
 
