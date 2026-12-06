@@ -6,7 +6,8 @@ import type { SpanBox } from "./frames.ts";
 import { jumpsIn, type JumpStep } from "./jumps.ts";
 import type { Browser, CDPSession, Page } from "playwright-core";
 import { DEFAULT_STALL, guardTab, type Guard, type Position } from "./stall.ts";
-import { HIDDEN_OPACITY, READERS } from "../core/reader.ts";
+import { HIDDEN_OPACITY, READERS, TIMELINES } from "../core/reader.ts";
+import type { Pose } from "../core/types.ts";
 
 export type Step =
   | { readonly kind: "click"; readonly selector: string; readonly after: number }
@@ -1309,6 +1310,58 @@ async function captureFrame(
   throw new Error("gerak: browser produced no screenshot for frame");
 }
 
+/** One registered timeline's state read from the page at a rendered frame. */
+export interface TimelineRead {
+  readonly loop: boolean;
+  readonly ms: number;
+  readonly poses: Record<string, Pose>;
+}
+
+function toPose(value: unknown): Pose | undefined {
+  if (!isRecord(value)) return undefined;
+  const pose: Pose = {};
+  for (const [key, entry] of Object.entries(value)) {
+    if (typeof entry === "number" && Number.isFinite(entry)) pose[key] = entry;
+  }
+  return pose;
+}
+
+function toTimelineReads(value: unknown): TimelineRead[] {
+  if (!Array.isArray(value)) return [];
+  const out: TimelineRead[] = [];
+  for (const entry of value) {
+    if (!isRecord(entry)) continue;
+    const { loop, ms, poses } = entry;
+    if (typeof loop !== "boolean" || typeof ms !== "number" || !isRecord(poses)) continue;
+    const readPoses: Record<string, Pose> = {};
+    for (const [key, rawPose] of Object.entries(poses)) {
+      const pose = toPose(rawPose);
+      if (pose !== undefined) readPoses[key] = pose;
+    }
+    out.push({ loop, ms, poses: readPoses });
+  }
+  return out;
+}
+
+async function readTimelines(page: Page): Promise<readonly TimelineRead[]> {
+  const raw: unknown = await page.evaluate((key) => {
+    const list: unknown = Reflect.get(globalThis, key);
+    if (!Array.isArray(list)) return [];
+    const out: { loop: boolean; ms: number; poses: unknown }[] = [];
+    for (const entry of list) {
+      if (typeof entry !== "object" || entry === null) continue;
+      const loop: unknown = Reflect.get(entry, "loop");
+      const ms: unknown = Reflect.get(entry, "ms");
+      const posesFn: unknown = Reflect.get(entry, "poses");
+      if (typeof loop !== "boolean" || typeof ms !== "number" || typeof posesFn !== "function")
+        continue;
+      out.push({ loop, ms, poses: Reflect.apply(posesFn, entry, []) });
+    }
+    return out;
+  }, TIMELINES);
+  return toTimelineReads(raw);
+}
+
 /** Draws the page on virtual time at `fps` for `ms`, handing each frame's screenshot to `keep`. */
 export async function render(
   browser: Browser,
@@ -1320,9 +1373,14 @@ export async function render(
     readonly height: number;
     readonly readyTimeoutMs?: number;
     readonly stall?: number;
+    readonly posesAt?: ReadonlySet<number>;
   },
   keep: (index: number, png: Buffer) => Promise<void>,
-): Promise<{ readonly frames: number; readonly errors: readonly string[] }> {
+): Promise<{
+  readonly frames: number;
+  readonly errors: readonly string[];
+  readonly poses: Map<number, readonly TimelineRead[]>;
+}> {
   const { page, guard } = await guardTab(
     browser,
     () => browser.newPage({ viewport: { width: options.width, height: options.height } }),
@@ -1330,6 +1388,7 @@ export async function render(
     options.stall,
   );
   const errors: string[] = [];
+  const poses = new Map<number, readonly TimelineRead[]>();
   page.on("pageerror", (error) => errors.push(String(error)));
   try {
     await page.addInitScript(VIRTUAL_TIME);
@@ -1346,10 +1405,12 @@ export async function render(
       await guard.call(() => callPage(page, "__gerakTime", [ms, true]));
       const png = await guard.call(() => captureFrame(cdp, 1000 + ms, interval, previous));
       previous = png;
+      if (options.posesAt?.has(index) === true)
+        poses.set(index, await guard.call(() => readTimelines(page)));
       await keep(index, png);
     }
     await guard.call(() => page.evaluate(() => new Promise((resolve) => setTimeout(resolve, 0))));
-    return { frames: count, errors };
+    return { frames: count, errors, poses };
   } finally {
     await guard.close();
   }

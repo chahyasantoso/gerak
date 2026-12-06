@@ -594,7 +594,7 @@ function groupDistance(group: KeyGroup, a: Pose, b: Pose, stepKeys: ReadonlySet<
   }
 }
 
-function groupsInPoses(poses: readonly Pose[], stepKeys: ReadonlySet<string>): string[] {
+export function groupsInPoses(poses: readonly Pose[], stepKeys: ReadonlySet<string>): string[] {
   const groups = new Set<string>();
   for (const pose of poses)
     for (const key of Object.keys(pose))

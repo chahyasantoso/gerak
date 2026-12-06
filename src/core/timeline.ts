@@ -1,7 +1,8 @@
 import { clamp, wrap } from "../moves/math/numbers.ts";
 import { createEngine } from "./engine.ts";
 import { createManualClock, type ManualClock } from "./manual-clock.ts";
-import type { Clock, Engine, Writer } from "./types.ts";
+import { registerTimeline } from "./reader.ts";
+import type { Clock, Engine, Pose, Writer } from "./types.ts";
 
 /** Options for `createTimeline`: a page clock, writer, scene duration in ms, optional loop, and scene builder. */
 export interface TimelineOptions<N> {
@@ -23,6 +24,16 @@ export interface Timeline {
   onTime(listener: (time: number) => void): () => void;
 }
 
+function nodeLabel(node: unknown): string {
+  if (typeof node === "object" && node !== null) {
+    const id: unknown = Reflect.get(node, "id");
+    if (typeof id === "string" && id.length > 0) return id;
+    const name: unknown = Reflect.get(node, "name");
+    if (typeof name === "string" && name.length > 0) return name;
+  }
+  return "node";
+}
+
 /** Plays, loops and seeks a scene built once per forward pass on a manual clock. */
 export function createTimeline<N>(options: TimelineOptions<N>): Timeline {
   const { clock, writer, ms, build } = options;
@@ -32,6 +43,7 @@ export function createTimeline<N>(options: TimelineOptions<N>): Timeline {
 
   let sceneClock: ManualClock | undefined;
   let written = new Set<N>();
+  let lastPoses = new Map<N, Pose>();
   let showDirty = false;
   let time = 0;
   let playing = false;
@@ -49,7 +61,10 @@ export function createTimeline<N>(options: TimelineOptions<N>): Timeline {
   const show = (target: number): void => {
     const rebuild = sceneClock === undefined || target < sceneClock.now();
     const previous = rebuild ? written : undefined;
-    if (rebuild) written = new Set<N>();
+    if (rebuild) {
+      written = new Set<N>();
+      lastPoses = new Map<N, Pose>();
+    }
     showDirty = false;
     try {
       if (rebuild) {
@@ -58,11 +73,13 @@ export function createTimeline<N>(options: TimelineOptions<N>): Timeline {
         const buildWriter: Writer<N> = {
           write: (node, pose) => {
             written.add(node);
+            lastPoses.set(node, { ...pose });
             showDirty = true;
             writer.write(node, pose);
           },
           detach: (node) => {
             written.delete(node);
+            lastPoses.delete(node);
             previous?.delete(node);
             showDirty = true;
             writer.detach(node);
@@ -112,7 +129,20 @@ export function createTimeline<N>(options: TimelineOptions<N>): Timeline {
     show(loop ? wrap(raw, ms) : raw);
   };
 
+  const poses = (): Record<string, Pose> => {
+    const counts = new Map<string, number>();
+    const out: Record<string, Pose> = {};
+    for (const [node, pose] of lastPoses) {
+      const label = nodeLabel(node);
+      const count = (counts.get(label) ?? 0) + 1;
+      counts.set(label, count);
+      out[`${label}#${count}`] = { ...pose };
+    }
+    return out;
+  };
+
   show(0);
+  registerTimeline({ ms, loop, poses });
 
   return {
     get ms() {

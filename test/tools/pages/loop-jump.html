@@ -1,0 +1,39 @@
+<!doctype html>
+<html>
+  <head>
+    <style>
+      body {
+        margin: 0;
+        background: #fff;
+      }
+      #dot {
+        position: absolute;
+        left: 20px;
+        top: 20px;
+        width: 30px;
+        height: 30px;
+        border-radius: 50%;
+        background: #dc2626;
+      }
+    </style>
+  </head>
+  <body>
+    <div id="dot"></div>
+    <script type="module">
+      import { createTimeline } from "/dist/core/index.js";
+      import { createDomWriter, createFrameClock } from "/dist/dom/index.js";
+      import { easeTo } from "/dist/moves/index.js";
+      const timeline = createTimeline({
+        clock: createFrameClock(),
+        writer: createDomWriter(),
+        ms: 300,
+        loop: true,
+        build: (engine) => {
+          const dot = engine.element(document.getElementById("dot"), { x: 0 });
+          dot.run(easeTo, { to: { x: 300 }, ms: 300 }, { at: 0 });
+        },
+      });
+      timeline.play();
+    </script>
+  </body>
+</html>

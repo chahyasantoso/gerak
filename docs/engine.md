@@ -624,8 +624,10 @@ check is enough: write no other browser test.
   with `frame` steps.
 - **A reel:** `npx gerak render . index.html --ms 3000 --fps 30 --size 640x360 --out frames --verify --sheet sheet.png`
   writes `frame-00000.png` and on, `ms * fps / 1000 + 1` frames, on virtual time, prints JSON and exits 0 when
-  `"clean": true` (no page errors, and `--verify` confirms a second pass produces the same bytes). `--loop` checks
-  that at least two frames rendered and frame 0 matches the final frame byte-for-byte. `--sheet` writes a
+  `"clean": true` (no page errors, and `--verify` confirms a second pass produces the same bytes). `--loop` compares
+  poses across the seam under the jump rule when the page registers a looping timeline (`seam: "poses"`), and
+  otherwise checks that at least two frames rendered and frame 0 matches the final frame byte for byte
+  (`seam: "bytes"`). `--sheet` writes a
   labelled contact sheet of up to 9 sampled frames into one PNG. Defaults: 1000 ms, 30 fps, 1280x720, `frames`.
   `ffmpeg` reads `frames/frame-%05d.png` as an image sequence at `-framerate <fps>`, with an audio file as a second `-i`
   input.

@@ -21,6 +21,7 @@ import {
   type Session,
   type Shot,
   type Step,
+  type TimelineRead,
   type Viewport,
 } from "./page.ts";
 import { coverageOf } from "./coverage.ts";
@@ -28,8 +29,11 @@ import { drawnDiffersIn } from "./drawn.ts";
 import { findingOf, rounded, type Finding, type Pass } from "./finding.ts";
 import { spanCosts, type SpanCost } from "./frames.ts";
 import { heldOverTextIn } from "./held.ts";
+import { jumpsIn } from "./jumps.ts";
+import { buildMotionJumpSteps, groupsInPoses } from "./motion.ts";
 import { serve, type Served } from "./serve.ts";
 import { StallError } from "./stall.ts";
+import type { Pose } from "../core/types.ts";
 import type { Browser } from "playwright-core";
 
 function isRecord(value: unknown): value is Record<string, unknown> {
@@ -657,8 +661,57 @@ export interface RenderReport {
   readonly verified: boolean;
   readonly same: boolean;
   readonly looped?: boolean;
+  readonly seam?: "poses" | "bytes";
   readonly differences: readonly string[];
   readonly sheet?: string;
+}
+
+function seamFindings(
+  posesByFrame: ReadonlyMap<number, readonly TimelineRead[]>,
+  lastBelowMs: number,
+): string[] {
+  if (lastBelowMs < 5) return ["loop check requires at least 6 frames below ms"];
+  const indices = [lastBelowMs - 2, lastBelowMs - 1, lastBelowMs, 0, 1, 2];
+  const frameReads = indices.map((i) => posesByFrame.get(i) ?? []);
+  const firstFrame = frameReads[0] ?? [];
+  const loopingIndices: number[] = [];
+  for (let i = 0; i < firstFrame.length; i += 1) {
+    if (firstFrame[i]?.loop === true) loopingIndices.push(i);
+  }
+  const findings: string[] = [];
+  const emptySteps = new Set<string>();
+  const prefix = loopingIndices.length > 1;
+  loopingIndices.forEach((timelineIndex, loopOrder) => {
+    const snapshots = frameReads.map((list) => list[timelineIndex]?.poses);
+    const base = snapshots[0];
+    if (base === undefined) return;
+    for (const key of Object.keys(base)) {
+      const sixPoses: Pose[] = [];
+      let presentInAll = true;
+      for (const snap of snapshots) {
+        const pose = snap?.[key];
+        if (pose === undefined) {
+          presentInAll = false;
+          break;
+        }
+        sixPoses.push(pose);
+      }
+      if (!presentInAll) continue;
+      for (const group of groupsInPoses(sixPoses, emptySteps)) {
+        const steps = buildMotionJumpSteps(sixPoses, group, { stepKeys: emptySteps });
+        if (jumpsIn(steps).includes(2)) {
+          const seamStep = steps[2];
+          if (seamStep === undefined) continue;
+          const size = Number(seamStep.size.toFixed(2)).toString();
+          const label = prefix ? `t${loopOrder}:${key}` : key;
+          findings.push(
+            `${label} ${group} jumps at the loop seam, ${size} (frame ${lastBelowMs} to frame 0)`,
+          );
+        }
+      }
+    }
+  });
+  return findings;
 }
 
 function sampleIndices(count: number, max = 9): Set<number> {
@@ -696,18 +749,29 @@ export async function renderPage(
       const hashes: string[] = [];
       const verified = options.verify === true;
       const checkLoop = options.loop === true;
+      const lastBelowMs = Math.ceil((options.ms * options.fps) / 1000) - 1;
+      const posesAt = checkLoop
+        ? lastBelowMs >= 5
+          ? new Set([0, 1, 2, lastBelowMs - 2, lastBelowMs - 1, lastBelowMs])
+          : new Set([0])
+        : undefined;
       let firstHash: string | undefined;
       let lastHash: string | undefined;
-      const first = await render(browser, url, options, async (index, png) => {
-        const needsHash = verified || (checkLoop && (index === 0 || index === count - 1));
-        const hash = needsHash ? createHash("sha256").update(png).digest("hex") : undefined;
-        if (verified && hash !== undefined) hashes.push(hash);
-        if (index === 0 && hash !== undefined) firstHash = hash;
-        if (index === count - 1 && hash !== undefined) lastHash = hash;
-        if (pickedSet.has(index))
-          picked.push({ index, ms: Math.round((index * 1000) / options.fps), png });
-        await writeFile(join(options.out, `frame-${String(index).padStart(5, "0")}.png`), png);
-      });
+      const first = await render(
+        browser,
+        url,
+        posesAt === undefined ? options : { ...options, posesAt },
+        async (index, png) => {
+          const needsHash = verified || (checkLoop && (index === 0 || index === count - 1));
+          const hash = needsHash ? createHash("sha256").update(png).digest("hex") : undefined;
+          if (verified && hash !== undefined) hashes.push(hash);
+          if (index === 0 && hash !== undefined) firstHash = hash;
+          if (index === count - 1 && hash !== undefined) lastHash = hash;
+          if (pickedSet.has(index))
+            picked.push({ index, ms: Math.round((index * 1000) / options.fps), png });
+          await writeFile(join(options.out, `frame-${String(index).padStart(5, "0")}.png`), png);
+        },
+      );
       if (options.sheet !== undefined && picked.length > 0) {
         const sheetPng = await contactSheet(
           browser,
@@ -742,13 +806,27 @@ export async function renderPage(
       }
       const same = verifyDifferences.length === 0;
       const loopDifferences: string[] = [];
-      const looped = count >= 2 && firstHash !== undefined && firstHash === lastHash;
-      if (checkLoop && !looped) {
-        loopDifferences.push(
-          count < 2
-            ? "loop check requires at least 2 frames"
-            : `frame 0 and final frame ${count - 1} differed`,
+      let looped = false;
+      let seam: "poses" | "bytes" | undefined;
+      if (checkLoop) {
+        const hasLoopingTimeline = [...first.poses.values()].some((reads) =>
+          reads.some((entry) => entry.loop),
         );
+        if (hasLoopingTimeline) {
+          seam = "poses";
+          loopDifferences.push(...seamFindings(first.poses, lastBelowMs));
+          looped = loopDifferences.length === 0;
+        } else {
+          seam = "bytes";
+          looped = count >= 2 && firstHash !== undefined && firstHash === lastHash;
+          if (!looped) {
+            loopDifferences.push(
+              count < 2
+                ? "loop check requires at least 2 frames"
+                : `frame 0 and final frame ${count - 1} differed`,
+            );
+          }
+        }
       }
       const differences = [...verifyDifferences, ...loopDifferences];
       const clean = pageErrors.length === 0 && (!verified || same) && (!checkLoop || looped);
@@ -760,7 +838,10 @@ export async function renderPage(
         same,
         differences: differences.slice(0, 20),
       };
-      if (checkLoop) report.looped = looped;
+      if (checkLoop) {
+        report.looped = looped;
+        if (seam !== undefined) report.seam = seam;
+      }
       if (options.sheet !== undefined) report.sheet = options.sheet;
       return report;
     },
