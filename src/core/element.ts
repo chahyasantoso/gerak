@@ -60,7 +60,7 @@ export interface ElementState<N> {
   readonly rest: Pose;
   readonly lanes: LaneState<N>[];
   readonly exit: LaneState<N>;
-  removing: boolean;
+  removeAt: number | undefined;
   written: Pose | undefined;
 }
 

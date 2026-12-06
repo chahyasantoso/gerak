@@ -25,17 +25,17 @@ Built items keep their row; git and the pull request hold their spec. Build-next
 | --- | --- | --- | --- |
 | D1 | 3D transforms on DOM elements (`rotateX`, `rotateY`, `depth`, `perspective`) | `engine.md` (Pose) | Built ([PR #11](https://github.com/chahyasantoso/gerak/pull/11), `E43`) |
 | D2 | Physics between elements (Gap 8) | `engine.md` (Moves) | On a brief |
-| D3 | Horizontal scroll in `scrollValue` | `engine.md` ("vertical only") | Build next ([kite-plan.md](kite-plan.md)) |
-| D4 | `remove` at a scene time in a timeline | `engine.md` (Timeline) | Build next ([lifecycle-plan.md](lifecycle-plan.md)) |
+| D3 | Horizontal scroll in `scrollValue` | `engine.md` (Scroll, `axis`) | Built ([PR #30](https://github.com/chahyasantoso/gerak/pull/30), `E79`) |
+| D4 | `remove` at a scene time in a timeline | `engine.md` (Elements and runs, Timeline) | Built ([PR #34](https://github.com/chahyasantoso/gerak/pull/34), `E85`, `E86`) |
 | D5 | `place` and `relayout` under a scaled or rotated ancestor | `engine.md` (Ancestor limit) | Limit |
 | D6 | `lensOf` with a view offset or film offset | `engine.md` (3D) | Limit |
 | D7 | A writer that throws; frame-rate parity for a run that throws | `engine.md` (Elements and runs) | Limit |
 | D8 | A value run that starts at the set that ends it rests at its start pose | `engine.md` (Values) | Limit |
-| D9 | Rigs and IK | `engine.md` (Moves) | Build next ([kite-plan.md](kite-plan.md)) |
+| D9 | Rigs and IK | `engine.md` (Rigs) | Built ([PR #32](https://github.com/chahyasantoso/gerak/pull/32), `E82`) |
 | D10 | Compositor hand-off (`ScrollTimeline`) | `engine.md` (Scroll) | Out |
 | D11 | Built-in MP4 and audio export | `engine.md` (`ffmpeg` command) | Out |
 | D12 | Ticks compose every live element, settled ones too | nowhere | Measure first |
-| D13 | A removed element's entry waits in the start-time queue | nowhere | Measure first |
+| D13 | A removed element's entry waits in the start-time queue | nowhere | Built ([PR #34](https://github.com/chahyasantoso/gerak/pull/34), `E85`) |
 | D14 | `createTimeline` and `replay` sit in `core` and `tools`, not a player layer | nowhere | Out |
 | D15 | `gerak check` cannot follow Three.js objects | `engine.md` (3D, Checking a page) | Built ([PR #15](https://github.com/chahyasantoso/gerak/pull/15), `E46`) |
 | D16 | Agents hand-write 3D and input plumbing that gerak exports | `engine.md` (3D, Elements and runs, `arc`, every export's entry; `gerak docs`) | Built ([PR #17](https://github.com/chahyasantoso/gerak/pull/17), `E48`) |
@@ -58,7 +58,7 @@ Built items keep their row; git and the pull request hold their spec. Build-next
 | D33 | Agents do not find what `gerak` has: agent skills instead of one long document | `skills/`, `npx gerak skills` | Built ([skills-plan.md](skills-plan.md), `E69`); measured when the owner asks |
 | D34 | `check` passes motion that is smooth but wrong | `engine.md` (Checking a page) | Built ([PR #24](https://github.com/chahyasantoso/gerak/pull/24), `E60`–`E61`); `expect` on a brief |
 | D35 | The browser `check` sees only DOM boxes and `createThreeWriter` | `engine.md` (`registerReader`, Checking a page) | Built ([PR #24](https://github.com/chahyasantoso/gerak/pull/24), `E57`) |
-| D36 | A writer's reader stays registered for the page's life | plan only | Build next ([lifecycle-plan.md](lifecycle-plan.md)) |
+| D36 | A writer's reader stays registered for the page's life | `engine.md` (Pose, 3D, Particles) | Built ([PR #33](https://github.com/chahyasantoso/gerak/pull/33), `E83`, `E84`) |
 | D37 | A page that busy-waits on the frozen `performance.now()` hangs the page tools and leaves a renderer spinning | `engine.md` (Checking a page) | Built ([writers-plan.md](writers-plan.md), `E71`) |
 | D38 | A time value that pauses and resumes with its elapsed time kept | plan only | On a brief |
 | D39 | A motion module fed by `scrollValue` trails the scroll by one frame | `gerak` skill (scroll reference) | On a brief |
@@ -67,17 +67,17 @@ Built items keep their row; git and the pull request hold their spec. Build-next
 | D42 | The Three.js reader keys an object by its Three.js id, which a loader assigns in arrival order | `engine.md` (3D, View) | Built (`E73`) |
 | D43 | A px point on a world plane under a tilted camera: `unproject3d` takes a depth along the view | `engine.md` (3D), `gerak` skill (3d reference) | Fact |
 | D44 | A run whose params follow a value, re-aimed when the layout changes | `engine.md` (Layout: containers, `run.change`) | On a brief |
-| D45 | Stepping a move on a frame grid ("on twos", 8 or 12 fps) under a smooth camera | plan only | Build next ([kite-plan.md](kite-plan.md)) |
-| D46 | A canvas scene with a camera: a writer whose flush draws the whole frame from all poses | plan only | Build next ([kite-plan.md](kite-plan.md)) |
-| D47 | `keyframes` eases each stop from rest, so chained stops kink in speed | plan only | Build next ([kite-plan.md](kite-plan.md)) |
-| D48 | A timed reel's module check: probes shift the slow pass, so `settledOff` misfires | plan only | Build next ([kite-plan.md](kite-plan.md)) |
-| D49 | A derived node (a pose made from other nodes' poses each tick) | plan only | Build next ([kite-plan.md](kite-plan.md)) |
-| D50 | `render --loop` with a looping timeline compares a frame with itself | plan only | Build next ([kite-plan.md](kite-plan.md)) |
-| D51 | Page tools on a canvas-heavy page: load-time canvas work runs in software | plan only | Build next ([kite-plan.md](kite-plan.md)) |
-| D52 | Crossings on any value, fired in the order they are passed, also on a smoothed value | plan only | Build next ([kite-plan.md](kite-plan.md)) |
-| D53 | An intended cut on an element the check would call a jump | plan only | Build next ([kite-plan.md](kite-plan.md)) |
-| D54 | A smoothed value that lands at once on a deliberate move | plan only | Build next ([kite-plan.md](kite-plan.md)) |
-| D55 | Lenis-like smooth scroll on a page of fixed layers is `engine.smooth` on the scroll value | `gerak` skill (scroll reference) names `engine.smooth` only | Build next ([kite-plan.md](kite-plan.md)) |
+| D45 | Stepping a move on a frame grid ("on twos", 8 or 12 fps) under a smooth camera | `engine.md` (moves reference, `stepped`) | Built ([PR #29](https://github.com/chahyasantoso/gerak/pull/29), `E76`) |
+| D46 | A canvas scene with a camera: a writer whose flush draws the whole frame from all poses | `engine.md` (Particles) | Fact ([PR #28](https://github.com/chahyasantoso/gerak/pull/28)) |
+| D47 | `keyframes` eases each stop from rest, so chained stops kink in speed | `engine.md` (moves reference, `keyframes` `smooth`) | Built ([PR #29](https://github.com/chahyasantoso/gerak/pull/29), `E75`) |
+| D48 | A timed reel's module check: probes shift the slow pass, so `settledOff` misfires | `engine.md` (Checking the motion) | Fact ([PR #28](https://github.com/chahyasantoso/gerak/pull/28)) |
+| D49 | A derived node (a pose made from other nodes' poses each tick) | `engine.md` (Values, `derive`) | Built ([PR #32](https://github.com/chahyasantoso/gerak/pull/32), `E81`) |
+| D50 | `render --loop` with a looping timeline compares a frame with itself | `engine.md` (Checking a page) | Built ([PR #31](https://github.com/chahyasantoso/gerak/pull/31), `E80`) |
+| D51 | Page tools on a canvas-heavy page: load-time canvas work runs in software | `engine.md` (Checking a page) | Fact ([PR #28](https://github.com/chahyasantoso/gerak/pull/28)) |
+| D52 | Crossings on any value, fired in the order they are passed, also on a smoothed value | `engine.md` (Values, `engine.cross`) | Built ([PR #30](https://github.com/chahyasantoso/gerak/pull/30), `E77`) |
+| D53 | An intended cut on an element the check would call a jump | `engine.md` (Elements and runs, `element.cut()`) | Built ([PR #30](https://github.com/chahyasantoso/gerak/pull/30), `E78`) |
+| D54 | A smoothed value that lands at once on a deliberate move | `engine.md` (Values, `set(n, { jump: true })`) | Built ([PR #30](https://github.com/chahyasantoso/gerak/pull/30), `E78`) |
+| D55 | Lenis-like smooth scroll on a page of fixed layers is `engine.smooth` on the scroll value | `engine.md` (Values); `gerak` skill (scroll reference) | Fact ([PR #28](https://github.com/chahyasantoso/gerak/pull/28)) |
 
 `kite-plan.md` and then `lifecycle-plan.md` wait to be built; every other plan named here is built, and the items left wait on their trigger.
 
@@ -321,8 +321,7 @@ Status:
 
 ### D4: `remove` at a scene time in a timeline
 
-`remove` has no `at`, so in a timeline's `build` it takes the node out at scene time 0; an element leaves a scene by
-running to `opacity: 0` and stays in the page.
+`remove` had no `at`, so in a timeline's `build` it took the node out at scene time 0.
 
 - **Case for.** A long reel with many short-lived elements keeps every one in the DOM until the end.
 - **Case against.** Reels so far have tens of elements; particles, the case with hundreds, now draw on a canvas,
@@ -331,13 +330,13 @@ running to `opacity: 0` and stays in the page.
 
 Status:
 
-- [x] `engine.md` (Timeline) states it and the way to leave a scene.
-- [ ] Built in [lifecycle-plan.md](lifecycle-plan.md), batch L2 (owner, 2026-12-06).
+- [x] Built in [lifecycle-plan.md](lifecycle-plan.md), batch L2: `remove(..., { at })`; a timeline keeps a removed node's
+  place and `timeline.dispose()` frees it.
 
 ### D36: a writer's reader stays registered for the page's life
 
-`createDomWriter`, `createCanvasWriter` and `createThreeWriter` with `view` each register a reader on
-`globalThis`, and nothing removes it, so a page that drops a writer keeps its reader, the canvas or camera it
+`createDomWriter`, `createCanvasWriter` and `createThreeWriter` with `view` each registered a reader on
+`globalThis`, and nothing removed it, so a page that drops a writer keeps its reader, the canvas or camera it
 holds, and its reads in every `check` frame.
 
 - **Case for.** A page that rebuilds its engine (a route change, hot reload) keeps reading the old writers.
@@ -346,7 +345,8 @@ holds, and its reads in every `check` frame.
 
 Status:
 
-- [ ] Built in [lifecycle-plan.md](lifecycle-plan.md), batch L1 (owner, 2026-12-06): `dispose` frees the places a timeline keeps for D4, and the reader.
+- [x] Built in [lifecycle-plan.md](lifecycle-plan.md), batch L1: `Writer.dispose()` frees kept places and removes the
+  reader.
 
 ### D38: a time value that pauses and resumes
 
@@ -564,7 +564,7 @@ An element removed before its scheduled start keeps its entry until the clock pa
 
 Status:
 
-- [ ] Measured or fixed when such a page appears.
+- [x] Fixed in [lifecycle-plan.md](lifecycle-plan.md), batch L2: detaching an element drops its start-queue entries.
 
 ### D17: `gerak check` may report a jump when a sticky element unpins
 

@@ -1,0 +1,58 @@
+<!doctype html>
+<html>
+  <head>
+    <style>
+      body {
+        margin: 0;
+        background: #fff;
+      }
+      #row {
+        display: flex;
+        gap: 8px;
+        padding: 40px;
+      }
+      .box {
+        width: 24px;
+        height: 24px;
+        background: #2563eb;
+      }
+      #b {
+        background: #dc2626;
+      }
+      #c {
+        background: #16a34a;
+      }
+    </style>
+  </head>
+  <body>
+    <div id="row">
+      <div id="a" class="box"></div>
+      <div id="b" class="box"></div>
+      <div id="c" class="box"></div>
+    </div>
+    <script type="module">
+      import { createTimeline } from "/dist/core/index.js";
+      import { createDomWriter, createFrameClock } from "/dist/dom/index.js";
+      import { easeTo, oscillate } from "/dist/moves/index.js";
+      const elA = document.getElementById("a");
+      const elB = document.getElementById("b");
+      const elC = document.getElementById("c");
+      const timeline = createTimeline({
+        clock: createFrameClock(),
+        writer: createDomWriter(),
+        ms: 2000,
+        loop: true,
+        build: (engine) => {
+          const a = engine.element(elA, { x: 0, y: 0 });
+          const b = engine.element(elB, { x: 0, y: 0, opacity: 1 });
+          const c = engine.element(elC, { x: 0, y: 0 });
+          a.run(oscillate, { by: { y: 20 }, ms: 2000 }, { at: 0 });
+          c.run(oscillate, { by: { y: -20 }, ms: 2000 }, { at: 0 });
+          b.run(easeTo, { to: { x: 80 }, ms: 600 }, { at: 0 });
+          b.remove(easeTo, { to: { opacity: 0 }, ms: 300 }, { at: 1000 });
+        },
+      });
+      timeline.play();
+    </script>
+  </body>
+</html>

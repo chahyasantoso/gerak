@@ -22,6 +22,8 @@ export interface Timeline {
   pause(): void;
   seek(time: number): void;
   onTime(listener: (time: number) => void): () => void;
+  /** Stops playback, takes every kept node out for good and removes the timeline from the page's list. */
+  dispose(): void;
 }
 
 function nodeLabel(node: unknown): string {
@@ -55,11 +57,15 @@ export function createTimeline<N>(options: TimelineOptions<N>): Timeline {
 
   let sceneClock: ManualClock | undefined;
   let written = new Set<N>();
+  let order: N[] = [];
+  let seen = new Set<N>();
   let lastPoses = new Map<N, Pose>();
   let startCuts = new Set<N>();
+  const kept = new Set<N>();
   let showDirty = false;
   let time = 0;
   let playing = false;
+  let disposed = false;
   let scheduled = false;
   let anchorNow = 0;
   let anchorScene = 0;
@@ -76,6 +82,8 @@ export function createTimeline<N>(options: TimelineOptions<N>): Timeline {
     const previous = rebuild ? written : undefined;
     if (rebuild) {
       written = new Set<N>();
+      order = [];
+      seen = new Set<N>();
       lastPoses = new Map<N, Pose>();
       startCuts = new Set<N>();
     }
@@ -86,6 +94,11 @@ export function createTimeline<N>(options: TimelineOptions<N>): Timeline {
         sceneClock = nextClock;
         const buildWriter: Writer<N> = {
           write: (node, pose) => {
+            kept.delete(node);
+            if (!seen.has(node)) {
+              seen.add(node);
+              order.push(node);
+            }
             written.add(node);
             lastPoses.set(node, { ...pose });
             showDirty = true;
@@ -96,8 +109,9 @@ export function createTimeline<N>(options: TimelineOptions<N>): Timeline {
             lastPoses.delete(node);
             startCuts.delete(node);
             previous?.delete(node);
+            kept.add(node);
             showDirty = true;
-            writer.detach(node);
+            writer.detach(node, { keep: true });
           },
           cut: (node) => {
             if (nextClock.now() === 0) startCuts.add(node);
@@ -115,8 +129,9 @@ export function createTimeline<N>(options: TimelineOptions<N>): Timeline {
       if (previous !== undefined) {
         for (const node of previous) {
           if (!written.has(node)) {
+            kept.add(node);
             showDirty = true;
-            writer.detach(node);
+            writer.detach(node, { keep: true });
           }
         }
       }
@@ -137,7 +152,7 @@ export function createTimeline<N>(options: TimelineOptions<N>): Timeline {
 
   const onTick = (): void => {
     scheduled = false;
-    if (!playing) return;
+    if (disposed || !playing) return;
     const raw = anchorScene + (clock.now() - anchorNow);
     if (!loop && raw >= ms) {
       playing = false;
@@ -149,7 +164,7 @@ export function createTimeline<N>(options: TimelineOptions<N>): Timeline {
   };
 
   const poses = (): Record<string, Pose> => {
-    const labels = labelNodes(lastPoses.keys());
+    const labels = labelNodes(order);
     const out: Record<string, Pose> = {};
     for (const [node, pose] of lastPoses) {
       const key = labels.get(node);
@@ -159,7 +174,7 @@ export function createTimeline<N>(options: TimelineOptions<N>): Timeline {
   };
 
   const cuts = (): string[] => {
-    const labels = labelNodes(lastPoses.keys());
+    const labels = labelNodes(order);
     const out: string[] = [];
     for (const node of lastPoses.keys()) {
       if (!startCuts.has(node)) continue;
@@ -170,7 +185,7 @@ export function createTimeline<N>(options: TimelineOptions<N>): Timeline {
   };
 
   show(0);
-  registerTimeline({ ms, loop, poses, cuts });
+  const unregister = registerTimeline({ ms, loop, poses, cuts });
 
   return {
     get ms() {
@@ -183,6 +198,7 @@ export function createTimeline<N>(options: TimelineOptions<N>): Timeline {
       return playing;
     },
     play: () => {
+      if (disposed) throw new Error("gerak: timeline used after dispose");
       if (playing) return;
       if (!loop && time >= ms) show(0);
       playing = true;
@@ -192,10 +208,12 @@ export function createTimeline<N>(options: TimelineOptions<N>): Timeline {
       notify();
     },
     pause: () => {
+      if (disposed) return;
       playing = false;
       notify();
     },
     seek: (target: number) => {
+      if (disposed) throw new Error("gerak: timeline used after dispose");
       if (!Number.isFinite(target))
         throw new RangeError(`gerak: timeline seek time must be finite, got ${target}`);
       const clamped = clamp(target, 0, ms);
@@ -208,6 +226,17 @@ export function createTimeline<N>(options: TimelineOptions<N>): Timeline {
       return () => {
         listeners.delete(listener);
       };
+    },
+    dispose: () => {
+      if (disposed) return;
+      disposed = true;
+      playing = false;
+      const hadKept = kept.size > 0;
+      for (const node of kept) writer.detach(node);
+      kept.clear();
+      if (hadKept) writer.flush?.();
+      unregister();
+      listeners.clear();
     },
   };
 }
