@@ -137,7 +137,7 @@ the frame from all of them) did the whole reel, with every pose still checked.
 
 Status:
 
-- [ ] `engine.md` states the pattern (Particles, "When a particle is the wrong tool").
+- [x] `engine.md` states the pattern (Particles, "When a particle is the wrong tool").
 
 ### D47: `keyframes` eases each stop from rest
 
@@ -154,7 +154,7 @@ restarts its speed. The reel works around it with one segment per run and `sprin
 
 Status:
 
-- [ ] `engine.md` (Moves, `keyframes`) says each stop's ease starts from rest.
+- [x] `engine.md` (Moves, `keyframes`) says each stop's ease starts from rest.
 - [ ] Built in [kite-plan.md](kite-plan.md): `keyframes` with `smooth: true`.
 
 ### D48: a timed reel's module check
@@ -166,7 +166,7 @@ scene times and `settledOff` reports elements that are fine. One `call` and `set
 
 Status:
 
-- [ ] The `gerak-check` skill gives the reel recipe.
+- [x] The `gerak-check` skill gives the reel recipe.
 
 ### D49: a derived node
 
@@ -203,7 +203,7 @@ message says, installed a version with no browser on the machine.
 
 Status:
 
-- [ ] `engine.md` says the page tools draw 2D canvas in software too; the missing-tool message names the browser.
+- [x] `engine.md` says the page tools draw 2D canvas in software too; the missing-tool message names the browser.
 
 ### D52: crossings on any value, for a checkable scroll module (kite reel step 8, 2026-12-05)
 
@@ -277,7 +277,7 @@ reference names `engine.smooth`, but not as the answer to "smooth scroll", so an
 
 Status:
 
-- [ ] The `gerak` skill's scroll reference has the row: smooth scroll like Lenis on fixed layers is `engine.smooth`,
+- [x] The `gerak` skill's scroll reference has the row: smooth scroll like Lenis on fixed layers is `engine.smooth`,
       with critical damping (`damping` = 2·√`stiffness`) and the case it does not cover (a page whose own content
       scrolls natively).
 

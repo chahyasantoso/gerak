@@ -25,6 +25,7 @@ it.
 | A piecewise-linear map of the number | `keyframes` with stops from 0 to 1; wrap it in `scrub` only if a stop ends before 1 |
 | Something that fires once at a point | `scroll.cross(at, listener)`: one listener, called with "forward" or "back" |
 | Smooth, lagging scroll | `engine.smooth` on the value, once |
+| Smooth scroll like Lenis on a page whose layers are fixed and drawn from poses | `engine.smooth` on the scroll value: damping is critical at 2·√stiffness, `{ stiffness: 90, damping: 19 }` rests in about 0.7 s; does not cover a page whose own content scrolls natively |
 | A second section reading the same progress | the same smoothed signal, passed as its run's `{ time }` option |
 | A scroll-linked `clip-path` | a custom key: `createDomWriter({ custom })`, so the mask is a pose key |
 | Moving the page's own scroll (a scroll to top that can be interrupted) | a custom writer whose write calls `window.scrollTo`, fed by a run; `window.scrollY` is read-only |
@@ -44,6 +45,9 @@ it.
   engine.md "Pose" (`createDomWriter`).
 - **Pointer on the same element.** A hover or a spring runs in another lane and combines with the scroll's pose, so a
   pinned title can still react to the pointer (engine.md "Lanes").
+- **Scroll plus plays-by-itself.** Put the scroll's pose in a `scrub` run in lane `"main"` and what plays by itself in
+  clock runs in `"replace"` lanes above it; passing a point back calls `element.release(lane, { ms })` on that lane so
+  the scroll's pose returns with no jump.
 - **A clock run after a value run** continues at the value's speed only if its move takes the start speed (`springTo`,
   `kick`, `arc`, `throwOut`); `easeTo` sets its own speed.
 
