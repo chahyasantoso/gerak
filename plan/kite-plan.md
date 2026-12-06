@@ -108,6 +108,14 @@ whether or not their triggers are met, and to add D3 (sideways scroll), which ga
   - `element.cut()`: the element's next pose is a cut, not a jump.
   - The engine records each marked tick, per element. The motion check and the browser check skip jumps at a marked
     tick, for marked elements only.
+    - A jump marks the elements whose runs read the value or one of its followers; `cut()` marks its own element.
+    - The record goes through the writer, the one path both checks already read: `Writer` gets an optional
+      `cut(node)`, which the engine calls in the marked tick before that node's write. `composeWriters` and
+      `routeWriters` pass it on.
+    - The collecting writer keeps each cut with its clock time; the motion check reads them there. The DOM, Three.js
+      and canvas writers keep the node's last cut time in its `ReaderEntry` (`cut`); the browser check reads it there.
+    - Either check skips a jump of an element in a step whose later frame comes at or after a cut of that element
+      that the earlier frame came before.
   - A run started on a value set with `jump` begins from rest.
   - An unmarked jump in the same tick, on another element, is still reported.
 - **Sideways scroll (D3, owner 2026-12-06: galleries and carousels are common).**
