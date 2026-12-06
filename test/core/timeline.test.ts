@@ -316,6 +316,7 @@ interface RegisteredTimeline {
   readonly ms: number;
   readonly loop: boolean;
   poses(): Record<string, Pose>;
+  cuts(): string[];
 }
 
 function readRegisteredTimelines(): RegisteredTimeline[] {
@@ -323,28 +324,29 @@ function readRegisteredTimelines(): RegisteredTimeline[] {
   if (!Array.isArray(raw)) return [];
   const out: RegisteredTimeline[] = [];
   for (const item of raw) {
-    if (
-      typeof item === "object" &&
-      item !== null &&
-      typeof Reflect.get(item, "ms") === "number" &&
-      typeof Reflect.get(item, "loop") === "boolean" &&
-      typeof Reflect.get(item, "poses") === "function"
-    ) {
-      const ms = Reflect.get(item, "ms");
-      const loop = Reflect.get(item, "loop");
-      const posesFn = Reflect.get(item, "poses");
-      if (typeof ms === "number" && typeof loop === "boolean" && typeof posesFn === "function") {
-        out.push({
-          ms,
-          loop,
-          poses: () => {
-            const res: unknown = Reflect.apply(posesFn, item, []);
-            return typeof res === "object" && res !== null
-              ? Object.fromEntries(Object.entries(res))
-              : {};
-          },
-        });
-      }
+    if (typeof item !== "object" || item === null) continue;
+    const ms: unknown = Reflect.get(item, "ms");
+    const loop: unknown = Reflect.get(item, "loop");
+    const posesFn: unknown = Reflect.get(item, "poses");
+    const cutsFn: unknown = Reflect.get(item, "cuts");
+    if (typeof ms === "number" && typeof loop === "boolean" && typeof posesFn === "function") {
+      out.push({
+        ms,
+        loop,
+        poses: () => {
+          const res: unknown = Reflect.apply(posesFn, item, []);
+          return typeof res === "object" && res !== null
+            ? Object.fromEntries(Object.entries(res))
+            : {};
+        },
+        cuts: () => {
+          if (typeof cutsFn !== "function") return [];
+          const res: unknown = Reflect.apply(cutsFn, item, []);
+          return Array.isArray(res)
+            ? res.filter((entry): entry is string => typeof entry === "string")
+            : [];
+        },
+      });
     }
   }
   return out;
@@ -429,5 +431,55 @@ describe("E80: timeline registration and poses()", () => {
     expect(entry?.poses()).toEqual({
       "kept#1": { x: 20 },
     });
+  });
+
+  it("forwards cut to the writer before write, lists t=0 cuts in cuts(), and clears on rebuild", () => {
+    const clock = createManualClock(0);
+    const log: string[] = [];
+    const writer: Writer<Node> = {
+      write: (node) => log.push(`write:${node.name}`),
+      detach: (node) => log.push(`detach:${node.name}`),
+      cut: (node) => log.push(`cut:${node.name}`),
+    };
+    let buildCount = 0;
+    const timeline = createTimeline({
+      clock,
+      writer,
+      ms: 500,
+      build: (engine) => {
+        buildCount += 1;
+        const a = engine.element({ name: "a" }, { x: 0 });
+        const b = engine.element({ name: "b" }, { x: 0 });
+        if (buildCount === 1) a.cut();
+        a.run(easeTo, { to: { x: 100 }, ms: 400 });
+        b.run(easeTo, { to: { x: 100 }, ms: 400 });
+        // Cut b later (not at scene time 0)
+        let cutLater = false;
+        b.run(
+          (t) => {
+            if (t >= 100 && !cutLater) {
+              cutLater = true;
+              b.cut();
+            }
+            return { x: t };
+          },
+          {},
+          { lane: "later" },
+        );
+      },
+    });
+    const entry = readRegisteredTimelines().at(-1);
+    const cutAt = log.indexOf("cut:a");
+    expect(cutAt).toBeGreaterThanOrEqual(0);
+    expect(log[cutAt + 1]).toBe("write:a");
+    expect(entry?.cuts()).toEqual(["a#1"]);
+
+    // Advancing past 100ms triggers b.cut() at t > 0, which must not appear in cuts().
+    timeline.seek(200);
+    expect(entry?.cuts()).toEqual(["a#1"]);
+
+    // Backward seek rebuilds without a.cut(), clearing cuts().
+    timeline.seek(100);
+    expect(entry?.cuts()).toEqual([]);
   });
 });

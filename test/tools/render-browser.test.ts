@@ -443,6 +443,27 @@ describe("gerak render: a page drawn on virtual time", () => {
     }
   });
 
+  it("E80: skips the seam step when the wrapping element is cut at scene time 0", async () => {
+    const out = await mkdtemp(join(tmpdir(), "gerak-render-loop-poses-cut-"));
+    try {
+      const report = await renderPage(ROOT, "test/tools/pages/loop-cut.html", {
+        ms: 300,
+        fps: 30,
+        width: 320,
+        height: 80,
+        out: join(out, "frames"),
+        loop: true,
+      });
+
+      expect(report.clean).toBe(true);
+      expect(report.looped).toBe(true);
+      expect(report.seam).toBe("poses");
+      expect(report.differences).toEqual([]);
+    } finally {
+      await rm(out, { recursive: true, force: true });
+    }
+  });
+
   it("E80: fails loop check when a looping timeline has fewer than 6 frames below ms", async () => {
     const out = await mkdtemp(join(tmpdir(), "gerak-render-loop-poses-short-"));
     try {

@@ -1315,6 +1315,7 @@ export interface TimelineRead {
   readonly loop: boolean;
   readonly ms: number;
   readonly poses: Record<string, Pose>;
+  readonly cuts: readonly string[];
 }
 
 function toPose(value: unknown): Pose | undefined {
@@ -1331,14 +1332,18 @@ function toTimelineReads(value: unknown): TimelineRead[] {
   const out: TimelineRead[] = [];
   for (const entry of value) {
     if (!isRecord(entry)) continue;
-    const { loop, ms, poses } = entry;
+    const { loop, ms, poses, cuts } = entry;
     if (typeof loop !== "boolean" || typeof ms !== "number" || !isRecord(poses)) continue;
     const readPoses: Record<string, Pose> = {};
     for (const [key, rawPose] of Object.entries(poses)) {
       const pose = toPose(rawPose);
       if (pose !== undefined) readPoses[key] = pose;
     }
-    out.push({ loop, ms, poses: readPoses });
+    const readCuts: string[] = [];
+    if (Array.isArray(cuts)) {
+      for (const item of cuts) if (typeof item === "string") readCuts.push(item);
+    }
+    out.push({ loop, ms, poses: readPoses, cuts: readCuts });
   }
   return out;
 }
@@ -1347,15 +1352,17 @@ async function readTimelines(page: Page): Promise<readonly TimelineRead[]> {
   const raw: unknown = await page.evaluate((key) => {
     const list: unknown = Reflect.get(globalThis, key);
     if (!Array.isArray(list)) return [];
-    const out: { loop: boolean; ms: number; poses: unknown }[] = [];
+    const out: { loop: boolean; ms: number; poses: unknown; cuts: unknown }[] = [];
     for (const entry of list) {
       if (typeof entry !== "object" || entry === null) continue;
       const loop: unknown = Reflect.get(entry, "loop");
       const ms: unknown = Reflect.get(entry, "ms");
       const posesFn: unknown = Reflect.get(entry, "poses");
+      const cutsFn: unknown = Reflect.get(entry, "cuts");
       if (typeof loop !== "boolean" || typeof ms !== "number" || typeof posesFn !== "function")
         continue;
-      out.push({ loop, ms, poses: Reflect.apply(posesFn, entry, []) });
+      const cuts: unknown = typeof cutsFn === "function" ? Reflect.apply(cutsFn, entry, []) : [];
+      out.push({ loop, ms, poses: Reflect.apply(posesFn, entry, []), cuts });
     }
     return out;
   }, TIMELINES);

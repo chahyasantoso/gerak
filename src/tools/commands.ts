@@ -30,7 +30,7 @@ import { findingOf, rounded, type Finding, type Pass } from "./finding.ts";
 import { spanCosts, type SpanCost } from "./frames.ts";
 import { heldOverTextIn } from "./held.ts";
 import { jumpsIn } from "./jumps.ts";
-import { buildMotionJumpSteps, groupsInPoses } from "./motion.ts";
+import { buildMotionJumpSteps, formatNumber, groupsInPoses } from "./motion.ts";
 import { serve, type Served } from "./serve.ts";
 import { StallError } from "./stall.ts";
 import type { Pose } from "../core/types.ts";
@@ -683,9 +683,11 @@ function seamFindings(
   const prefix = loopingIndices.length > 1;
   loopingIndices.forEach((timelineIndex, loopOrder) => {
     const snapshots = frameReads.map((list) => list[timelineIndex]?.poses);
+    const cutAtStart = new Set(frameReads[3]?.[timelineIndex]?.cuts ?? []);
     const base = snapshots[0];
     if (base === undefined) return;
     for (const key of Object.keys(base)) {
+      if (cutAtStart.has(key)) continue;
       const sixPoses: Pose[] = [];
       let presentInAll = true;
       for (const snap of snapshots) {
@@ -702,7 +704,7 @@ function seamFindings(
         if (jumpsIn(steps).includes(2)) {
           const seamStep = steps[2];
           if (seamStep === undefined) continue;
-          const size = Number(seamStep.size.toFixed(2)).toString();
+          const size = formatNumber(seamStep.size);
           const label = prefix ? `t${loopOrder}:${key}` : key;
           findings.push(
             `${label} ${group} jumps at the loop seam, ${size} (frame ${lastBelowMs} to frame 0)`,

@@ -49,6 +49,7 @@ export interface TimelineEntry {
   readonly ms: number;
   readonly loop: boolean;
   poses(): Record<string, Pose>;
+  cuts(): string[];
 }
 
 /** Adds a timeline entry to the list on `globalThis`. */

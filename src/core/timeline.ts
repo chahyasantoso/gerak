@@ -34,6 +34,18 @@ function nodeLabel(node: unknown): string {
   return "node";
 }
 
+function labelNodes<N>(nodes: Iterable<N>): Map<N, string> {
+  const counts = new Map<string, number>();
+  const labels = new Map<N, string>();
+  for (const node of nodes) {
+    const label = nodeLabel(node);
+    const count = (counts.get(label) ?? 0) + 1;
+    counts.set(label, count);
+    labels.set(node, `${label}#${count}`);
+  }
+  return labels;
+}
+
 /** Plays, loops and seeks a scene built once per forward pass on a manual clock. */
 export function createTimeline<N>(options: TimelineOptions<N>): Timeline {
   const { clock, writer, ms, build } = options;
@@ -44,6 +56,7 @@ export function createTimeline<N>(options: TimelineOptions<N>): Timeline {
   let sceneClock: ManualClock | undefined;
   let written = new Set<N>();
   let lastPoses = new Map<N, Pose>();
+  let startCuts = new Set<N>();
   let showDirty = false;
   let time = 0;
   let playing = false;
@@ -64,6 +77,7 @@ export function createTimeline<N>(options: TimelineOptions<N>): Timeline {
     if (rebuild) {
       written = new Set<N>();
       lastPoses = new Map<N, Pose>();
+      startCuts = new Set<N>();
     }
     showDirty = false;
     try {
@@ -80,9 +94,14 @@ export function createTimeline<N>(options: TimelineOptions<N>): Timeline {
           detach: (node) => {
             written.delete(node);
             lastPoses.delete(node);
+            startCuts.delete(node);
             previous?.delete(node);
             showDirty = true;
             writer.detach(node);
+          },
+          cut: (node) => {
+            if (nextClock.now() === 0) startCuts.add(node);
+            writer.cut?.(node);
           },
           flush: () => {
             showDirty = true;
@@ -130,19 +149,28 @@ export function createTimeline<N>(options: TimelineOptions<N>): Timeline {
   };
 
   const poses = (): Record<string, Pose> => {
-    const counts = new Map<string, number>();
+    const labels = labelNodes(lastPoses.keys());
     const out: Record<string, Pose> = {};
     for (const [node, pose] of lastPoses) {
-      const label = nodeLabel(node);
-      const count = (counts.get(label) ?? 0) + 1;
-      counts.set(label, count);
-      out[`${label}#${count}`] = { ...pose };
+      const key = labels.get(node);
+      if (key !== undefined) out[key] = { ...pose };
+    }
+    return out;
+  };
+
+  const cuts = (): string[] => {
+    const labels = labelNodes(lastPoses.keys());
+    const out: string[] = [];
+    for (const node of lastPoses.keys()) {
+      if (!startCuts.has(node)) continue;
+      const key = labels.get(node);
+      if (key !== undefined) out.push(key);
     }
     return out;
   };
 
   show(0);
-  registerTimeline({ ms, loop, poses });
+  registerTimeline({ ms, loop, poses, cuts });
 
   return {
     get ms() {

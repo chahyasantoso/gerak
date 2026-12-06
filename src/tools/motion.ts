@@ -262,7 +262,7 @@ function baseNameOf(name: string): string {
   return name.replace(/#\d+$/, "");
 }
 
-function formatNumber(n: number): string {
+export function formatNumber(n: number): string {
   return Number(n.toFixed(2)).toString();
 }
 

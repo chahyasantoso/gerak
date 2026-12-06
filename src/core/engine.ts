@@ -473,8 +473,9 @@ export function createEngine<N>(options: EngineOptions<N>): Engine<N> {
         continue;
       }
       const pose = recover(now, () => compose(element, now), onError);
-      if (element.written === undefined || !samePose(pose, element.written)) {
-        if (pendingCuts.has(element)) writer.cut?.(element.node);
+      const cut = pendingCuts.has(element);
+      if (element.written === undefined || cut || !samePose(pose, element.written)) {
+        if (cut) writer.cut?.(element.node);
         writer.write(element.node, pose);
         element.written = pose;
         dirty = true;
