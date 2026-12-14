@@ -15,7 +15,12 @@ import {
 /** A target moving right at 100 px per second from x 200, at y 50. */
 const WORLD: World = { poseOf: (_element, time) => ({ x: 200 + time / 10, y: 50 }) };
 const TARGET = { id: 0 };
-const START: Start = { at: 1000, pose: { x: 0, y: 0 }, speed: { x: 300, y: -100 } };
+const START: Start = {
+  at: 1000,
+  pose: { x: 0, y: 0 },
+  speed: { x: 300, y: -100 },
+  mode: "replace",
+};
 
 function pose(t: number, params: Parameters<typeof follow>[2]): Pose {
   const result = follow(t, START, params, WORLD);

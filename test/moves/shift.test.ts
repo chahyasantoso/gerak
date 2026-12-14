@@ -16,7 +16,12 @@ const unusedWorld: World = {
 
 describe("E33: shift springs an added offset back to 0", () => {
   it("starts at start.pose + by, keeps speed, lands on 0 and returns null", () => {
-    const start: Start = { at: 0, pose: { x: 10, y: -5 }, speed: { x: -40, y: 20 } };
+    const start: Start = {
+      at: 0,
+      pose: { x: 10, y: -5 },
+      speed: { x: -40, y: 20 },
+      mode: "replace",
+    };
     const atZero = shift(0, start, { by: { x: 50, y: -30 } }, unusedWorld);
     expect(atZero).toEqual({ x: 60, y: -35 });
 
@@ -39,7 +44,7 @@ describe("E33: shift springs an added offset back to 0", () => {
   });
 
   it("moves only the axes present in by", () => {
-    const start: Start = { at: 0, pose: { x: 0, y: 20 }, speed: { x: 0, y: 0 } };
+    const start: Start = { at: 0, pose: { x: 0, y: 20 }, speed: { x: 0, y: 0 }, mode: "replace" };
     const onlyX = shift(0, start, { by: { x: -40 } }, unusedWorld);
     expect(onlyX).toEqual({ x: -40 });
     expect("y" in (onlyX ?? {})).toBe(false);
@@ -66,7 +71,7 @@ describe("E33: shift springs an added offset back to 0", () => {
   });
 
   it("rejects non-finite by or non-positive spring params", () => {
-    const start: Start = { at: 0, pose: { x: 0 }, speed: { x: 0 } };
+    const start: Start = { at: 0, pose: { x: 0 }, speed: { x: 0 }, mode: "replace" };
     expect(() => shift(0, start, { by: { x: Number.NaN } }, unusedWorld)).toThrow(RangeError);
     expect(() => shift(0, start, { by: { x: 10 }, stiffness: 0 }, unusedWorld)).toThrow(RangeError);
     expect(() => shift(0, start, { by: { x: 10 }, damping: -1 }, unusedWorld)).toThrow(RangeError);

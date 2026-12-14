@@ -17,7 +17,7 @@ const linearX: Move<{ readonly rate: number; readonly end?: number }> = (t, star
 describe("E76: stepped", () => {
   it("evaluates the inner move at the grid time at or below start.at + t", () => {
     const move = stepped(linearX, { fps: 8 });
-    const start: Start = { at: 50, pose: { x: 10 }, speed: {} };
+    const start: Start = { at: 50, pose: { x: 10 }, speed: {}, mode: "replace" };
     // At 8 fps, grid ticks are 0, 125, 250, 375, ...
     // start.at + t = 50 + 100 = 150 -> grid time 125 -> inner t = 75
     expect(move(100, start, { rate: 2 }, NO_WORLD)).toEqual({ x: 10 + 75 * 2 });
@@ -29,8 +29,8 @@ describe("E76: stepped", () => {
 
   it("steps two runs with different start.at on the same global ticks", () => {
     const move = stepped(linearX, { fps: 8 });
-    const a: Start = { at: 0, pose: { x: 0 }, speed: {} };
-    const b: Start = { at: 40, pose: { x: 0 }, speed: {} };
+    const a: Start = { at: 0, pose: { x: 0 }, speed: {}, mode: "replace" };
+    const b: Start = { at: 40, pose: { x: 0 }, speed: {}, mode: "replace" };
     const changedA: number[] = [];
     const changedB: number[] = [];
     let prevA: number | undefined;

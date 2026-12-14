@@ -8,6 +8,7 @@ import {
   identity,
   type MotionScene,
   type Pose,
+  type Start,
 } from "../core/index.ts";
 import { derivedInputs } from "../core/engine.ts";
 import { gridIndex, gridOf } from "../moves/stepped.ts";
@@ -344,7 +345,8 @@ async function runPass(
       const moveFps = gridOf(move);
       if (moveFps === undefined) return;
       try {
-        const pose = move(0, { at: call.at ?? call.time, pose: {}, speed: {} }, params, stubWorld);
+        const start: Start = { at: call.at ?? call.time, pose: {}, speed: {}, mode: "replace" };
+        const pose = move(0, start, params, stubWorld);
         if (pose === null) return;
         let byKey = steppedKeys.get(name);
         if (byKey === undefined) {

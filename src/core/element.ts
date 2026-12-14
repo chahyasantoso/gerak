@@ -357,13 +357,20 @@ function learnMove<N>(
     const speed: Pose = {};
     for (const [name, value] of Object.entries(now))
       speed[name] = (value - (before[name] ?? value)) * 1000;
-    const probe = segment.step(0, { at, pose: now, speed });
+    const mode = lane.mode;
+    const probe = segment.step(0, { at, pose: now, speed, mode });
     const props = new Set(probe === null ? [] : Object.keys(probe));
+    // A key the move returns that nothing has written starts at its identity, at rest.
+    for (const name of props)
+      if (!(name in now)) {
+        now[name] = identity(name);
+        speed[name] = 0;
+      }
     const held: Pose = {};
     if (i > 0)
       for (const [name, value] of Object.entries(runPose(element, run, at, i) ?? {}))
         if (!props.has(name)) held[name] = value;
-    const begun: Start = { at, pose: pick(now, props), speed: pick(speed, props) };
+    const begun: Start = { at, pose: pick(now, props), speed: pick(speed, props), mode };
     const done = run.time !== undefined && segment.step(readValue(run.time, at), begun) === null;
     const learned: Learned = {
       start: begun,

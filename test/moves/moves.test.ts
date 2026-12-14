@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { Move, Pose, Start, World } from "../../src/core/index.ts";
-import { arc, ease, easeTo, kick, springTo, throwOut } from "../../src/moves/index.ts";
+import { arc, ease, easeTo, kick, oscillate, springTo, throwOut } from "../../src/moves/index.ts";
 import {
   bench,
   drive,
@@ -20,7 +20,7 @@ const NO_WORLD: World = {
 };
 
 function start(pose: Pose, speed: Pose = {}): Start {
-  return { at: 0, pose, speed };
+  return { at: 0, pose, speed, mode: "replace" };
 }
 
 function at<P>(move: Move<P>, t: number, from: Start, params: P): Pose {
@@ -108,6 +108,35 @@ describe("kick", () => {
   it("ignores `rest` keys it does not kick", () => {
     const end = endOf(kick, from, { ...params, rest: { x: 5 } });
     expect(at(kick, end - 1, from, { ...params, rest: { x: 5 } })).toEqual({ rotate: 4 });
+  });
+
+  it("E88: with no `rest`, settles at the identity in an add lane and where it began in a replace lane", () => {
+    const knock = { speed: { scale: 0.9 } };
+    const added: Start = { at: 0, pose: { scale: 1.05 }, speed: { scale: 0.3 }, mode: "add" };
+    const replaced: Start = { ...added, mode: "replace" };
+    expect(at(kick, 0, added, knock)).toEqual({ scale: 1.05 });
+    expect(at(kick, endOf(kick, added, knock) - 1, added, knock)).toEqual({ scale: 1 });
+    expect(at(kick, endOf(kick, replaced, knock) - 1, replaced, knock)).toEqual({ scale: 1.05 });
+    const rested = { ...knock, rest: { scale: 2 } };
+    expect(at(kick, endOf(kick, added, rested) - 1, added, rested)).toEqual({ scale: 2 });
+  });
+});
+
+describe("E87: a key missing from a start built by hand is its identity", () => {
+  const empty = start({});
+
+  it("kick begins scale and opacity at 1 and x at 0", () => {
+    const knock = { speed: { scale: 1, opacity: 1, x: 1 } };
+    expect(at(kick, 0, empty, knock)).toEqual({ scale: 1, opacity: 1, x: 0 });
+  });
+
+  it("springTo begins scale at 1", () => {
+    expect(at(springTo, 0, empty, { to: { scale: 1.2 } }).scale).toBeCloseTo(1, 12);
+  });
+
+  it("oscillate swings scale around 1", () => {
+    expect(at(oscillate, 0, empty, { by: { scale: 0.1 }, ms: 400 }).scale).toBeCloseTo(1, 12);
+    expect(at(oscillate, 100, empty, { by: { scale: 0.1 }, ms: 400 }).scale).toBeCloseTo(1.1, 12);
   });
 });
 

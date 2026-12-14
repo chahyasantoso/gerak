@@ -318,3 +318,14 @@ describe("E76/E81: derived elements of stepped inputs in the motion check", () =
     expect(report.jumps.filter((line) => line.startsWith("pair "))).toEqual([]);
   });
 });
+
+describe("E88: two taps on a kick in an add lane", () => {
+  it("settle at neutral with no rest pose scale and no `rest`, and the check is clean", async () => {
+    const report = await run("pill-kick.mjs", {
+      bursts: [[{ call: "tap" }, { call: "tap", after: 120 }]],
+    });
+    expect(report.settledOff).toEqual([]);
+    expect(report.jumps).toEqual([]);
+    expect(report.clean).toBe(true);
+  });
+});

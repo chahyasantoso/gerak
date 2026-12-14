@@ -10,7 +10,7 @@ const NO_WORLD: World = {
 };
 
 function start(pose: Pose, speed: Pose = {}): Start {
-  return { at: 0, pose, speed };
+  return { at: 0, pose, speed, mode: "replace" };
 }
 
 function at<P>(move: Move<P>, t: number, from: Start, params: P): Pose {
