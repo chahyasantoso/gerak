@@ -14,7 +14,8 @@ the export is tested and is what the checks understand.
 
 1. **Read the reference for the task** (table below), then look up each export it names with
    `npx gerak docs <name>`. `npx gerak docs` with no name lists every name.
-2. **Put the motion in one module** that takes `{ engine, clock, node }` and returns its inputs (the `Motion` type).
+2. **Put the motion in one module** that takes `{ engine, node }` and returns its inputs (the `Motion` type); it
+   reads the time with `engine.time().current`.
    The page imports it and calls the inputs from its events with plain numbers. Keeping the motion apart from the
    page is what lets it be checked on numbers in about a second, with no browser.
 3. **Check the module after each change:** `npx gerak check motion.js script.json`, and fix what it reports. The

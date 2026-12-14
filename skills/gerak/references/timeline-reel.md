@@ -12,7 +12,7 @@ combine. The engine.md sections "Timeline" and "Checking a page" (A reel) have t
 | Frames to video | ffmpeg reads `frames/frame-%05d.png` at `-framerate <fps>`: engine.md "Checking a page", A reel |
 | Check a reel is deterministic and look at it | `--verify` and `--sheet sheet.png` on the same `npx gerak render` command |
 | A reel that loops | `--loop`: compares poses across the seam under the jump rule on a looping timeline, otherwise frame 0 against the last frame byte for byte |
-| A motion that starts at a chosen moment | `run` with `{ at }`: a time in ms the page computes, such as `clock.now() + 200` |
+| A motion that starts at a chosen moment | `run` with `{ at }`: a time in ms on the engine's clock, such as `engine.time().current + 200` |
 | Parts that enter one after another | `stagger` for the delays, each run started at `start + delay` |
 | A scene to play, pause and seek | `createTimeline`, driven by `timeline.play()`, `timeline.pause()`, `timeline.seek(ms)` and `timeline.onTime(fn)` |
 | A scene that repeats | `createTimeline({ loop: true })` for a whole scene; the `loop` move for one repeating motion |

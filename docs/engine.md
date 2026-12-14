@@ -15,6 +15,10 @@ const engine = createEngine({ clock, writer: createDomWriter() }); // one per pa
 
 It is JavaScript with types, for a `<script type="module">` under a dev server that resolves bare imports (Vite).
 
+**Installing from a folder:** build gerak there (`npm run build`), then run `npm install <path to gerak>` in the
+project. npm links the folder, so `npx gerak` runs and a module's `gerak/moves` import resolves; a `.js` module needs
+`"type": "module"` in the project's `package.json` (or use `.mjs`).
+
 **Without a bundler:** map `"gerak"`, `"gerak/moves"`, `"gerak/dom"` and `"gerak/rig"` to `dist/gerak.browser.js` (exported as `gerak/browser`) in a `<script type="importmap">`.
 
 - `createEngine({ clock, writer })` from `gerak` creates an engine (one per page) with `element`, `value`, `smooth`,
@@ -59,17 +63,20 @@ run.stop();                                                   // freezes where i
 card.remove(throwOut, { vx: 200, vy: -500, ms: 600 });        // exit, then node.remove()
 ```
 
+- `engine.element(node, rest)` makes the element that writes `node`, and writes `rest` (an offset pose) at once. It
+  returns the element: `run`, `lane`, `release`, `cut` and `remove`.
 - Every run starts from where the element is and how fast it moves. Starting a new run on a property mid-motion is
   how to re-aim it; three clicks 80 ms apart that each start a `springTo` give one continuous path.
 - A run takes over only the properties it returns, for good: a cookie still dropping in `y` keeps dropping while a
   new spring moves its `x`, and once a newer run has taken `x`, older runs never show it again.
 - `change(params)` starts the same run again from its pose and speed; a property its new move no longer returns
-  stays where it was. `stop()` freezes the run.
+  stays where it was.
+- `run.stop()` freezes the run where it is; a run that has not reached its `at` is cancelled.
 - When a move returns `null`, its pose at the last whole ms it returned one stays. The moves below land exactly on
   their end pose, so a finished `springTo` sits exactly on `to`.
 - `run(move, params, { at })` starts at clock time `at` (an `at` in the past starts now). Before it starts, `change`
   replaces its params and `stop` cancels it. Time motions against each other with times the app computes:
-  `card.run(arc, params, { at: clock.now() + i * 80 })`. There are no end callbacks. An element made now for a run
+  `card.run(arc, params, { at: engine.time().current + i * 80 })`. There are no end callbacks. An element made now for a run
   `at` later shows its rest pose until then (`opacity: 0` in the rest pose waits unseen), and `remove()` before `at`
   takes it out without the run.
 - `element.cut()` marks the element's next written pose as a deliberate cut: the engine calls `writer.cut?.(node)`
@@ -99,6 +106,8 @@ card.release("hover", { ms: 200 });                             // pointer leave
 card.run(sway, { amp: 4 }, { lane: "wobble" });                 // an undeclared lane adds
 ```
 
+- `element.lane(name, { mode, order?, weight? })` declares a lane: `mode` is `"replace"` or `"add"`, `order` places
+  it, `weight` (default 1) is a number or an engine value. A run naming an undeclared lane makes it an `add` lane.
 - Lanes compose from the lowest `order` up over the rest pose; `main` is `{ mode: "replace", order: 0 }`, and a lane
   declared without an order goes above those before it.
 - A `replace` lane blends its properties over what is below: `below + (lane - below) * weight`. An `add` lane
@@ -200,6 +209,9 @@ the number falls. A run started at the same time as the `set` that ends it has n
 start pose. Every `ms` and `at` of a value run is in the number's units. Value runs let the loop sleep
 between `set` calls. A clock run that takes over from a value run (or from a follower of one) starts at the value's
 speed through the move. A lane's `weight` can be a value.
+
+- `value.set(n, { jump? })` changes the number at the clock's now; `jump` lands every smoothed follower on `n` at
+  once, as above.
 
 `engine.smooth(value, { stiffness?, damping? })` is a read-only value (a `Signal`: `current` and `speed`, no `set`)
 that springs after `value`: at each `set` it heads for the new number from where it is and as fast as it moves,
@@ -463,20 +475,25 @@ const removeBar = scrubber(timeline);
 - A build runs `build(engine)` on a fresh manual clock at `0`; every `at` in `build` is a scene time in ms. Calls on
   that engine after `build` returns are lost at the next build.
 - `remove(..., { at })` in `build` takes the node out at scene time `at`; the timeline detaches with `{ keep: true }`,
-  so seeking back before `at` puts the node back in its place showing the same frame. `timeline.dispose()` stops
-  playback, takes every kept node out for good and removes the timeline from the page's list; `play` and `seek` after
-  it throw. A live engine never keeps.
-- `createTimeline` builds and shows `0`, paused. `play()` plays from `time` (at `ms` without `loop`, it first shows `0`);
-  `pause()` stops advancing; `seek(time)` clamps to `[0, ms]` and shows it at once (`RangeError` for non-finite input);
-  with `loop: true` the scene wraps at `ms` and rebuilds on wrap or backward seek. `onTime(fn)` listens to every shown
-  time, `play` and `pause`.
+  so seeking back before `at` puts the node back in its place showing the same frame. A live engine never keeps.
+- `createTimeline` builds and shows `0`, paused. With `loop: true` the scene wraps at `ms` and rebuilds on wrap or
+  backward seek.
+- `timeline.play()` plays from `time` (at `ms` without `loop`, it first shows `0`).
+- `timeline.pause()` stops advancing.
+- `timeline.seek(time)` clamps to `[0, ms]` and shows it at once (`RangeError` for non-finite input).
+- `timeline.onTime(fn)` listens to every shown time, `play` and `pause`; it returns its removal.
+- `timeline.dispose()` stops playback, takes every kept node out for good and removes the timeline from the page's
+  list; `play` and `seek` after it throw.
 - `scrubber(timeline, { parent? })` from `gerak/dom` appends a fixed bottom bar with play/pause, a `0..ms` range input
   that pauses and seeks, and the time in ms; its returned function removes the bar and its listener.
 
 ## Same calls, same frames
 
 A pose depends only on the calls and the times they were made, never on which frames were drawn: a page draws the
-same motion at 60 Hz, 144 Hz or on a slow machine. `engine.onCall(fn)` sees every call with its time.
+same motion at 60 Hz, 144 Hz or on a slow machine.
+
+- `engine.onCall(fn)` calls `fn` with every call made on the engine (element, lane, run, change, stop, release, cut,
+  remove, value, set, smooth) and its clock time; it returns its removal. `record` is built on it.
 
 - **Live input is the limit.** A page that sets a value from scroll or pointer events sets it when the browser
   delivers the event, which follows the frames it draws. At 60 and 30 fps the sets land at different times, so
@@ -499,7 +516,7 @@ depends only on the calls and their times, so nothing on a screen is read and no
 
 ```js
 // motion.js: no document, window or Three.js; the page calls the inputs from its events
-export default function motion({ engine, clock, node }) {
+export default function motion({ engine, node }) {
   const scroll = engine.value(0);
   const jar = engine.element(node("jar"), { x: 0, y: 0 });
   jar.run((s) => ({ x: s / 100 }), {}, { time: scroll });
@@ -513,10 +530,13 @@ export default function motion({ engine, clock, node }) {
 }
 ```
 
-- The default export takes `{ engine, clock, node }` and returns its inputs: functions the page calls from its
+- The default export takes `{ engine, node }` and returns its inputs: functions the page calls from its
   events with plain numbers and strings. `node(name, props?)` is the node a pose is written to: in the page, the
   real one for that name (a DOM element, a Three.js object, a particle); in the check, a token. The second node of
   one name is reported as `name#2`, the third `name#3`. The type is `Motion` from `gerak`.
+- The module reads the time with `engine.time().current` (the engine's clock: the page's, the check's, or a
+  timeline's scene clock), as in `run(move, params, { at: engine.time().current + 200 })`. The check's scene throws
+  on any other key, so a module that asks for `clock` fails the check as it would fail in the page.
 - The module reads no browser global; reading one is an error in the report. It is imported again for each pass,
   so its top-level state starts fresh, but a module it imports is shared between passes.
 - The script is `{ "bursts": [[step, ...], ...], "settle": 3000, "limits": {...} }`. A step is
@@ -593,7 +613,9 @@ check is enough: write no other browser test.
     (a click `ms` after the step before), `{ "click": selector, "after": ms }`, `{ "hover": selector, "after": ms }`,
     `{ "scroll": share, "axis": "y", "after": ms, "ms": ms }` (`axis` is `"y"` by default, or `"x"` for sideways scroll), `{ "probe": label, "after": ms }` or
     `{ "frame": label, "after": ms }`. `after` defaults to 0. A scroll step scrolls the page to `share` (0 to 1) of
-    its range by the same distance every frame over `ms` (default 1000). A probe records the followed nodes at that
+    its range by the same distance every frame over `ms` (default 1000). With `of`, `scroll` is in the page's own
+    unit: `{ "scroll": 1350, "of": 1660 }` (a timeline 1660 vh long) is the share 1350 / 1660, with `scroll` from 0
+    to `of`. A probe records the followed nodes at that
     moment; a frame is a viewport screenshot. Each clicked or hovered element must be inside the page when its step
     runs. A scrolled page is checked by scrolling it down and back:
     `[[{ "scroll": 1, "ms": 1500 }], [{ "scroll": 0, "ms": 1500 }]]`.

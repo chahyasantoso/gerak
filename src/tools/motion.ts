@@ -367,9 +367,8 @@ async function runPass(
     });
   });
   const counts = new Map<string, number>();
-  const scene: MotionScene<MotionToken> = {
+  const given: MotionScene<MotionToken> = {
     engine,
-    clock,
     node: (name, props) => {
       seenBaseNames.add(name);
       const count = (counts.get(name) ?? 0) + 1;
@@ -378,6 +377,17 @@ async function runPass(
       return props === undefined ? { name: tokenName } : { name: tokenName, props };
     },
   };
+  // A page hands the module only these two, so reading any other key fails here as it would there.
+  const scene = new Proxy(given, {
+    get(target, key) {
+      if (key === "engine") return target.engine;
+      if (key === "node") return target.node;
+      if (typeof key === "symbol") return undefined;
+      throw new TypeError(
+        `gerak: a motion module's scene has only engine and node, not "${key}"; read the time with engine.time().current`,
+      );
+    },
+  });
 
   let inputs: Record<string, unknown>;
   try {

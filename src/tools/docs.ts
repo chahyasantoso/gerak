@@ -4,10 +4,12 @@ export interface DocEntry {
 }
 
 const ENTRY_START =
-  /^- (?:`([A-Za-z_$][A-Za-z0-9_$]*)(?:`|\()|\*\*`([A-Za-z_$][A-Za-z0-9_$]*)`\*\*)/;
+  /^- (?:`([A-Za-z_$][\w$]*(?:\.[A-Za-z_$][\w$]*)?)(?:`|\()|\*\*`([A-Za-z_$][\w$]*(?:\.[A-Za-z_$][\w$]*)?)`\*\*)/;
+const PARAGRAPH_START = /^`([A-Za-z_$][\w$]*\.[A-Za-z_$][\w$]*)\(/;
 const FENCE = /^\s*```/;
 
-/** Parses top-level defining list entries from `docs/engine.md`, in page order. */
+/** Parses defining entries from `docs/engine.md`, in page order: top-level list items naming `name` or
+ * `owner.method`, and paragraphs that open with an `owner.method(` call. */
 export function docEntries(markdown: string): readonly DocEntry[] {
   const lines = markdown.split(/\r?\n/);
   const entries: DocEntry[] = [];
@@ -19,13 +21,17 @@ export function docEntries(markdown: string): readonly DocEntry[] {
       continue;
     }
     if (inFence) continue;
-    const match = ENTRY_START.exec(line);
-    const name = match?.[1] ?? match?.[2];
+    const listed = ENTRY_START.exec(line);
+    const listName = listed?.[1] ?? listed?.[2];
+    const paragraphName = PARAGRAPH_START.exec(line)?.[1];
+    const name = listName ?? paragraphName;
     if (name === undefined) continue;
     const block = [line];
     while (i + 1 < lines.length) {
       const next = lines[i + 1] ?? "";
-      if (next.trim() === "" || !next.startsWith("  ")) break;
+      if (next.trim() === "") break;
+      if (listName !== undefined && !next.startsWith("  ")) break;
+      if (listName === undefined && (FENCE.test(next) || next.startsWith("- "))) break;
       i += 1;
       if (FENCE.test(next)) inFence = !inFence;
       block.push(next);
@@ -38,6 +44,13 @@ export function docEntries(markdown: string): readonly DocEntry[] {
 /** Returns the first defining entry text for `name`, or undefined when absent. */
 export function docEntry(markdown: string, name: string): string | undefined {
   return docEntries(markdown).find((entry) => entry.name === name)?.text;
+}
+
+/** Every entry whose full name is `name` or whose method part (after the dot) is `name`, in page order. */
+export function docEntriesFor(markdown: string, name: string): readonly DocEntry[] {
+  return docEntries(markdown).filter(
+    (entry) => entry.name === name || entry.name.slice(entry.name.lastIndexOf(".") + 1) === name,
+  );
 }
 
 function levenshtein(a: string, b: string): number {

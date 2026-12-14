@@ -7,7 +7,7 @@ import * as core from "../../src/core/index.ts";
 import * as dom from "../../src/dom/index.ts";
 import * as moves from "../../src/moves/index.ts";
 import * as three from "../../src/three/index.ts";
-import { closestNames, docEntries, docEntry } from "../../src/tools/docs.ts";
+import { closestNames, docEntries, docEntriesFor, docEntry } from "../../src/tools/docs.ts";
 
 const execFileAsync = promisify(execFile);
 const ROOT = fileURLToPath(new URL("../..", import.meta.url));
@@ -102,5 +102,57 @@ describe("E48: gerak docs and engine.md entries", () => {
     const listed = list.stdout.trim().split(/\r?\n/);
     expect(listed).toContain("springTo");
     expect(listed).toContain("createEngine");
+  });
+});
+
+describe("E93: method entries in engine.md and gerak docs", () => {
+  it("parses owner.method list items and paragraphs that open with an owner.method call", () => {
+    const sample = [
+      "- `element.cut()` marks a cut.",
+      "  Second line.",
+      "",
+      "`engine.watch(signal, fn)` calls fn",
+      "once per tick.",
+      "",
+      "`springTo`, `kick` carry speed.",
+      "- `scroll.cross(at, listener)` fires on a pass.",
+    ].join("\n");
+
+    expect(docEntries(sample)).toEqual([
+      { name: "element.cut", text: "- `element.cut()` marks a cut.\n  Second line." },
+      { name: "engine.watch", text: "`engine.watch(signal, fn)` calls fn\nonce per tick." },
+      { name: "scroll.cross", text: "- `scroll.cross(at, listener)` fires on a pass." },
+    ]);
+    expect(docEntriesFor(sample, "cross").map((entry) => entry.name)).toEqual(["scroll.cross"]);
+    expect(docEntriesFor(sample, "engine.watch").map((entry) => entry.name)).toEqual([
+      "engine.watch",
+    ]);
+  });
+
+  it("has an entry for every function on an engine, an element, a run, a value and a timeline", () => {
+    const clock = core.createManualClock(0);
+    const writer = core.createCollectingWriter<{ readonly name: string }>(clock);
+    const engine = core.createEngine({ clock, writer });
+    const element = engine.element({ name: "a" }, { x: 0 });
+    const objects: Readonly<Record<string, object>> = {
+      engine,
+      element,
+      run: element.run((t) => (t > 10 ? null : { x: t }), {}),
+      value: engine.value(0),
+      timeline: core.createTimeline({ clock, writer, ms: 100, build: () => undefined }),
+    };
+    const missing: string[] = [];
+    for (const [owner, object] of Object.entries(objects))
+      for (const [name, member] of Object.entries(object))
+        if (typeof member === "function" && docEntriesFor(ENGINE_MD, name).length === 0)
+          missing.push(`${owner}.${name}`);
+    expect(missing).toEqual([]);
+  });
+
+  it("prints every entry for a method name", async () => {
+    const cross = await runCli(["docs", "cross"]);
+    expect(cross.code).toBe(0);
+    expect(cross.stdout).toContain("`engine.cross(signal, at, listener)`");
+    expect(cross.stdout).toContain("`scroll.cross(at, listener)`");
   });
 });

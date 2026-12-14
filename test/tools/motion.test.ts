@@ -343,6 +343,16 @@ describe("E90: a step under its key group's floor is not a jump by default", () 
   });
 });
 
+describe("E91: the module's scene is engine and node only", () => {
+  it("reports a module that asks for clock as an error naming engine.time().current", async () => {
+    const report = await run("asks-clock.mjs", { bursts: [[{ call: "go" }]] });
+    expect(report.clean).toBe(false);
+    expect(report.errors).toHaveLength(1);
+    expect(report.errors[0]).toContain('not "clock"');
+    expect(report.errors[0]).toContain("engine.time().current");
+  });
+});
+
 describe("E88: two taps on a kick in an add lane", () => {
   it("settle at neutral with no rest pose scale and no `rest`, and the check is clean", async () => {
     const report = await run("pill-kick.mjs", {
