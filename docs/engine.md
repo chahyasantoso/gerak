@@ -584,6 +584,13 @@ export default function motion({ engine, node }) {
   two drawings) is still a jump and takes `steps` or a limit like any other. A derived element is not judged across
   a frame where one of its inputs, transitively, takes a grid step or changes a `steps` key; a jump its own
   function adds where the inputs move smoothly is still reported.
+- The check has no page, so it judges an element's numbers whether or not another layer covers it: a still that
+  fades in over a short scroll span under an opaque video is a jump when a fast sweep crosses the span in one frame.
+  A `limits` entry applies to every element of its name, so covered elements made with a name of their own
+  (`node("coveredStill", { id })`, while the visible stills keep `node("still", { id })`) take
+  `{ "coveredStill": { "opacity": 1 } }`: an opacity step of up to 1 is then no jump for them, the visible stills
+  are still judged, and nothing depends on a scroll range. The limit holds whether or not the layer above is there,
+  and the page check judges how far a node moves, not its opacity, so neither check sees the cover go.
 - The check reads the module, not the page: the page shows this motion only when its events call these inputs
   with these numbers. `npx gerak check . index.html clicks.json --sheet sheet.png` with `frame` steps shows the
   page's looks and wiring.
