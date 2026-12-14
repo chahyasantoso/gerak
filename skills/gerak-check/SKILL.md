@@ -26,7 +26,7 @@ only for a page whose motion is not in a module.
 ## Writing the script
 
 - **The module script** calls the module's inputs: `call` once, `sweep` for a scroll or a drag, `probe` to record
-  poses. Make it play what a visitor does, in bursts, with the gaps a visitor leaves: the check compares a pass that
+  poses and each element's `element.runs()`. Make it play what a visitor does, in bursts, with the gaps a visitor leaves: the check compares a pass that
   waits for rest before each step with one that overlaps them, which is how a motion that ends somewhere different
   when hurried is found.
 - **A timed reel's module script** is one `call` step and one settle past the film's length, with no `probe` steps:
@@ -34,7 +34,8 @@ only for a page whose motion is not in a module.
   `settledOff` reports elements that are fine.
 - **The page script** follows nodes: `track` with `name` for DOM elements, `follow` for named nodes of any writer
   (an `Object3D`'s `name`, a DOM `id`, a particle's `name`). A scrolled page is checked by scrolling down and back
-  (or sideways with `"axis": "x"` on a scroll step). Add one `frame` step at each state worth seeing, so the sheet shows them.
+  (or sideways with `"axis": "x"` on a scroll step); a scroll step is a share from 0 to 1, or
+  `{ "scroll": 1350, "of": 1660 }` in the page's own unit. Add one `frame` step at each state worth seeing, so the sheet shows them.
 
 ## Reading the report
 
@@ -55,7 +56,8 @@ Read in this order, and stop as soon as one says the check did not run as meant.
    intended overlap with `data-gerak-allow-overlap`.
 
 Each failure's exact rule and fix is in engine.md: under "Checking the motion" for the module report, and under
-"Each failure and its fix" for the page report.
+"Each failure and its fix" for the page report. For motion that starts late or not at all, a `probe` at that moment
+shows each element's runs and their state; engine.md "Debugging" lists the other ways to look.
 
 ## When to stop
 
