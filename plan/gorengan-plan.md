@@ -18,7 +18,7 @@ The gorengan site (`C:\Data\dev\gerak-gorengan`, `docs/gerak-feedback.md`) neede
 
 The agent also added a debug line and a separate Node test to learn why a run seemed to start late, which meets D19's
 trigger. The backlog entries are D19 and D56–D59, D61–D64 in `deferred-plan.md`. D60 (a layer covered by another)
-waits on a brief.
+is a limit.
 
 ## Decisions
 
@@ -133,7 +133,7 @@ waits on a brief.
 - **The bin resolving `gerak` for a project that has not installed it.** Installing from the folder covers this.
 - **`engine.now()` or `engine.clock`.** `engine.time().current` already reads the clock.
 - **Run start and end events.** `element.runs()` answers the question without callbacks.
-- **A layer covered by another layer (D60).** It waits on a brief.
+- **A layer covered by another layer (D60).** The motion check has no page; `deferred-plan.md` keeps it as a limit.
 
 ## Invariants
 

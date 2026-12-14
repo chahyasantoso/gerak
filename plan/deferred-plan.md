@@ -82,7 +82,7 @@ Built items keep their row; git and the pull request hold their spec. Build-next
 | D57 | A `kick` in an `add` lane, kicked again while it rings, settles off neutral unless it names `rest` | `engine.md` (Moves, `kick`'s `rest`) | Built ([gorengan-plan.md](gorengan-plan.md), `E88`) |
 | D58 | Visually hidden text (the screen-reader-only pattern) counts as text held over | `engine.md` (Checking a page) | Built ([gorengan-plan.md](gorengan-plan.md), `E89`) |
 | D59 | The motion check reports steps too small to see ("the largest 0") | `engine.md` (Checking the motion) | Built ([gorengan-plan.md](gorengan-plan.md), `E90`) |
-| D60 | A layer covered by another layer is still judged by the check | plan only | On a brief |
+| D60 | A layer covered by another layer is judged by the motion check | `engine.md` (Checking the motion) | Limit |
 | D61 | A page can give a motion module no `clock`, and the check, which gives one, does not notice | `engine.md` (Checking the motion) | Built ([gorengan-plan.md](gorengan-plan.md), `E91`) |
 | D62 | A page-check scroll step takes only a 0 to 1 share | `engine.md` (Checking a page) | Built ([gorengan-plan.md](gorengan-plan.md), `E92`) |
 | D63 | `gerak docs` has no entries for methods | `engine.md` (every method); `gerak docs` | Built ([gorengan-plan.md](gorengan-plan.md), `E93`) |
@@ -119,7 +119,7 @@ D45–D55 and D9 now, triggers or not, in [kite-plan.md](kite-plan.md). Two of i
 D56–D64 come from the gorengan site (`C:\Data\dev\gerak-gorengan`, `docs/gerak-feedback.md`): sections 1 to 3 of a
 scroll site for a fried-snack stall, with tapped menu rolls, a drop into an order pill and letter reveals, built on
 `gerak` with no change to `gerak`. It also meets D19's trigger. D19, D56–D59 and D61–D64 are built in
-[gorengan-plan.md](gorengan-plan.md). D60 waits on a brief.
+[gorengan-plan.md](gorengan-plan.md). D60 is a limit, which `engine.md` states.
 
 ## Build next (kite plan)
 
@@ -424,20 +424,6 @@ Status:
 - [x] `engine.md` (Layout) states the container pattern and `run.change` for the runs between containers.
 - [ ] Built when the trigger is met.
 
-### D60: a layer covered by another layer is still judged
-
-On the gorengan site a still fades in over 8 vh while a video canvas covers it at full opacity, so the fade is never
-seen. A fast reverse scroll sweep reported it as a jump; the site slowed the sweep.
-
-- **Case for.** A cover over a layer is common on scroll pages: a video over a still, a wipe over a section.
-- **Case against.** A slower sweep covers it, and deciding what covers what needs every layer's drawn order and
-  opacity at every frame.
-- **Trigger.** A second page whose finding comes from a layer covered at full opacity.
-
-Status:
-
-- [ ] Built when the trigger is met.
-
 ## Limits
 
 ### D5: `place` and `relayout` under a scaled or rotated ancestor
@@ -498,6 +484,37 @@ the frames it draws, so motion driven by it (and `engine.smooth` after it) can d
 Status:
 
 - [x] `engine.md` (Same calls, same frames) states it.
+
+### D60: a layer covered by another layer is judged by the motion check
+
+The motion check plays a module with no page, so it judges an element's numbers whether or not another layer covers
+it. On the gorengan site the stills fade in over 8 vh under a video canvas at full opacity, and a reverse sweep from
+0.7 to 0 in 1500 ms reported their fades as opacity jumps. The site now makes those stills with
+`node("coveredStill", { id })`, gives that name `{ "opacity": 1 }` in `limits`, and runs that sweep in 4500 ms.
+
+- **Why it stays.** Only pixels tell what a viewer sees, and the motion check has none. A `limits` entry on a name
+  only the covered elements carry keeps their steps out with no scroll range, and the visible elements of the same
+  kind are still judged.
+- **Design if built (option A).** The page check decides what is seen:
+  - A jump is known only after its pass (the rule reads the step after it), and the page cannot go back, so a second
+    tab replays the pass on virtual time to the jump's two frames, and checks that it draws the node's box as the
+    pass did.
+  - At each of those frames it takes a screenshot, hides the node (`transition: none !important`, then
+    `opacity: 0 !important`), takes another and restores the node. Only those two are compared: a restored node is
+    not pixel exact (up to 2 levels on it).
+  - The whole frame is compared, not the box, since a drop shadow draws outside it. No change in either frame moves
+    the jump to `info`; a cover at 0.95 opacity still changes pixels, so that jump stays a finding.
+  - The cover is named by the element just above the node in `elementsFromPoint` at its box's centre; the topmost
+    entry can be a transparent wrapper.
+  - The page check also judges the opacity steps of followed nodes, confirmed the same way, and a motion script can
+    leave an element to the page check by name.
+  - Only a pass with a jump replays, so a clean page costs nothing more.
+- **Trigger.** A second project whose finding comes from a layer covered at full opacity; option A is built then.
+
+Status:
+
+- [x] `engine.md` (Checking the motion) states it, with a `limits` name for the covered elements.
+- [ ] Option A, built when the trigger is met.
 
 ## Out
 
