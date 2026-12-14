@@ -177,7 +177,7 @@ describe("the cookie motion: the reference is clean and each scorer fault is fou
 
   it("reports nothing on the reference cookie module, with every probe taken", async () => {
     const report = await run("cookie.mjs", cookieScript);
-    const { probes, ...rest } = report;
+    const { probes, runs, ...rest } = report;
     expect(rest).toEqual({
       clean: true,
       jumps: [],
@@ -187,6 +187,7 @@ describe("the cookie motion: the reference is clean and each scorer fault is fou
       stillMoving: [],
     });
     expect(Object.keys(probes)).toEqual(["hand-off", "flavours", "filled", "sealed"]);
+    expect(Object.keys(runs)).toEqual(Object.keys(probes));
   });
 
   it.each([
@@ -340,6 +341,18 @@ describe("E90: a step under its key group's floor is not a jump by default", () 
 
   it("uses a `limits` entry as given, below the floor too", () => {
     expect(jumpsOf(opacities([0.5, 0.5, 0.5, 0.504, 0.504, 0.504]), "opacity", 0.001)).toEqual([2]);
+  });
+});
+
+describe("E94: a probe lists each element's runs", () => {
+  it("names the lane, move, at and state of each held run beside the poses", async () => {
+    const report = await run("closed-form.mjs", {
+      bursts: [[{ call: "go" }, { probe: "halfway", after: 500 }]],
+    });
+    expect(report.runs["halfway"]?.["box"]).toEqual([
+      { lane: "main", move: "easeTo", at: 0, state: "running" },
+    ]);
+    expect(report.runs["halfway"]?.["box#2"]).toEqual([]);
   });
 });
 

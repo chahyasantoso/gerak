@@ -72,6 +72,10 @@ card.remove(throwOut, { vx: 200, vy: -500, ms: 600 });        // exit, then node
 - `change(params)` starts the same run again from its pose and speed; a property its new move no longer returns
   stays where it was.
 - `run.stop()` freezes the run where it is; a run that has not reached its `at` is cancelled.
+- `element.runs()` lists the runs the element holds at the clock's now, oldest first, as
+  `{ lane, move, at, state }`: `move` is the move function's name (`"anonymous"` without one), and `state` is
+  `"waiting"` (before `at`), `"running"`, `"ended"` (the move returned `null`) or `"stopped"`. A run a later run has
+  fully taken over, or a release has emptied, leaves the list. Reading it changes no pose; it is not a callback.
 - When a move returns `null`, its pose at the last whole ms it returned one stays. The moves below land exactly on
   their end pose, so a finished `springTo` sits exactly on `to`.
 - `run(move, params, { at })` starts at clock time `at` (an `at` in the past starts now). Before it starts, `change`
@@ -507,6 +511,15 @@ same motion at 60 Hz, 144 Hz or on a slow machine.
   (`detached`, each entry recording `keep`) and `flush` (`flushes`) with `clock.now()`, plus `poseAt(node, time)` for
   the latest pose written at or before `time`.
 
+## Debugging
+
+- `engine.onCall(fn)` shows each call as the page makes it, with its clock time: what was asked for, and when.
+- `element.runs()` shows what the engine holds for an element at the clock's now: each run's lane, move, `at` and
+  whether it waits, runs, has ended or was stopped.
+- In the motion check, a `probe` step reports the poses and the `runs` at that moment, with no browser.
+- `npx gerak check . index.html script.json --real --diagnostics` reports the frame cost per span of the scroll.
+  Motion that looks late on the page while `runs()` shows it running on time is late frames, not the motion.
+
 ## Checking the motion
 
 Put the motion in one module the page imports, and check it on numbers with no browser:
@@ -555,8 +568,9 @@ export default function motion({ engine, node }) {
   shared frame time (`Math.random()`, `performance.now()` or counting frames in a move); `errors`, from loading
   the module, an input that throws, an input the module does not return, or a `limits` name that matches no
   element; `stillMoving`, the elements moving when the last wait ran out, which does not decide `clean`; and
-  `probes`, the overlapping pass's poses at each probe, by label and element name. `clean` is true when `jumps`,
-  `settledOff`, `frameRate` and `errors` are empty.
+  `probes`, the overlapping pass's poses at each probe, by label and element name; and `runs`, keyed the same way,
+  each element's `element.runs()` at that probe. `clean` is true when `jumps`, `settledOff`, `frameRate` and
+  `errors` are empty.
 - Keys are judged in groups: `x`, `y`, `z` and `depth` as one distance; `rotate`, `rotateX` and `rotateY` as the
   angle of the one rotation between two poses, the short way round; `scale`, `scaleX`, `scaleY` and `scaleZ` as
   one distance; every other key alone. A step of a group is a jump when it is over the group's limit and over 3

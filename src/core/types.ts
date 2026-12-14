@@ -96,6 +96,21 @@ export interface Element<N> {
   cut(): void;
   remove(options?: RemoveOptions): void;
   remove<P>(exit: Move<P>, params: P, options?: RemoveOptions): void;
+  /** The runs the element holds at the clock's now, oldest first; reading it changes no pose. */
+  runs(): readonly RunInfo[];
+}
+
+/** Where a held run is: before its `at`, moving, past its move's `null`, or stopped. */
+export type RunStatus = "waiting" | "running" | "ended" | "stopped";
+
+/** A run as `element.runs()` lists it. */
+export interface RunInfo {
+  readonly lane: string;
+  /** The move function's name, or "anonymous". */
+  readonly move: string;
+  /** The clock time the run starts at. */
+  readonly at: number;
+  readonly state: RunStatus;
 }
 
 export interface EngineOptions<N> {

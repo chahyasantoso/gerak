@@ -6,8 +6,10 @@ import {
   createEngine,
   createManualClock,
   identity,
+  type Element,
   type MotionScene,
   type Pose,
+  type RunInfo,
   type Start,
 } from "../core/index.ts";
 import { derivedInputs } from "../core/engine.ts";
@@ -96,6 +98,8 @@ export interface MotionReport {
   readonly errors: readonly string[];
   readonly stillMoving: readonly string[];
   readonly probes: Readonly<Record<string, Readonly<Record<string, Pose>>>>;
+  /** At each probe, each element's held runs, keyed like `probes`. */
+  readonly runs: Readonly<Record<string, Readonly<Record<string, readonly RunInfo[]>>>>;
 }
 
 interface MotionToken {
@@ -145,6 +149,7 @@ interface PassResult {
   readonly errors: readonly string[];
   readonly stillMoving: readonly string[];
   readonly probes: Readonly<Record<string, Readonly<Record<string, Pose>>>>;
+  readonly runs: Readonly<Record<string, Readonly<Record<string, readonly RunInfo[]>>>>;
   readonly steppedKeys: ReadonlyMap<string, ReadonlyMap<string, ReadonlySet<number>>>;
   readonly derivedFrom: ReadonlyMap<string, readonly string[]>;
   readonly cuts: ReadonlyMap<string, readonly number[]>;
@@ -289,6 +294,7 @@ async function runPass(
   const actions: Action[] = [];
   const seenBaseNames = new Set<string>();
   const probes: Record<string, Readonly<Record<string, Pose>>> = {};
+  const runs: Record<string, Readonly<Record<string, readonly RunInfo[]>>> = {};
   const steppedKeys = new Map<string, Map<string, Set<number>>>();
   const derivedFrom = new Map<string, readonly string[]>();
   const failed = (): PassResult => ({
@@ -300,6 +306,7 @@ async function runPass(
     errors,
     stillMoving: [],
     probes,
+    runs,
     steppedKeys,
     derivedFrom,
     cuts: new Map(),
@@ -367,8 +374,17 @@ async function runPass(
     });
   });
   const counts = new Map<string, number>();
+  const handles = new Map<string, Element<MotionToken>>();
+  const kept = <E extends Element<MotionToken>>(node: MotionToken, made: E): E => {
+    handles.set(node.name, made);
+    return made;
+  };
   const given: MotionScene<MotionToken> = {
-    engine,
+    engine: {
+      ...engine,
+      element: (node, rest) => kept(node, engine.element(node, rest)),
+      derive: (node, inputs, fn) => kept(node, engine.derive(node, inputs, fn)),
+    },
     node: (name, props) => {
       seenBaseNames.add(name);
       const count = (counts.get(name) ?? 0) + 1;
@@ -507,7 +523,13 @@ async function runPass(
             }
             case "probe":
               advanceTo(currentTime);
-              if (options.recordProbes) probes[step.probe] = Object.fromEntries(posesNow());
+              if (options.recordProbes) {
+                const poses = posesNow();
+                probes[step.probe] = Object.fromEntries(poses);
+                runs[step.probe] = Object.fromEntries(
+                  [...poses.keys()].map((name) => [name, handles.get(name)?.runs() ?? []]),
+                );
+              }
               break;
           }
         });
@@ -553,6 +575,7 @@ async function runPass(
     errors,
     stillMoving,
     probes,
+    runs,
     steppedKeys,
     derivedFrom,
     cuts: cutsByName,
@@ -1158,5 +1181,6 @@ export async function checkMotion(modulePath: string, script: MotionScript): Pro
     errors,
     stillMoving,
     probes: overlapping.probes,
+    runs: overlapping.runs,
   };
 }
