@@ -41,7 +41,7 @@ Built items keep their row; git and the pull request hold their spec. Build-next
 | D16 | Agents hand-write 3D and input plumbing that gerak exports | `engine.md` (3D, Elements and runs, `arc`, every export's entry; `gerak docs`) | Built ([PR #17](https://github.com/chahyasantoso/gerak/pull/17), `E48`) |
 | D17 | `gerak check` may report a jump when a sticky element unpins | plan only | Not reproduced |
 | D18 | No tool reads poses or takes frames after script steps (motion5's `probe`, `frames`) | `engine.md` (Checking a page) | Built ([PR #15](https://github.com/chahyasantoso/gerak/pull/15), `E47`) |
-| D19 | No tool lists an element's running moves (motion5's `read`) | plan only | Measure first |
+| D19 | No tool lists an element's running moves (motion5's `read`) | plan only | Build next ([gorengan-plan.md](gorengan-plan.md)) |
 | D20 | No tool measures dropped frames on the real clock (motion5's `fps`) | `engine.md` (Checking a page) | Built ([PR #24](https://github.com/chahyasantoso/gerak/pull/24), `E70`) |
 | D21 | `gerak check` reports jumps the scroll explains when frames are slow or the scroll is fast | `engine.md` (Checking a page) | Built ([PR #21](https://github.com/chahyasantoso/gerak/pull/21), `E49`) |
 | D22 | Shader uniforms and material values as pose keys on Three.js objects | `engine.md` (3D, Custom keys) | Built ([writers-plan.md](writers-plan.md), `E63`) |
@@ -78,8 +78,17 @@ Built items keep their row; git and the pull request hold their spec. Build-next
 | D53 | An intended cut on an element the check would call a jump | `engine.md` (Elements and runs, `element.cut()`) | Built ([PR #30](https://github.com/chahyasantoso/gerak/pull/30), `E78`) |
 | D54 | A smoothed value that lands at once on a deliberate move | `engine.md` (Values, `set(n, { jump: true })`) | Built ([PR #30](https://github.com/chahyasantoso/gerak/pull/30), `E78`) |
 | D55 | Lenis-like smooth scroll on a page of fixed layers is `engine.smooth` on the scroll value | `engine.md` (Values); `gerak` skill (scroll reference) | Fact ([PR #28](https://github.com/chahyasantoso/gerak/pull/28)) |
+| D56 | A move's start leaves out a key nothing has written, so a `kick` on a missing `scale` takes it to 0 | plan only | Build next ([gorengan-plan.md](gorengan-plan.md)) |
+| D57 | A `kick` in an `add` lane, kicked again while it rings, settles off neutral unless it names `rest` | `engine.md` (Moves, `kick`'s `rest`) | Build next ([gorengan-plan.md](gorengan-plan.md)) |
+| D58 | Visually hidden text (the screen-reader-only pattern) counts as text held over | plan only | Build next ([gorengan-plan.md](gorengan-plan.md)) |
+| D59 | The motion check reports steps too small to see ("the largest 0") | plan only | Build next ([gorengan-plan.md](gorengan-plan.md)) |
+| D60 | A layer covered by another layer is still judged by the check | plan only | On a brief |
+| D61 | A page can give a motion module no `clock`, and the check, which gives one, does not notice | plan only | Build next ([gorengan-plan.md](gorengan-plan.md)) |
+| D62 | A page-check scroll step takes only a 0 to 1 share | `engine.md` (Checking a page) | Build next ([gorengan-plan.md](gorengan-plan.md)) |
+| D63 | `gerak docs` has no entries for methods | plan only | Build next ([gorengan-plan.md](gorengan-plan.md)) |
+| D64 | No documented way to use `gerak` from a project beside it | plan only | Build next ([gorengan-plan.md](gorengan-plan.md)) |
 
-`kite-plan.md` and then `lifecycle-plan.md` wait to be built; every other plan named here is built, and the items left wait on their trigger.
+`gorengan-plan.md` waits to be built; every other plan named here is built, and the items left wait on their trigger.
 
 ## From the reef site
 
@@ -104,6 +113,13 @@ from its scroll page (a picture-book retelling with a smoothed scroll). The owne
 D45–D55 and D9 now, triggers or not, in [kite-plan.md](kite-plan.md). Two of its findings need nothing from `gerak`:
 `gerak` counting in ms where the reel's page tools count in seconds (a one-line helper), and two cameras in one frame
 (each camera is a plain element).
+
+## From the gorengan site
+
+D56–D64 come from the gorengan site (`C:\Data\dev\gerak-gorengan`, `docs/gerak-feedback.md`): sections 1 to 3 of a
+scroll site for a fried-snack stall, with tapped menu rolls, a drop into an order pill and letter reveals, built on
+`gerak` with no change to `gerak`. It also meets D19's trigger. The owner decided on 2026-12-14 to build D19, D56–D59
+and D61–D64 in [gorengan-plan.md](gorengan-plan.md). D60 waits on a brief.
 
 ## Build next (kite plan)
 
@@ -408,6 +424,20 @@ Status:
 - [x] `engine.md` (Layout) states the container pattern and `run.change` for the runs between containers.
 - [ ] Built when the trigger is met.
 
+### D60: a layer covered by another layer is still judged
+
+On the gorengan site a still fades in over 8 vh while a video canvas covers it at full opacity, so the fade is never
+seen. A fast reverse scroll sweep reported it as a jump; the site slowed the sweep.
+
+- **Case for.** A cover over a layer is common on scroll pages: a video over a still, a wipe over a section.
+- **Case against.** A slower sweep covers it, and deciding what covers what needs every layer's drawn order and
+  opacity at every frame.
+- **Trigger.** A second page whose finding comes from a layer covered at full opacity.
+
+Status:
+
+- [ ] Built when the trigger is met.
+
 ## Limits
 
 ### D5: `place` and `relayout` under a scaled or rotated ancestor
@@ -594,10 +624,13 @@ motion5's `read` printed each element's moves, one line per property. In the coo
 - **Met once.** On the reef site a worker read `gerak/dist/three/writer.js` to learn why the octopus stayed hidden
   (D25). `check-plan.md`'s "drawn differs from written" rule (`E60`) answers that question from the report, so this
   waits for an agent reading the source after `E60` is built.
+- **Met** (gorengan site, 2026-12-14, after `E60`): to learn why a drop seemed to start late, the agent added a debug
+  line to its module and wrote a separate Node test of `release` followed by `run`. The cause was slow frames in a
+  hidden browser pane, not `gerak`.
 
 Status:
 
-- [ ] Decided by the next measure after `E60`.
+- [ ] Built in [gorengan-plan.md](gorengan-plan.md) G4 as `element.runs()`.
 
 ### D20: dropped frames on the real clock (motion5's `fps`)
 
