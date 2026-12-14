@@ -623,6 +623,19 @@ export function groupsInPoses(poses: readonly Pose[], stepKeys: ReadonlySet<stri
   return [...groups];
 }
 
+/** The step below which no default allowance calls a step a jump: 0.01 for opacity, else 0.005, so a
+ * reported size never reads 0 at the report's two decimals. */
+function jumpFloor(group: KeyGroup): number {
+  switch (group.kind) {
+    case "position":
+    case "turn":
+    case "scale":
+      return 0.005;
+    case "key":
+      return group.key === "opacity" ? 0.01 : 0.005;
+  }
+}
+
 /** Builds the unbroken jump steps for one element and one key group across consecutive poses. */
 export function buildMotionJumpSteps(
   poses: readonly Pose[],
@@ -646,7 +659,7 @@ export function buildMotionJumpSteps(
       if (pose === undefined) continue;
       span = Math.max(span, measure(first, pose));
     }
-    allowed = 0.05 * span;
+    allowed = Math.max(0.05 * span, jumpFloor(group));
   }
   const steps: JumpStep[] = [];
   for (let i = 1; i < poses.length; i += 1) {

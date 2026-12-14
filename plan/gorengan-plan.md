@@ -152,7 +152,7 @@ waits on a brief.
 
 - [x] G1: a move's start carries every returned key and its lane mode; `kick`'s default `rest` per mode (D56, D57);
       E87, E88.
-- [ ] G2: visually hidden text and the motion check's jump floor (D58, D59); E89, E90.
+- [x] G2: visually hidden text and the motion check's jump floor (D58, D59); E89, E90.
 - [ ] G3: the `{ engine, node }` scene, `of` on scroll steps, method entries in `gerak docs`, installing from a
       folder (D61–D64); E91, E92, E93.
 - [ ] G4: `element.runs()` and the Debugging paragraph (D19); E94.

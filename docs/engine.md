@@ -541,8 +541,9 @@ export default function motion({ engine, clock, node }) {
   angle of the one rotation between two poses, the short way round; `scale`, `scaleX`, `scaleY` and `scaleZ` as
   one distance; every other key alone. A step of a group is a jump when it is over the group's limit and over 3
   times the element's steps just before and after it, the rule the browser check uses. The limit is
-  `limits[name][group]` (`{ "jar-cookie": { "position": 0.3 } }`, by the name without its `#n`), or else 5% of
-  the farthest the group gets from where it was first drawn in that stretch. A step where the element's `opacity`
+  `limits[name][group]` (`{ "jar-cookie": { "position": 0.3 } }`, by the name without its `#n`), used as given, or
+  else 5% of the farthest the group gets from where it was first drawn in that stretch, and never less than 0.01
+  for `opacity` and 0.005 for every other group, so a reported jump never reads 0. A step where the element's `opacity`
   is below 0.05 on either frame is no jump outside `opacity`, and the keys in `limits[name].steps`
   (`{ "card": { "steps": ["z"] } }`) change in whole steps and are never jumps. A `stepped` run's keys are checked on
   its own grid, so its steps are not jumps; a move that is fast on that grid (an `expoOut` or `backOut` over one or
@@ -648,7 +649,9 @@ check is enough: write no other browser test.
     engine write it, or stop the CSS or the page code writing it.
   - Held over text: a shown followed node covers an element with visible text, for longer than `holdMs` or while
     the page scrolls more than `holdScroll` of its range. Text is an element with a non-blank text node of its own,
-    shown at an opacity above 0.05 and not followed; its box is its text's range. A node covers it when their boxes
+    shown at an opacity above 0.05 and not followed; its box is its text's range. Screen-reader-only text is not
+    text: inside an element, or under an ancestor, at most 1 px wide or high that clips its overflow (`overflow`,
+    `clip` or `clip-path`), such as `splitText`'s hidden copy. A node covers it when their boxes
     overlap by at least half of the smaller box's area and, at the overlap's centre, the element that draws the
     node is above the text. Move the motion's path or the text, or mark an intended overlap with
     `data-gerak-allow-overlap` on either element.
