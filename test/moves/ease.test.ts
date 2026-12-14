@@ -74,7 +74,7 @@ describe("E65: cubicBezier matches CSS cubic-bezier()", () => {
 
   it("works as easeTo's ease", () => {
     const curve = cubicBezier(0.42, 0, 0.58, 1.6);
-    const from: Start = { at: 0, pose: { x: 0 }, speed: {} };
+    const from: Start = { at: 0, pose: { x: 0 }, speed: {}, mode: "replace" };
     const world: World = {
       poseOf: () => {
         throw new Error("easeTo reads no other element");

@@ -10,6 +10,7 @@ import {
   learnStarted,
   moving,
   prune,
+  runStatus,
   takenOver,
   type ElementState,
   type LaneState,
@@ -29,6 +30,7 @@ import type {
   ReleaseOptions,
   RemoveOptions,
   Run,
+  RunInfo,
   Start,
   RunOptions,
   SetOptions,
@@ -608,11 +610,13 @@ export function createEngine<N>(options: EngineOptions<N>): Engine<N> {
       step: Step,
       startAt: number,
       time: ValueState | undefined,
+      moveName: string,
     ): RunState<N> => {
       const run: RunState<N> = {
         id: runId,
         seq: seq++,
         lane,
+        move: moveName === "" ? "anonymous" : moveName,
         startAt,
         time,
         segments: [],
@@ -700,7 +704,14 @@ export function createEngine<N>(options: EngineOptions<N>): Engine<N> {
             state.lanes.find((candidate) => candidate.name === laneName) ??
             declare(state, laneName, "add", undefined, undefined);
           const startAt = Math.max(runOptions.at ?? now, now);
-          const made = begin(lane, runId, (t, start) => move(t, start, params, own), startAt, time);
+          const made = begin(
+            lane,
+            runId,
+            (t, start) => move(t, start, params, own),
+            startAt,
+            time,
+            move.name,
+          );
           if (time !== undefined) use(state, time);
           try {
             relearn(now, around(state));
@@ -764,6 +775,20 @@ export function createEngine<N>(options: EngineOptions<N>): Engine<N> {
         markCut(state);
         schedule();
       },
+      runs: (): readonly RunInfo[] => {
+        if (!elements.has(state)) return [];
+        const now = clock.now();
+        return lanesInOrder(state)
+          .flatMap((lane) => lane.runs)
+          .filter((run) => !run.dropped)
+          .sort((a, b) => a.seq - b.seq)
+          .map((run) => ({
+            lane: run.lane.name,
+            move: run.move,
+            at: run.startAt,
+            state: runStatus(state, run, now),
+          }));
+      },
       remove: <P>(
         ...args:
           | [options?: RemoveOptions | undefined]
@@ -772,6 +797,7 @@ export function createEngine<N>(options: EngineOptions<N>): Engine<N> {
         failed = undefined;
         let bound: Bound | undefined;
         let step: Step | undefined;
+        let exitName = "";
         let removeOptions: RemoveOptions | undefined;
         const isExit = (
           given:
@@ -783,6 +809,7 @@ export function createEngine<N>(options: EngineOptions<N>): Engine<N> {
           const [exit, params, opts] = args;
           bound = (use) => use(exit, params);
           step = (t, start) => exit(t, start, params, own);
+          exitName = exit.name;
           removeOptions = opts;
         } else {
           removeOptions = args[0];
@@ -798,7 +825,7 @@ export function createEngine<N>(options: EngineOptions<N>): Engine<N> {
         const now = settleBefore();
         const at = Math.max(removeOptions?.at ?? now, now);
         const exitRun =
-          step === undefined ? undefined : begin(state.exit, ids++, step, at, undefined);
+          step === undefined ? undefined : begin(state.exit, ids++, step, at, undefined, exitName);
         state.removeAt = at;
         try {
           relearn(now, around(state));

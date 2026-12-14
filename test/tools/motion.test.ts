@@ -1,7 +1,10 @@
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { describe, expect, it } from "vitest";
+import type { Pose } from "../../src/core/index.ts";
 import { checkMotion, type MotionReport, parseMotionScript } from "../../src/tools/index.ts";
+import { jumpsIn } from "../../src/tools/jumps.ts";
+import { buildMotionJumpSteps } from "../../src/tools/motion.ts";
 
 const run = (name: string, script: unknown): Promise<MotionReport> =>
   checkMotion(resolve("test/tools/motion", name), parseMotionScript(JSON.stringify(script)));
@@ -174,7 +177,7 @@ describe("the cookie motion: the reference is clean and each scorer fault is fou
 
   it("reports nothing on the reference cookie module, with every probe taken", async () => {
     const report = await run("cookie.mjs", cookieScript);
-    const { probes, ...rest } = report;
+    const { probes, runs, ...rest } = report;
     expect(rest).toEqual({
       clean: true,
       jumps: [],
@@ -184,6 +187,7 @@ describe("the cookie motion: the reference is clean and each scorer fault is fou
       stillMoving: [],
     });
     expect(Object.keys(probes)).toEqual(["hand-off", "flavours", "filled", "sealed"]);
+    expect(Object.keys(runs)).toEqual(Object.keys(probes));
   });
 
   it.each([
@@ -316,5 +320,59 @@ describe("E76/E81: derived elements of stepped inputs in the motion check", () =
       settle: 1500,
     });
     expect(report.jumps.filter((line) => line.startsWith("pair "))).toEqual([]);
+  });
+});
+
+describe("E90: a step under its key group's floor is not a jump by default", () => {
+  const opacities = (values: readonly number[]) => values.map((opacity) => ({ opacity }));
+  const jumpsOf = (poses: readonly Pose[], group: string, limit?: number) =>
+    jumpsIn(buildMotionJumpSteps(poses, group, limit === undefined ? {} : { limit }));
+
+  it("leaves a 0.004 opacity step alone and still finds a 0.3 one", () => {
+    expect(jumpsOf(opacities([0.5, 0.5, 0.5, 0.504, 0.504, 0.504]), "opacity")).toEqual([]);
+    expect(jumpsOf(opacities([0, 0, 0, 0.3, 0.3, 0.3]), "opacity")).toEqual([2]);
+  });
+
+  it("leaves a 0.004 scale step alone and still finds a 0.2 one", () => {
+    const scales = (values: readonly number[]) => values.map((scale) => ({ scale }));
+    expect(jumpsOf(scales([1, 1, 1, 1.004, 1.004]), "scale")).toEqual([]);
+    expect(jumpsOf(scales([1, 1, 1, 1.2, 1.2]), "scale")).toEqual([2]);
+  });
+
+  it("uses a `limits` entry as given, below the floor too", () => {
+    expect(jumpsOf(opacities([0.5, 0.5, 0.5, 0.504, 0.504, 0.504]), "opacity", 0.001)).toEqual([2]);
+  });
+});
+
+describe("E94: a probe lists each element's runs", () => {
+  it("names the lane, move, at and state of each held run beside the poses", async () => {
+    const report = await run("closed-form.mjs", {
+      bursts: [[{ call: "go" }, { probe: "halfway", after: 500 }]],
+    });
+    expect(report.runs["halfway"]?.["box"]).toEqual([
+      { lane: "main", move: "easeTo", at: 0, state: "running" },
+    ]);
+    expect(report.runs["halfway"]?.["box#2"]).toEqual([]);
+  });
+});
+
+describe("E91: the module's scene is engine and node only", () => {
+  it("reports a module that asks for clock as an error naming engine.time().current", async () => {
+    const report = await run("asks-clock.mjs", { bursts: [[{ call: "go" }]] });
+    expect(report.clean).toBe(false);
+    expect(report.errors).toHaveLength(1);
+    expect(report.errors[0]).toContain('not "clock"');
+    expect(report.errors[0]).toContain("engine.time().current");
+  });
+});
+
+describe("E88: two taps on a kick in an add lane", () => {
+  it("settle at neutral with no rest pose scale and no `rest`, and the check is clean", async () => {
+    const report = await run("pill-kick.mjs", {
+      bursts: [[{ call: "tap" }, { call: "tap", after: 120 }]],
+    });
+    expect(report.settledOff).toEqual([]);
+    expect(report.jumps).toEqual([]);
+    expect(report.clean).toBe(true);
   });
 });

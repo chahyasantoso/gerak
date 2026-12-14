@@ -72,7 +72,8 @@ const crumbFlight = (t, start, params) => {
 const fadeOut = (t, start) =>
   t >= 300 ? null : { opacity: (start.pose.opacity ?? 1) * (1 - t / 300) };
 
-export function cookieMotion({ engine, clock, node }, defects = {}) {
+export function cookieMotion({ engine, node }, defects = {}) {
+  const now = () => engine.time().current;
   const scroll = engine.value(0);
   const pointerX = engine.value(0);
   const pointerY = engine.value(0);
@@ -148,10 +149,10 @@ export function cookieMotion({ engine, clock, node }, defects = {}) {
   let crumbs = [];
 
   const aim = (record, ms) => {
-    const flying = Math.max(0, record.landsAt - clock.now());
+    const flying = Math.max(0, record.landsAt - now());
     const length = Math.max(ms, flying);
     record.el.run(arc, { to: { x: 0, y: slotY(record.slot), z: 0 }, ms: length, height: 0 });
-    record.landsAt = clock.now() + length;
+    record.landsAt = now() + length;
   };
 
   const add = (kind, fromX, fromY) => {
@@ -159,15 +160,15 @@ export function cookieMotion({ engine, clock, node }, defects = {}) {
     const taken = new Set(records.map((record) => record.slot));
     let slot = 0;
     while (taken.has(slot)) slot += 1;
-    if (defects.slotByLanded) slot = records.filter((r) => r.landsAt <= clock.now()).length;
+    if (defects.slotByLanded) slot = records.filter((r) => r.landsAt <= now()).length;
     const jx = jarX(scroll.current);
     const pose = { x: fromX - jx, y: fromY, z: 0, scale: 1.5, rotateY: 53 * serial, opacity: 1 };
     const el = engine.element(node("jar-cookie", { flavour: kind }), pose);
     el.run((s) => ({ x: jarX(s) }), {}, { lane: "jar", time: scroll });
     const to = { x: 0, y: slotY(slot), z: 0 };
-    if (defects.snapAdd) el.run((t) => (t > 0 ? null : to), {}, { at: clock.now() + 20 });
+    if (defects.snapAdd) el.run((t) => (t > 0 ? null : to), {}, { at: now() + 20 });
     else el.run(arc, { to, ms: 620, height: -1.6 });
-    records.push({ el, flavour: kind, slot, landsAt: clock.now() + 620 });
+    records.push({ el, flavour: kind, slot, landsAt: now() + 620 });
     serial += 1;
   };
 
@@ -198,7 +199,7 @@ export function cookieMotion({ engine, clock, node }, defects = {}) {
     if (records.length !== 6 || sealed) return;
     sealed = true;
     lid.run(easeTo, { to: { y: LID_SHUT_Y, rotateX: 0 }, ms: 560 }, { lane: "seal" });
-    const at = clock.now() + 560;
+    const at = now() + 560;
     const random = defects.randomCrumbs ? Math.random : seeded(42);
     const cx = jarX(scroll.current);
     crumbs = Array.from({ length: 12 }, (_, i) => {

@@ -350,7 +350,24 @@ export const READ = `(() => {
     const short = words.length > 24 ? words.slice(0, 24) + "\\u2026" : words;
     return element.tagName.toLowerCase() + (element.id ? "#" + element.id : "") + ' "' + short + '"';
   };
+  // Screen-reader-only text: it or an ancestor clips its overflow inside a box at most 1 px wide or high.
+  const visuallyHidden = (element, seen) => {
+    for (let node = element; node && node !== document.body; node = node.parentElement) {
+      const known = seen.get(node);
+      if (known !== undefined) return known;
+      const style = getComputedStyle(node);
+      const clips = style.overflowX !== "visible" || style.overflowY !== "visible" ||
+        style.clip !== "auto" || style.clipPath !== "none";
+      const box = node.getBoundingClientRect();
+      if (clips && (box.width <= 1 || box.height <= 1)) {
+        seen.set(node, true);
+        return true;
+      }
+    }
+    return false;
+  };
   const texts = (inside) => {
+    const hidden = new Map();
     const own = new Map();
     const walker = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
     for (let node = walker.nextNode(); node; node = walker.nextNode()) {
@@ -365,6 +382,7 @@ export const READ = `(() => {
     const out = [];
     for (const [element, nodes] of own) {
       if (!domState(element, { width: 1, height: 1 }).shown) continue;
+      if (visuallyHidden(element, hidden)) continue;
       let left = Infinity, top = Infinity, right = -Infinity, bottom = -Infinity;
       let words = "";
       for (const node of nodes) {

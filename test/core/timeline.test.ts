@@ -713,3 +713,27 @@ describe("E86: timeline kept places, stable labels, and dispose", () => {
     timeline.dispose();
   });
 });
+
+describe("E91: engine.time() in a timeline's build is scene time", () => {
+  it("reads 0 at the build and a scene time at a crossing, whatever the page clock reads", () => {
+    const clock = createManualClock(50_000);
+    const writer = createCollectingWriter<Node>(clock);
+    const seen: number[] = [];
+    const timeline = createTimeline({
+      clock,
+      writer,
+      ms: MS,
+      build: (engine) => {
+        seen.push(engine.time().current);
+        engine.element(LEADER, { x: 0 }).run(easeTo, { to: { x: 100 }, ms: 800 });
+        engine.cross(engine.time(), 300, () => seen.push(engine.time().current));
+      },
+    });
+    timeline.seek(TARGET);
+
+    expect(seen[0]).toBe(0);
+    expect(seen[1]).toBeGreaterThanOrEqual(300);
+    expect(seen[1]).toBeLessThanOrEqual(TARGET);
+    timeline.dispose();
+  });
+});

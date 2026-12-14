@@ -6,8 +6,11 @@ import {
   createEngine,
   createManualClock,
   identity,
+  type Element,
   type MotionScene,
   type Pose,
+  type RunInfo,
+  type Start,
 } from "../core/index.ts";
 import { derivedInputs } from "../core/engine.ts";
 import { gridIndex, gridOf } from "../moves/stepped.ts";
@@ -95,6 +98,8 @@ export interface MotionReport {
   readonly errors: readonly string[];
   readonly stillMoving: readonly string[];
   readonly probes: Readonly<Record<string, Readonly<Record<string, Pose>>>>;
+  /** At each probe, each element's held runs, keyed like `probes`. */
+  readonly runs: Readonly<Record<string, Readonly<Record<string, readonly RunInfo[]>>>>;
 }
 
 interface MotionToken {
@@ -144,6 +149,7 @@ interface PassResult {
   readonly errors: readonly string[];
   readonly stillMoving: readonly string[];
   readonly probes: Readonly<Record<string, Readonly<Record<string, Pose>>>>;
+  readonly runs: Readonly<Record<string, Readonly<Record<string, readonly RunInfo[]>>>>;
   readonly steppedKeys: ReadonlyMap<string, ReadonlyMap<string, ReadonlySet<number>>>;
   readonly derivedFrom: ReadonlyMap<string, readonly string[]>;
   readonly cuts: ReadonlyMap<string, readonly number[]>;
@@ -288,6 +294,7 @@ async function runPass(
   const actions: Action[] = [];
   const seenBaseNames = new Set<string>();
   const probes: Record<string, Readonly<Record<string, Pose>>> = {};
+  const runs: Record<string, Readonly<Record<string, readonly RunInfo[]>>> = {};
   const steppedKeys = new Map<string, Map<string, Set<number>>>();
   const derivedFrom = new Map<string, readonly string[]>();
   const failed = (): PassResult => ({
@@ -299,6 +306,7 @@ async function runPass(
     errors,
     stillMoving: [],
     probes,
+    runs,
     steppedKeys,
     derivedFrom,
     cuts: new Map(),
@@ -344,7 +352,8 @@ async function runPass(
       const moveFps = gridOf(move);
       if (moveFps === undefined) return;
       try {
-        const pose = move(0, { at: call.at ?? call.time, pose: {}, speed: {} }, params, stubWorld);
+        const start: Start = { at: call.at ?? call.time, pose: {}, speed: {}, mode: "replace" };
+        const pose = move(0, start, params, stubWorld);
         if (pose === null) return;
         let byKey = steppedKeys.get(name);
         if (byKey === undefined) {
@@ -365,9 +374,17 @@ async function runPass(
     });
   });
   const counts = new Map<string, number>();
-  const scene: MotionScene<MotionToken> = {
-    engine,
-    clock,
+  const handles = new Map<string, Element<MotionToken>>();
+  const kept = <E extends Element<MotionToken>>(node: MotionToken, made: E): E => {
+    handles.set(node.name, made);
+    return made;
+  };
+  const given: MotionScene<MotionToken> = {
+    engine: {
+      ...engine,
+      element: (node, rest) => kept(node, engine.element(node, rest)),
+      derive: (node, inputs, fn) => kept(node, engine.derive(node, inputs, fn)),
+    },
     node: (name, props) => {
       seenBaseNames.add(name);
       const count = (counts.get(name) ?? 0) + 1;
@@ -376,6 +393,17 @@ async function runPass(
       return props === undefined ? { name: tokenName } : { name: tokenName, props };
     },
   };
+  // A page hands the module only these two, so reading any other key fails here as it would there.
+  const scene = new Proxy(given, {
+    get(target, key) {
+      if (key === "engine") return target.engine;
+      if (key === "node") return target.node;
+      if (typeof key === "symbol") return undefined;
+      throw new TypeError(
+        `gerak: a motion module's scene has only engine and node, not "${key}"; read the time with engine.time().current`,
+      );
+    },
+  });
 
   let inputs: Record<string, unknown>;
   try {
@@ -495,7 +523,13 @@ async function runPass(
             }
             case "probe":
               advanceTo(currentTime);
-              if (options.recordProbes) probes[step.probe] = Object.fromEntries(posesNow());
+              if (options.recordProbes) {
+                const poses = posesNow();
+                probes[step.probe] = Object.fromEntries(poses);
+                runs[step.probe] = Object.fromEntries(
+                  [...poses.keys()].map((name) => [name, handles.get(name)?.runs() ?? []]),
+                );
+              }
               break;
           }
         });
@@ -541,6 +575,7 @@ async function runPass(
     errors,
     stillMoving,
     probes,
+    runs,
     steppedKeys,
     derivedFrom,
     cuts: cutsByName,
@@ -621,6 +656,19 @@ export function groupsInPoses(poses: readonly Pose[], stepKeys: ReadonlySet<stri
   return [...groups];
 }
 
+/** The step below which no default allowance calls a step a jump: 0.01 for opacity, else 0.005, so a
+ * reported size never reads 0 at the report's two decimals. */
+function jumpFloor(group: KeyGroup): number {
+  switch (group.kind) {
+    case "position":
+    case "turn":
+    case "scale":
+      return 0.005;
+    case "key":
+      return group.key === "opacity" ? 0.01 : 0.005;
+  }
+}
+
 /** Builds the unbroken jump steps for one element and one key group across consecutive poses. */
 export function buildMotionJumpSteps(
   poses: readonly Pose[],
@@ -644,7 +692,7 @@ export function buildMotionJumpSteps(
       if (pose === undefined) continue;
       span = Math.max(span, measure(first, pose));
     }
-    allowed = 0.05 * span;
+    allowed = Math.max(0.05 * span, jumpFloor(group));
   }
   const steps: JumpStep[] = [];
   for (let i = 1; i < poses.length; i += 1) {
@@ -1133,5 +1181,6 @@ export async function checkMotion(modulePath: string, script: MotionScript): Pro
     errors,
     stillMoving,
     probes: overlapping.probes,
+    runs: overlapping.runs,
   };
 }

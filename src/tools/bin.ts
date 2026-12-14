@@ -10,7 +10,7 @@ import {
   replayPage,
   replayPageSizes,
 } from "./commands.ts";
-import { closestNames, docEntries, docEntry } from "./docs.ts";
+import { closestNames, docEntries, docEntriesFor } from "./docs.ts";
 import { checkMotion, parseMotionScript } from "./motion.ts";
 import type { Viewport } from "./page.ts";
 import { checkSkills, installSkills } from "./skills.ts";
@@ -118,9 +118,9 @@ async function main(args: readonly string[]): Promise<number> {
         for (const entry of docEntries(markdown)) console.log(entry.name);
         return 0;
       }
-      const entry = docEntry(markdown, folder);
-      if (entry !== undefined) {
-        console.log(entry);
+      const found = docEntriesFor(markdown, folder);
+      if (found.length > 0) {
+        console.log(found.map((entry) => entry.text).join("\n\n"));
         return 0;
       }
       const closest = closestNames(

@@ -51,6 +51,13 @@
         font-size: 20px;
         line-height: 24px;
       }
+      #para.sr {
+        position: absolute;
+        width: 1px;
+        height: 1px;
+        clip-path: inset(50%);
+        white-space: nowrap;
+      }
       #mover {
         position: absolute;
         left: 40px;
@@ -88,14 +95,17 @@
     <canvas id="stage"></canvas>
     <script type="module">
       import { createEngine } from "gerak";
-      import { createCanvasWriter, createDomWriter, createFrameClock } from "gerak/dom";
+      import { createCanvasWriter, createDomWriter, createFrameClock, splitText } from "gerak/dom";
       import { easeTo } from "gerak/moves";
 
       // `case`: held (the mover rests on the paragraph), pass (it crosses it within one frame),
       // allowNode / allowText (held, allowed), behind (held under the card), behindQuiet (under a card
-      // that takes no pointer events), inline (an icon moving inside its own line), canvas (a particle on the title).
+      // that takes no pointer events), inline (an icon moving inside its own line), canvas (a particle on the title),
+      // srOnly (held over a screen-reader-only paragraph), split (held over a paragraph split by splitText).
       const which = new URLSearchParams(location.search).get("case") ?? "held";
       const mover = document.getElementById("mover");
+      if (which === "srOnly") document.getElementById("para").classList.add("sr");
+      if (which === "split") splitText(document.getElementById("para"));
       if (which === "allowNode") mover.setAttribute("data-gerak-allow-overlap", "");
       if (which === "allowText")
         document.getElementById("para").setAttribute("data-gerak-allow-overlap", "");

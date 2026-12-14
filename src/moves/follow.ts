@@ -1,4 +1,4 @@
-import type { Move, Pose } from "../core/index.ts";
+import { identity, type Move, type Pose } from "../core/index.ts";
 import { checkFinite } from "./check.ts";
 
 export interface FollowParams {
@@ -24,8 +24,8 @@ export const follow: Move<FollowParams> = (t, start, params, world) => {
   const share = u * u * (3 - 2 * u);
   const pose: Pose = {};
   for (const name of params.props ?? ["x", "y"]) {
-    const goal = (lead[name] ?? 0) + (offset[name] ?? 0);
-    const own = (start.pose[name] ?? goal) + ((start.speed[name] ?? 0) * t) / 1000;
+    const goal = (lead[name] ?? identity(name)) + (offset[name] ?? 0);
+    const own = (start.pose[name] ?? identity(name)) + ((start.speed[name] ?? 0) * t) / 1000;
     pose[name] = share === 1 ? goal : own + (goal - own) * share;
   }
   return pose;

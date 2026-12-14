@@ -4,8 +4,11 @@ export type Pose = Record<string, number>;
 /** When a run began (clock ms), the pose it began from, and the speed there in units per second. */
 export interface Start {
   readonly at: number;
+  /** Every key the move returns; one nothing has written is its identity (1 for scales and opacity, else 0). */
   readonly pose: Pose;
   readonly speed: Pose;
+  /** The mode of the run's lane: an `add` lane's pose is an offset whose neutral is each key's identity. */
+  readonly mode: LaneMode;
 }
 
 /** A pure function of the run's own time `t` in ms; it returns `null` once the run is finished. */
@@ -93,6 +96,21 @@ export interface Element<N> {
   cut(): void;
   remove(options?: RemoveOptions): void;
   remove<P>(exit: Move<P>, params: P, options?: RemoveOptions): void;
+  /** The runs the element holds at the clock's now, oldest first; reading it changes no pose. */
+  runs(): readonly RunInfo[];
+}
+
+/** Where a held run is: before its `at`, moving, past its move's `null`, or stopped. */
+export type RunStatus = "waiting" | "running" | "ended" | "stopped";
+
+/** A run as `element.runs()` lists it. */
+export interface RunInfo {
+  readonly lane: string;
+  /** The move function's name, or "anonymous". */
+  readonly move: string;
+  /** The clock time the run starts at. */
+  readonly at: number;
+  readonly state: RunStatus;
 }
 
 export interface EngineOptions<N> {

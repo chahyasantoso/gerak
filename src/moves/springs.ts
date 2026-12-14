@@ -1,4 +1,4 @@
-import type { Move, Pose } from "../core/index.ts";
+import { identity, type LaneMode, type Move, type Pose } from "../core/index.ts";
 import { checkFinite } from "./check.ts";
 import {
   SPRING_DAMPING,
@@ -23,10 +23,10 @@ export interface SpringToParams extends SpringParams {
 }
 
 export interface KickParams extends SpringParams {
-  /** Units per second added to each property's speed; the spring brings it back to where it began. */
+  /** Units per second added to each property's speed; the spring brings it back to its rest. */
   readonly speed: Pose;
-  /** Where a kicked property settles instead of where it began, so a knock on a knock still
-   * ringing lands on it. Keys not in `speed` are ignored. */
+  /** Where a kicked property settles. Default: its identity in an `add` lane, where it began in a
+   * `replace` lane. Keys not in `speed` are ignored. */
   readonly rest?: Pose;
 }
 
@@ -51,33 +51,44 @@ function optionsOf(name: string, params: SpringParams, targets: Pose): SpringOpt
 function settle(t: number, from: Pose, speed: Pose, to: Pose, options: SpringOptions): Pose | null {
   let end = 0;
   for (const [name, target] of Object.entries(to)) {
-    const offset = (from[name] ?? target) - target;
+    const offset = (from[name] ?? identity(name)) - target;
     end = Math.max(end, springLanding(offset, speed[name] ?? 0, options));
   }
   if (t >= end + 1) return null;
   if (t >= end) return { ...to };
   const pose: Pose = {};
   for (const [name, target] of Object.entries(to)) {
-    const offset = (from[name] ?? target) - target;
+    const offset = (from[name] ?? identity(name)) - target;
     pose[name] = target + spring(offset, speed[name] ?? 0, t / 1000, options).offset;
   }
   return pose;
+}
+
+/** Where a kick with no `rest` settles: an `add` lane's neutral, or where a `replace` lane's key began. */
+function kickRest(mode: LaneMode, name: string, began: number): number {
+  switch (mode) {
+    case "add":
+      return identity(name);
+    case "replace":
+      return began;
+  }
 }
 
 /** Springs each property of `to` there, from where it is and as fast as it is moving. */
 export const springTo: Move<SpringToParams> = (t, start, params) =>
   settle(t, start.pose, start.speed, params.to, optionsOf("springTo", params, params.to));
 
-/** Adds `speed` to each named property's speed and springs it back to where it began, or to
- * `rest`: a knock that rings and settles, for an `add` lane or on top of a pose at rest. */
+/** Adds `speed` to each named property's speed and springs it to `rest`: its identity in an `add`
+ * lane, where it began in a `replace` lane. A knock that rings and settles. */
 export const kick: Move<KickParams> = (t, start, params) => {
   const speed: Pose = {};
   const from: Pose = {};
   const to: Pose = {};
   for (const [name, added] of Object.entries(params.speed)) {
+    const began = start.pose[name] ?? identity(name);
     speed[name] = (start.speed[name] ?? 0) + added;
-    from[name] = start.pose[name] ?? 0;
-    to[name] = params.rest?.[name] ?? from[name];
+    from[name] = began;
+    to[name] = params.rest?.[name] ?? kickRest(start.mode, name, began);
   }
   const options = optionsOf("kick", params, params.speed);
   checkFinite("kick", to);

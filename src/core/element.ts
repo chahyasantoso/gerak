@@ -1,6 +1,6 @@
 import { applyLane, identity } from "./compose.ts";
 import { envelopeAt, type FadeEvent } from "./envelope.ts";
-import type { LaneMode, Pose, Start } from "./types.ts";
+import type { LaneMode, Pose, RunStatus, Start } from "./types.ts";
 import { readValue, sampleTime, settling, valueAt, withSample, type ValueState } from "./value.ts";
 
 export type Step = (t: number, start: Start) => Pose | null;
@@ -35,6 +35,8 @@ export interface RunState<N> {
   readonly id: number;
   readonly seq: number;
   readonly lane: LaneState<N>;
+  /** The move function's name, or "anonymous". */
+  readonly move: string;
   readonly startAt: number;
   readonly time: ValueState | undefined;
   segments: Segment[];
@@ -249,6 +251,22 @@ export function moving<N>(element: ElementState<N>, run: RunState<N>, time: numb
   }
 }
 
+/** Where the run is at clock `time`: before its start, moving, past the null of its move, or stopped. */
+export function runStatus<N>(element: ElementState<N>, run: RunState<N>, time: number): RunStatus {
+  const i = segmentAt(run, time, run.segments.length);
+  const segment = run.segments[i];
+  if (segment === undefined) return "waiting";
+  switch (segment.kind) {
+    case "stop":
+      return "stopped";
+    case "move": {
+      const learned = learn(element, run, i);
+      if (run.time !== undefined) return ended(learned, time) ? "ended" : "running";
+      return segment.step(time - segment.from, learned.start) === null ? "ended" : "running";
+    }
+  }
+}
+
 function ended(learned: Learned, time: number): boolean {
   return learned.endedAt !== undefined && sampleTime(time) >= learned.endedAt;
 }
@@ -357,13 +375,20 @@ function learnMove<N>(
     const speed: Pose = {};
     for (const [name, value] of Object.entries(now))
       speed[name] = (value - (before[name] ?? value)) * 1000;
-    const probe = segment.step(0, { at, pose: now, speed });
+    const mode = lane.mode;
+    const probe = segment.step(0, { at, pose: now, speed, mode });
     const props = new Set(probe === null ? [] : Object.keys(probe));
+    // A key the move returns that nothing has written starts at its identity, at rest.
+    for (const name of props)
+      if (!(name in now)) {
+        now[name] = identity(name);
+        speed[name] = 0;
+      }
     const held: Pose = {};
     if (i > 0)
       for (const [name, value] of Object.entries(runPose(element, run, at, i) ?? {}))
         if (!props.has(name)) held[name] = value;
-    const begun: Start = { at, pose: pick(now, props), speed: pick(speed, props) };
+    const begun: Start = { at, pose: pick(now, props), speed: pick(speed, props), mode };
     const done = run.time !== undefined && segment.step(readValue(run.time, at), begun) === null;
     const learned: Learned = {
       start: begun,

@@ -1,4 +1,4 @@
-import type { Move, Pose } from "../core/index.ts";
+import { identity, type Move, type Pose } from "../core/index.ts";
 import { checkFinite, checkMs } from "./check.ts";
 import { wrap } from "./math/numbers.ts";
 
@@ -25,7 +25,7 @@ export const oscillate: Move<OscillateParams> = (t, start, params) => {
   const factor = Math.sin((2 * Math.PI * wrapped) / params.ms);
   const pose: Pose = {};
   for (const [name, amplitude] of Object.entries(params.by))
-    pose[name] = (start.pose[name] ?? 0) + amplitude * factor;
+    pose[name] = (start.pose[name] ?? identity(name)) + amplitude * factor;
   return pose;
 };
 

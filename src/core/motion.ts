@@ -1,9 +1,9 @@
-import type { Clock, Engine } from "./types.ts";
+import type { Engine } from "./types.ts";
 
-/** What a motion module receives: the engine, its clock, and a factory for named nodes. */
+/** What a motion module receives: the engine and a factory for named nodes. The module reads the
+ * time with `engine.time().current`. */
 export interface MotionScene<N> {
   readonly engine: Engine<N>;
-  readonly clock: Clock;
   node(name: string, props?: Readonly<Record<string, unknown>>): N;
 }
 

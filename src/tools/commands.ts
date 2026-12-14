@@ -54,6 +54,28 @@ function nonNegative(value: unknown, field: string, fallback: number): number {
   return value;
 }
 
+/** A scroll step's share of the range: `scroll` itself, or `scroll / of` in the page's own unit. */
+function scrollShare(scroll: unknown, of: unknown): number {
+  if (of === undefined) {
+    if (typeof scroll !== "number" || !Number.isFinite(scroll) || scroll < 0 || scroll > 1)
+      throw new TypeError("gerak: a scroll step's share must be a number between 0 and 1");
+    return scroll;
+  }
+  if (
+    typeof of !== "number" ||
+    !Number.isFinite(of) ||
+    of <= 0 ||
+    typeof scroll !== "number" ||
+    !Number.isFinite(scroll) ||
+    scroll < 0 ||
+    scroll > of
+  )
+    throw new TypeError(
+      `gerak: a scroll step with "of" needs "of" above 0 and "scroll" from 0 to "of" (scroll ${String(scroll)}, of ${String(of)})`,
+    );
+  return scroll / of;
+}
+
 function parseStep(step: unknown): Step {
   if (Array.isArray(step)) {
     const [selector, wait] = step;
@@ -85,9 +107,7 @@ function parseStep(step: unknown): Step {
       return { kind, selector, after };
     }
     case "scroll": {
-      const to = step.scroll;
-      if (typeof to !== "number" || !Number.isFinite(to) || to < 0 || to > 1)
-        throw new TypeError("gerak: a scroll step's share must be a number between 0 and 1");
+      const to = scrollShare(step.scroll, step.of);
       const ms = nonNegative(step.ms, "ms", 1000);
       const axis = step.axis;
       if (axis !== undefined && axis !== "x" && axis !== "y")

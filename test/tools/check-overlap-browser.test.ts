@@ -48,6 +48,25 @@ describe("E61: a followed node held over text", () => {
     });
   }
 
+  it("E89: gives none for a node held over screen-reader-only text", async () => {
+    const report = await checkPage(ROOT, page("srOnly"), followed("mover"));
+
+    expect(report.errors).toEqual([]);
+    expect(report.findings).toEqual([]);
+    expect(report.info.filter((f) => f.kind === "heldOverText")).toEqual([]);
+  });
+
+  it("E89: names the visible letters of split text and not its hidden copy", async () => {
+    const report = await checkPage(ROOT, page("split"), followed("mover"));
+
+    expect(report.errors).toEqual([]);
+    expect(report.findings.length).toBeGreaterThan(0);
+    for (const finding of report.findings) {
+      expect(finding.kind).toBe("heldOverText");
+      expect(finding.detail).not.toContain("Corals grow");
+    }
+  });
+
   it("gives one finding for a canvas particle held over a heading", async () => {
     const report = await checkPage(ROOT, page("canvas"), followed("fish"));
 
