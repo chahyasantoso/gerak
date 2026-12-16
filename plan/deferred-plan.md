@@ -87,6 +87,10 @@ Built items keep their row; git and the pull request hold their spec. Build-next
 | D62 | A page-check scroll step takes only a 0 to 1 share | `engine.md` (Checking a page) | Built ([gorengan-plan.md](gorengan-plan.md), `E92`) |
 | D63 | `gerak docs` has no entries for methods | `engine.md` (every method); `gerak docs` | Built ([gorengan-plan.md](gorengan-plan.md), `E93`) |
 | D64 | No documented way to use `gerak` from a project beside it | `engine.md`, `docs/AGENTS.user.md` | Built ([gorengan-plan.md](gorengan-plan.md)) |
+| D65 | A second `remove` while an exit plays does nothing, and no call stops every run on a lane | `engine.md` (Elements and runs) | Proposed |
+| D66 | `loop` throws when its move ends before `ms`; `oscillate` with a `phase` jumps on its first frame | `engine.md` (Moves) | Proposed |
+| D67 | `place` reads only the layout box, never where the node is drawn | `engine.md` (Layout) | Proposed |
+| D68 | A `drawnDiffers` finding does not name the CSS transition or animation behind it | plan only | Proposed |
 
 Every plan named here is built, and the items left wait on their trigger.
 
@@ -120,6 +124,79 @@ D56–D64 come from the gorengan site (`C:\Data\dev\gerak-gorengan`, `docs/gerak
 scroll site for a fried-snack stall, with tapped menu rolls, a drop into an order pill and letter reveals, built on
 `gerak` with no change to `gerak`. It also meets D19's trigger. D19, D56–D59 and D61–D64 are built in
 [gorengan-plan.md](gorengan-plan.md). D60 is a limit, which `engine.md` states.
+
+## From the Flutter port
+
+D65–D68 come from gerak-flutter's shop example (`C:\Data\dev\gerak-flutter`, branch `shop-example`,
+`packages/gerak_flutter/examples/shop/HANDOVER.md`), where the Dart port gained `remove(now: true)`,
+`element.stop(lane:)`, a `loop` that holds, `oscillate`'s `fromRest`, `place(node, drawn: true)` and a scene check that
+names what else animates a node. Its other changes are Flutter only: drawing a run in the frame it starts (the
+browser's next animation frame comes before paint), an owner mixin for widget state, notch padding for the check, and
+a warning for a widget no element writes. The owner asked on 2026-12-17 to log D65–D68 here and leave the port for now.
+
+## Proposed (from the Flutter port)
+
+### D65: cutting a removal short, and stopping a lane
+
+In `src/core/engine.ts`, `remove` returns early while `state.removeAt` is set, so a second `remove` during an exit
+waits for the first exit to end. A `Run` has `stop()`, but an element has no call that stops the runs on a lane whose
+handles the caller did not keep.
+
+- **Case for.** In the shop, a second theme melt while the first plays must cut the first short. The Dart port added
+  `remove({ now: true })`, which drops the running exit and removes at once, and `element.stop({ lane })`, which stops
+  every run on the lane and keeps the pose they reached.
+- **Case against.** A caller can keep its `Run` handles, and can wait for an exit to end.
+- **Trigger.** A brief that removes or restarts an element while its exit plays.
+
+Status:
+
+- [ ] `remove({ now })` and `element.stop({ lane })`, with tests that fail without them.
+
+### D66: a `loop` that holds, and `oscillate` from rest
+
+In `src/moves/periodic.ts`, `loop` throws a `RangeError` when its move returns `null` before `ms`, so a move shorter
+than its period (a streak, then a pause) needs a final hold keyframe at `ms`. `oscillate` with a non-zero `phase`
+starts at that share of its swing, a jump from the start pose on the first frame.
+
+- **Case for.** In the Dart port, `loop` holds the move's last pose until the next round (it finds the last time the
+  move gives a pose by bisection), and `oscillate` blends its phase in over the first quarter period (`fromRest`,
+  default on; off keeps today's jump). The shop's sleigh and shooting star dropped their hold workarounds.
+- **Case against.** Both change documented behavior: tests that use `loop` as a move that throws need another one,
+  and a page that wants the phase jump sets `fromRest: false`.
+- **Trigger.** The next brief that loops a move shorter than its period or starts a swing with a phase.
+
+Status:
+
+- [ ] `loop` holds and `oscillate` takes `fromRest`, with `engine.md` (Moves) rewritten by `npm run reference`.
+
+### D67: `place` of where a node is drawn
+
+In `src/dom/layout.ts`, `place` reads `getBoundingClientRect` with the inline `transform`s removed, so it gives the
+layout box. A flyer aimed at a node that gerak has scaled or moved lands on its layout box, not where it shows.
+
+- **Case for.** The Dart port added `place(node, { drawn: true })`, which counts the node's own pose, and the shop's
+  header aim dropped its own scale arithmetic. In the DOM it is the same read without `withoutInlineTransforms`.
+- **Case against.** A caller can read `getBoundingClientRect` itself.
+- **Trigger.** A brief that aims a flyer at a node gerak has moved.
+
+Status:
+
+- [ ] `place(node, origin?, { drawn })`, with a browser test on a scaled node.
+
+### D68: naming what else animates a node
+
+In `src/dom/index.ts`, `readDom` reports "its transform is X, written Y" without saying what else wrote it. The Dart
+scene check names the widget that animates the node besides gerak.
+
+- **Case for.** `getAnimations()` on the node and its ancestors names a CSS transition by its property and a CSS
+  animation by its `animationName`, which tells an agent which rule to remove.
+- **Case against.** A stylesheet `!important` rule or another script writing the style has no animation to name, so
+  the finding stays as it is for those.
+- **Trigger.** A `drawnDiffers` finding an agent could not place from the page's CSS.
+
+Status:
+
+- [ ] `readDom` adds the running animations' names to `differs`, with a browser test.
 
 ## Build next (kite plan)
 

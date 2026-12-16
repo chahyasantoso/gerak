@@ -19,4 +19,4 @@ Current project state only. Replace stale entries rather than append history.
 
 ## Next in line
 
-- **Next session:** no plan waits to be built. `plan/deferred-plan.md` is the backlog (D1–D64); every item not built waits on its trigger or a brief. The gorengan site (`C:\Data\dev\gerak-gorengan`) still passes `clock` to its motion module and keeps its `kick` `rest` and scroll shares: moving it to `{ engine, node }` is the site's own change.
+- **Next session:** no plan waits to be built. `plan/deferred-plan.md` is the backlog (D1–D68); every item not built waits on its trigger or a brief, and D65–D68 (from the Flutter port) are proposed. The gorengan site (`C:\Data\dev\gerak-gorengan`) still passes `clock` to its motion module and keeps its `kick` `rest` and scroll shares: moving it to `{ engine, node }` is the site's own change.
