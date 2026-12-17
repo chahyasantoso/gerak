@@ -51,7 +51,34 @@ describe("oscillate", () => {
   it("swings by its peak at quarter and three-quarter period, and supports phase", () => {
     expect(at(oscillate, 250, from, params).x).toBeCloseTo(30, 12);
     expect(at(oscillate, 750, from, params).x).toBeCloseTo(-10, 12);
-    expect(at(oscillate, 0, from, { ...params, phase: 0.25 }).x).toBeCloseTo(30, 12);
+    expect(at(oscillate, 0, from, { ...params, phase: 0.25, fromRest: false }).x).toBeCloseTo(
+      30,
+      12,
+    );
+  });
+
+  it("E98: with a phase, starts at the start pose and joins the phased swing a quarter period in", () => {
+    const phased = { ...params, phase: 0.25 };
+    expect(at(oscillate, 0, from, phased)).toEqual({ x: 10, y: -5 });
+    for (const t of [250, 400, 777]) {
+      expect(at(oscillate, t, from, phased)).toEqual(
+        at(oscillate, t, from, { ...phased, fromRest: false }),
+      );
+    }
+    let previous = at(oscillate, 0, from, phased).x ?? 0;
+    for (let t = 1; t <= 250; t += 1) {
+      const x = at(oscillate, t, from, phased).x ?? 0;
+      expect(Math.abs(x - previous)).toBeLessThan(0.5);
+      previous = x;
+    }
+  });
+
+  it("E98: leaves a swing with no phase as it was", () => {
+    for (const t of [0, 10, 100, 249]) {
+      expect(at(oscillate, t, from, params)).toEqual(
+        at(oscillate, t, from, { ...params, fromRest: false }),
+      );
+    }
   });
 
   it("swings around 0 when start has no value for a property", () => {
@@ -82,9 +109,21 @@ describe("loop", () => {
     }
   });
 
-  it("throws RangeError when the inner move returns null before ms", () => {
+  it("E97: holds the inner move's last pose from where it ends until the next round", () => {
     const shortLoop = loop(easeTo, { ms: 500 });
-    expect(() => shortLoop(450, from, { to: { x: 100 }, ms: 400 }, NO_WORLD)).toThrow(RangeError);
+    const shortParams = { to: { x: 100 }, ms: 400 };
+    const held = at(shortLoop, 450, from, shortParams);
+    expect(held.x).toBeCloseTo(100, 9);
+    expect(at(shortLoop, 499, from, shortParams)).toEqual(held);
+    expect(at(shortLoop, 450 + 3 * 500, from, shortParams)).toEqual(held);
+    expect(at(shortLoop, 500, from, shortParams).x).toBe(0);
+  });
+
+  it("E97: holds a move that ends at once, and throws for one that gives no pose at its start", () => {
+    const gone: Move<null> = () => null;
+    expect(() => loop(gone, { ms: 500 })(100, from, null, NO_WORLD)).toThrow(RangeError);
+    const blink: Move<null> = (t) => (t > 0 ? null : { x: 7 });
+    expect(at(loop(blink, { ms: 500 }), 300, from, null)).toEqual({ x: 7 });
   });
 
   it("refuses ms that is not above 0", () => {

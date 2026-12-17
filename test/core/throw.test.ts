@@ -1,27 +1,33 @@
 import { describe, expect, it } from "vitest";
 import type { Move, Pose } from "../../src/core/index.ts";
-import { easeTo, follow, loop, scrub, springTo } from "../../src/moves/index.ts";
+import { easeTo, follow, scrub, springTo } from "../../src/moves/index.ts";
 import { createEngine, createManualClock } from "../../src/core/index.ts";
 import { bench, read, type Node } from "./bench.ts";
 
 const REST: Pose = { x: 0, y: 0 };
 
+/** Climbs in x for 400 ms, then throws. */
+const breaksAfter400: Move<null> = (t) => {
+  if (t > 400) throw new RangeError("breaks after 400 ms");
+  return { x: t / 4 };
+};
+
 describe("E23: a throwing move in a tick or value.set drops only its run and keeps the engine alive", () => {
-  it("drops a looping move that ends early while another element keeps moving and flushes", () => {
+  it("drops a move that throws in a tick while another element keeps moving and flushes", () => {
     const b = bench();
-    const bad: Node = { name: "bad-loop" };
+    const bad: Node = { name: "bad-move" };
     const good: Node = { name: "good-spring" };
     const badEl = b.engine.element(bad, REST);
     const goodEl = b.engine.element(good, REST);
 
-    badEl.run(loop(easeTo, { ms: 500 }), { to: { x: 100 }, ms: 400 });
+    badEl.run(breaksAfter400, null);
     goodEl.run(springTo, { to: { x: 100 } });
 
     b.clock.to(400);
     const beforeGood = read(b, good, "x", 400, REST);
     expect(beforeGood).toBeGreaterThan(0);
 
-    // At 450, easeTo (ms 400) returns null so loop(easeTo, { ms: 500 }) throws RangeError.
+    // At 450, breaksAfter400 throws RangeError.
     expect(() => b.clock.step(50)).toThrow(RangeError);
 
     // The other element still advanced in that same tick, flush ran, and the loop stayed scheduled.
@@ -95,11 +101,11 @@ describe("E23: a throwing move in a tick or value.set drops only its run and kee
     const node: Node = { name: "dropped-handle" };
     const el = b.engine.element(node, REST);
 
-    const handle = el.run(loop(easeTo, { ms: 500 }), { to: { x: 100 }, ms: 400 });
+    const handle = el.run(breaksAfter400, null);
     b.clock.to(400);
     expect(() => b.clock.step(50)).toThrow(RangeError);
 
-    expect(() => handle.change({ to: { x: 50 }, ms: 500 })).not.toThrow();
+    expect(() => handle.change(null)).not.toThrow();
     expect(() => handle.stop()).not.toThrow();
     expect(() => b.clock.step(50)).not.toThrow();
     expect(read(b, node, "x", 500, REST)).toBe(0);
