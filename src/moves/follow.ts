@@ -1,5 +1,6 @@
 import { identity, type Move, type Pose } from "../core/index.ts";
 import { checkFinite } from "./check.ts";
+import { memo } from "./memo.ts";
 
 export interface FollowParams {
   /** The element to follow. */
@@ -12,13 +13,18 @@ export interface FollowParams {
   readonly props?: readonly string[];
 }
 
-/** Joins `target`'s pose plus `offset` over `ms`, from where the element is and as fast as it moves,
- * then stays on it through every re-aim of the target. It never ends; for a clock run, not a value. */
-export const follow: Move<FollowParams> = (t, start, params, world) => {
+const caught = memo((params: FollowParams) => {
   const ms = params.ms ?? 200;
   const offset = params.offset ?? {};
   checkFinite("follow", { ms, ...offset });
   if (ms < 0) throw new RangeError("follow: ms must be 0 or more.");
+  return { ms, offset };
+});
+
+/** Joins `target`'s pose plus `offset` over `ms`, from where the element is and as fast as it moves,
+ * then stays on it through every re-aim of the target. It never ends; for a clock run, not a value. */
+export const follow: Move<FollowParams> = (t, start, params, world) => {
+  const { ms, offset } = caught(params);
   const lead = world.poseOf(params.target, start.at + t);
   const u = ms === 0 ? 1 : Math.min(1, t / ms);
   const share = u * u * (3 - 2 * u);

@@ -2,6 +2,7 @@ import type { Move, Pose } from "../core/index.ts";
 import { checkFinite, checkMs } from "./check.ts";
 import { ease as curves, type Ease } from "./math/ease.ts";
 import { clamp } from "./math/numbers.ts";
+import { memo } from "./memo.ts";
 import { arcLength } from "./path/arc-length.ts";
 import { pathFrom, type Cubic } from "./path/path-data.ts";
 
@@ -126,6 +127,8 @@ export function path(data: string | readonly Cubic[]): Path {
   return { length: arc.total, sample };
 }
 
+const firstOf = memo((travelled: Path) => travelled.sample(0));
+
 /** Travels `path`'s shape from the element's current pose at even speed over `ms`, optionally
  * turning `rotate` by the heading change since the path's start. */
 export const along: Move<AlongParams> = (t, start, params) => {
@@ -133,7 +136,7 @@ export const along: Move<AlongParams> = (t, start, params) => {
   if (t >= params.ms + 1) return null;
   const u = (params.ease ?? curves.linear)(clamp(t / params.ms, 0, 1));
   checkFinite("along", { u });
-  const first = params.path.sample(0);
+  const first = firstOf(params.path);
   const here = params.path.sample(u);
   const pose: Pose = {
     x: (start.pose.x ?? 0) + (here.x - first.x),

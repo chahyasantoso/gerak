@@ -2,6 +2,7 @@ import { identity, type Move, type Pose } from "../core/index.ts";
 import { checkFinite, checkMs } from "./check.ts";
 import { ease as curves, type Ease } from "./math/ease.ts";
 import { clamp, mix } from "./math/numbers.ts";
+import { memo } from "./memo.ts";
 
 export interface EaseToParams {
   /** Where each named property goes. */
@@ -42,10 +43,15 @@ function shareAt(t: number, ms: number): number | null {
   return t >= ms + 1 ? null : clamp(t / ms, 0, 1);
 }
 
-/** Eases each property of `to` there over `ms`, from where it is; it sets its own speed. */
-export const easeTo: Move<EaseToParams> = (t, start, params) => {
+const easeToChecked = memo((params: EaseToParams) => {
   checkMs("easeTo", params.ms);
   checkFinite("easeTo", params.to);
+  return params;
+});
+
+/** Eases each property of `to` there over `ms`, from where it is; it sets its own speed. */
+export const easeTo: Move<EaseToParams> = (t, start, params) => {
+  easeToChecked(params);
   const u = shareAt(t, params.ms);
   if (u === null) return null;
   if (u === 1) return { ...params.to };
@@ -56,11 +62,16 @@ export const easeTo: Move<EaseToParams> = (t, start, params) => {
   return pose;
 };
 
+const arcChecked = memo((params: ArcParams) => {
+  checkMs("arc", params.ms);
+  checkFinite("arc", { ...params.to, height: params.height });
+  return params;
+});
+
 /** Travels to `to` over `ms` along a path lifted by `height`, leaving at the speed it had and arriving
  * at rest. It always moves `y`, so it takes `y` over even when `to` has none. */
 export const arc: Move<ArcParams> = (t, start, params) => {
-  checkMs("arc", params.ms);
-  checkFinite("arc", { ...params.to, height: params.height });
+  arcChecked(params);
   const u = shareAt(t, params.ms);
   if (u === null) return null;
   if (u === 1) return { ...params.to, y: params.to.y ?? start.pose.y ?? 0 };
@@ -79,13 +90,18 @@ export const arc: Move<ArcParams> = (t, start, params) => {
   return pose;
 };
 
-/** Flies off from where it is with its own speed plus `vx`, `vy`, falling under gravity, turning by
- * `spin` and fading out, over `ms`: an exit for `remove`. */
-export const throwOut: Move<ThrowOutParams> = (t, start, params) => {
+const thrown = memo((params: ThrowOutParams) => {
   checkMs("throwOut", params.ms);
   const gravity = params.gravity ?? 1200;
   const spin = params.spin ?? 0;
   checkFinite("throwOut", { vx: params.vx, vy: params.vy, gravity, spin });
+  return { gravity, spin };
+});
+
+/** Flies off from where it is with its own speed plus `vx`, `vy`, falling under gravity, turning by
+ * `spin` and fading out, over `ms`: an exit for `remove`. */
+export const throwOut: Move<ThrowOutParams> = (t, start, params) => {
+  const { gravity, spin } = thrown(params);
   const u = shareAt(t, params.ms);
   if (u === null) return null;
   const s = (u * params.ms) / 1000;

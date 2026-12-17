@@ -70,7 +70,8 @@ card.remove(throwOut, { vx: 200, vy: -500, ms: 600 });        // exit, then node
 - A run takes over only the properties it returns, for good: a cookie still dropping in `y` keeps dropping while a
   new spring moves its `x`, and once a newer run has taken `x`, older runs never show it again.
 - `change(params)` starts the same run again from its pose and speed; a property its new move no longer returns
-  stays where it was.
+  stays where it was. Give it a new params object: the moves work out what a params object gives once, so one
+  changed in place keeps its old meaning.
 - `run.stop()` freezes the run where it is; a run that has not reached its `at` is cancelled.
 - `element.stop({ lane })` does what `run.stop()` does for every run on `lane` (default the main lane), for runs whose
   handles were not kept: each keeps the pose it reached, and a waiting one never starts. A lane the element does not
