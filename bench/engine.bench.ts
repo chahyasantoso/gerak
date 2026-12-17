@@ -1,5 +1,16 @@
 import { createEngine, createManualClock, type Element, type Pose } from "../src/core/index.ts";
-import { easeTo, follow, kick, oscillate, scrub, springTo } from "../src/moves/index.ts";
+import {
+  along,
+  easeTo,
+  follow,
+  keyframes,
+  kick,
+  loop,
+  oscillate,
+  path,
+  scrub,
+  springTo,
+} from "../src/moves/index.ts";
 
 type Node = { readonly i: number };
 
@@ -100,6 +111,37 @@ function chain(count: number): number {
   return (performance.now() - start) / 30;
 }
 
+/** ms per frame while `count` elements loop a move that ends before each round does. */
+function looped(count: number): number {
+  const { clock, engine } = page();
+  for (let i = 0; i < count; i += 1)
+    engine.element({ i }, { x: 0 }).run(loop(easeTo, { ms: 600 }), { to: { x: 50 }, ms: 200 });
+  clock.step(FRAME);
+  const start = performance.now();
+  for (let f = 0; f < 30; f += 1) clock.step(FRAME);
+  return (performance.now() - start) / 30;
+}
+
+const wave = path("M 0 0 C 50 -80 100 80 150 0 S 250 -80 300 0");
+
+/** ms per frame while `count` elements each run smooth keyframes and travel a path. */
+function shaped(count: number): number {
+  const { clock, engine } = page();
+  const stops = [100, 200, 300, 400, 500].map((at, k) => ({
+    at,
+    to: { opacity: k % 2, scale: 1 + k / 10 },
+  }));
+  for (let i = 0; i < count; i += 1) {
+    const element = engine.element({ i }, { x: 0, y: 0, opacity: 1, scale: 1 });
+    element.run(keyframes, { stops, smooth: true }, { lane: "look" });
+    element.run(along, { path: wave, ms: 600, rotate: true });
+  }
+  clock.step(FRAME);
+  const start = performance.now();
+  for (let f = 0; f < 30; f += 1) clock.step(FRAME);
+  return (performance.now() - start) / 30;
+}
+
 /** ms for one draw when `count` elements have all settled and nothing moves. */
 function idle(count: number): number {
   const { clock, engine } = page();
@@ -135,6 +177,8 @@ const cases: readonly [string, () => number][] = [
   ["re-aim every 3rd frame, 300 elements (ms/frame)", () => reaim(300)],
   ["scrub one value, 300 elements (ms/frame)", () => scrubbed(300)],
   ["follow chain of 60 (ms/frame)", () => chain(60)],
+  ["loop past its move's end, 200 elements (ms/frame)", () => looped(200)],
+  ["smooth keyframes and a path, 200 elements (ms/frame)", () => shaped(200)],
   ["idle draw, 1000 settled (ms/draw)", () => idle(1000)],
   ["make, kick and remove 500 (ms)", () => churn(500)],
 ];
