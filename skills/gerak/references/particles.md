@@ -13,7 +13,7 @@ they combine. The engine.md section "Particles" has the rules.
 | A burst that leaves and is gone | an element per piece, then `remove(throwOut, params)`: it flies off, fades and is taken out |
 | Each piece different but the same every run | `seeded` for the numbers, passed into the move's params |
 | Pieces that start one after another | `stagger` for the offsets, each run started at its own time |
-| A particle that drifts where it is born | `oscillate`, or `loop(move, { ms })` around a move that returns a pose for the whole of its ms |
+| A particle that drifts where it is born | `oscillate`, or `loop(move, { ms })`, which holds a move's last pose until the next round |
 | A trail | `follow` run on the trailing particle, with the leader's element as its target |
 | DOM elements and particles in one engine | `routeWriters(isDomNode, createDomWriter(), writer)` with the canvas writer as the other arm |
 | A side effect with no pose (a counter, a glow drawn under everything) | `engine.watch(signal, fn)`, never a particle whose draw function runs it |

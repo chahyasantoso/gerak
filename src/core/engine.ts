@@ -28,6 +28,7 @@ import type {
   Move,
   Pose,
   ReleaseOptions,
+  RemoveNowOptions,
   RemoveOptions,
   Run,
   RunInfo,
@@ -36,6 +37,7 @@ import type {
   SetOptions,
   Signal,
   SmoothOptions,
+  StopOptions,
   Value,
   Weight,
   World,
@@ -635,6 +637,20 @@ export function createEngine<N>(options: EngineOptions<N>): Engine<N> {
       return run;
     };
 
+    /** Stops `run` at now: a waiting run is dropped, a running one keeps the pose it reached.
+     * Returns whether anything changed, so the caller knows to relearn. */
+    const halt = (run: RunState<N>, now: number): boolean => {
+      if (run.dropped) return false;
+      if (now < run.startAt) {
+        drop(run);
+        return true;
+      }
+      if (takenOver(state, run, now)) return false;
+      run.segments.push({ kind: "stop", from: now, frozen: undefined });
+      starts.push(now, state);
+      return true;
+    };
+
     emit({ kind: "element", time: clock.now(), element: id, node, rest: { ...rest } });
     state.written = { ...state.rest };
     writer.write(node, state.written);
@@ -758,16 +774,24 @@ export function createEngine<N>(options: EngineOptions<N>): Engine<N> {
             emit({ kind: "stop", time: clock.now(), run: runId });
             if (runState === undefined || runState.dropped || !live()) return;
             const now = settleBefore();
-            if (now < runState.startAt) drop(runState);
-            else if (takenOver(state, runState, now)) return;
-            else {
-              runState.segments.push({ kind: "stop", from: now, frozen: undefined });
-              starts.push(now, state);
-            }
+            if (!halt(runState, now)) return;
             relearn(now, around(state));
             schedule();
           },
         };
+      },
+      stop: (stopOptions: StopOptions = {}): void => {
+        failed = undefined;
+        const laneName = stopOptions.lane ?? MAIN;
+        emit({ kind: "stopLane", time: clock.now(), element: id, lane: laneName });
+        const lane = state.lanes.find((candidate) => candidate.name === laneName);
+        if (!live() || lane === undefined) return;
+        const now = settleBefore();
+        let changed = false;
+        for (const run of [...lane.runs]) if (halt(run, now)) changed = true;
+        if (!changed) return;
+        relearn(now, around(state));
+        schedule();
       },
       cut: (): void => {
         emit({ kind: "cut", time: clock.now(), element: id });
@@ -791,17 +815,17 @@ export function createEngine<N>(options: EngineOptions<N>): Engine<N> {
       },
       remove: <P>(
         ...args:
-          | [options?: RemoveOptions | undefined]
+          | [options?: RemoveOptions | RemoveNowOptions | undefined]
           | [exit: Move<P>, params: P, options?: RemoveOptions | undefined]
       ): void => {
         failed = undefined;
         let bound: Bound | undefined;
         let step: Step | undefined;
         let exitName = "";
-        let removeOptions: RemoveOptions | undefined;
+        let removeOptions: RemoveOptions | RemoveNowOptions | undefined;
         const isExit = (
           given:
-            | [options?: RemoveOptions | undefined]
+            | [options?: RemoveOptions | RemoveNowOptions | undefined]
             | [exit: Move<P>, params: P, options?: RemoveOptions | undefined],
         ): given is [exit: Move<P>, params: P, options?: RemoveOptions | undefined] =>
           typeof given[0] === "function";
@@ -814,16 +838,34 @@ export function createEngine<N>(options: EngineOptions<N>): Engine<N> {
         } else {
           removeOptions = args[0];
         }
+        const atOption =
+          removeOptions !== undefined && "at" in removeOptions ? removeOptions.at : undefined;
+        const removeNow =
+          removeOptions !== undefined && "now" in removeOptions && removeOptions.now === true;
+        if (removeNow && (bound !== undefined || atOption !== undefined))
+          throw new RangeError("gerak: remove with now takes no exit and no at");
         emit({
           kind: "remove",
           time: clock.now(),
           element: id,
           exit: bound,
-          at: removeOptions?.at,
+          at: atOption,
+          now: removeNow,
         });
+        if (removeNow) {
+          if (!elements.has(state)) return;
+          const now = settleBefore();
+          if (state.removeAt !== undefined && state.removeAt <= now && state.exit.runs.length === 0)
+            return;
+          for (const exitRun of [...state.exit.runs]) drop(exitRun);
+          state.removeAt = now;
+          relearn(now, around(state));
+          schedule();
+          return;
+        }
         if (!live() || state.removeAt !== undefined) return;
         const now = settleBefore();
-        const at = Math.max(removeOptions?.at ?? now, now);
+        const at = Math.max(atOption ?? now, now);
         const exitRun =
           step === undefined ? undefined : begin(state.exit, ids++, step, at, undefined, exitName);
         state.removeAt = at;

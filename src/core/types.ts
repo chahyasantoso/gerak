@@ -57,6 +57,16 @@ export interface RemoveOptions {
   readonly at?: number;
 }
 
+/** Removes at the clock's now with no exit, cutting short an exit that plays or a removal that waits. */
+export interface RemoveNowOptions {
+  readonly now: true;
+}
+
+/** The lane whose runs `element.stop` stops; default the main lane, as for `run`. */
+export interface StopOptions {
+  readonly lane?: string;
+}
+
 export interface RunOptions {
   readonly lane?: string;
   readonly at?: number;
@@ -94,7 +104,9 @@ export interface Element<N> {
   release(name: string, options: ReleaseOptions): void;
   run<P>(move: Move<P>, params: P, options?: RunOptions): Run<P>;
   cut(): void;
-  remove(options?: RemoveOptions): void;
+  /** Stops every run on the lane as `run.stop()` does: each keeps the pose it reached, a waiting one never starts. */
+  stop(options?: StopOptions): void;
+  remove(options?: RemoveOptions | RemoveNowOptions): void;
   remove<P>(exit: Move<P>, params: P, options?: RemoveOptions): void;
   /** The runs the element holds at the clock's now, oldest first; reading it changes no pose. */
   runs(): readonly RunInfo[];
@@ -194,6 +206,12 @@ export type Call<N> =
     }
   | { readonly kind: "stop"; readonly time: number; readonly run: number }
   | {
+      readonly kind: "stopLane";
+      readonly time: number;
+      readonly element: number;
+      readonly lane: string;
+    }
+  | {
       readonly kind: "cut";
       readonly time: number;
       readonly element: number;
@@ -204,6 +222,7 @@ export type Call<N> =
       readonly element: number;
       readonly exit: Bound | undefined;
       readonly at: number | undefined;
+      readonly now: boolean;
     }
   | {
       readonly kind: "value";

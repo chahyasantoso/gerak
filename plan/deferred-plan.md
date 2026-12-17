@@ -87,9 +87,9 @@ Built items keep their row; git and the pull request hold their spec. Build-next
 | D62 | A page-check scroll step takes only a 0 to 1 share | `engine.md` (Checking a page) | Built ([gorengan-plan.md](gorengan-plan.md), `E92`) |
 | D63 | `gerak docs` has no entries for methods | `engine.md` (every method); `gerak docs` | Built ([gorengan-plan.md](gorengan-plan.md), `E93`) |
 | D64 | No documented way to use `gerak` from a project beside it | `engine.md`, `docs/AGENTS.user.md` | Built ([gorengan-plan.md](gorengan-plan.md)) |
-| D65 | A second `remove` while an exit plays does nothing, and no call stops every run on a lane | `engine.md` (Elements and runs) | Proposed |
-| D66 | `loop` throws when its move ends before `ms`; `oscillate` with a `phase` jumps on its first frame | `engine.md` (Moves) | Proposed |
-| D67 | `place` reads only the layout box, never where the node is drawn | `engine.md` (Layout) | Proposed |
+| D65 | A second `remove` while an exit plays does nothing, and no call stops every run on a lane | `engine.md` (Elements and runs) | Built (`E95`, `E96`) |
+| D66 | `loop` throws when its move ends before `ms`; `oscillate` with a `phase` jumps on its first frame | `engine.md` (Moves) | Built (`E97`, `E98`) |
+| D67 | `place` reads only the layout box, never where the node is drawn | `engine.md` (Layout) | Built (`E99`) |
 | D68 | A `drawnDiffers` finding does not name the CSS transition or animation behind it | plan only | Proposed |
 
 Every plan named here is built, and the items left wait on their trigger.
@@ -132,9 +132,10 @@ D65–D68 come from gerak-flutter's shop example (`C:\Data\dev\gerak-flutter`, b
 `element.stop(lane:)`, a `loop` that holds, `oscillate`'s `fromRest`, `place(node, drawn: true)` and a scene check that
 names what else animates a node. Its other changes are Flutter only: drawing a run in the frame it starts (the
 browser's next animation frame comes before paint), an owner mixin for widget state, notch padding for the check, and
-a warning for a widget no element writes. The owner asked on 2026-12-17 to log D65–D68 here and leave the port for now.
+a warning for a widget no element writes. The owner asked on 2026-12-17 to log D65–D68 here and leave the port for now,
+then on the same day to build D65–D67; D68 stays proposed.
 
-## Proposed (from the Flutter port)
+## Built and proposed (from the Flutter port)
 
 ### D65: cutting a removal short, and stopping a lane
 
@@ -150,7 +151,7 @@ handles the caller did not keep.
 
 Status:
 
-- [ ] `remove({ now })` and `element.stop({ lane })`, with tests that fail without them.
+- [x] `remove({ now: true })` and `element.stop({ lane })`, with tests that fail without them (`E95`, `E96`).
 
 ### D66: a `loop` that holds, and `oscillate` from rest
 
@@ -167,7 +168,8 @@ starts at that share of its swing, a jump from the start pose on the first frame
 
 Status:
 
-- [ ] `loop` holds and `oscillate` takes `fromRest`, with `engine.md` (Moves) rewritten by `npm run reference`.
+- [x] `loop` holds and `oscillate` takes `fromRest`, with `engine.md` (Moves) rewritten by `npm run reference`
+  (`E97`, `E98`). A phase of 0 swings as before.
 
 ### D67: `place` of where a node is drawn
 
@@ -181,7 +183,7 @@ layout box. A flyer aimed at a node that gerak has scaled or moved lands on its 
 
 Status:
 
-- [ ] `place(node, origin?, { drawn })`, with a browser test on a scaled node.
+- [x] `place(node, origin?, { drawn })`, with a browser test on a scaled node (`E99`).
 
 ### D68: naming what else animates a node
 

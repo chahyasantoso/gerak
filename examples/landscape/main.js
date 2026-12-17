@@ -1,6 +1,6 @@
 import { createEngine } from "gerak";
 import { createDomWriter, createFrameClock } from "gerak/dom";
-import { ease, mix, seeded, spring, springMemory, springTo } from "gerak/moves";
+import { ease, kick, mix, seeded, springTo } from "gerak/moves";
 
 const SVG_NS = "http://www.w3.org/2000/svg";
 const LOOP_MS = 12000;
@@ -128,23 +128,6 @@ const waterRing = (t, start, { maxScale, ms }) => {
     scale: mix(start.pose.scale, maxScale, u),
     opacity: 0.85 * (1 - u),
   };
-};
-
-/** Adds velocity to an `add` lane and always springs back to 0, even on rapid re-clicks. */
-const impulse = (t, start, { speed, stiffness = 120, damping = 10 }) => {
-  const opts = { stiffness, damping };
-  const end = springMemory(opts, 1e-4) * 1000;
-  if (t >= end + 1) return null;
-  if (t >= end) {
-    const rest = {};
-    for (const k of Object.keys(speed)) rest[k] = 0;
-    return rest;
-  }
-  const pose = {};
-  for (const [k, added] of Object.entries(speed)) {
-    pose[k] = spring(start.pose[k] ?? 0, (start.speed[k] ?? 0) + added, t / 1000, opts).offset;
-  }
-  return pose;
 };
 
 // 1. Stars
@@ -694,23 +677,23 @@ window.addEventListener("pointerdown", (e) => {
   const now = clock.now();
   for (const { el, x } of bambooEls) {
     el.run(
-      impulse,
+      kick,
       { speed: { rotate: 24 }, stiffness: 90, damping: 8 },
       { lane: "gust", at: now + x * 0.25 },
     );
   }
   for (const l of lanternEls) {
-    l.run(impulse, { speed: { rotate: 45 }, stiffness: 80, damping: 7 }, { lane: "gust", at: now });
+    l.run(kick, { speed: { rotate: 45 }, stiffness: 80, damping: 7 }, { lane: "gust", at: now });
   }
   for (const bird of birdEls) {
     bird.run(
-      impulse,
+      kick,
       { speed: { y: -70 }, stiffness: 80, damping: 10 },
       { lane: "gust", at: now + 120 },
     );
   }
   bikeRootEl.run(
-    impulse,
+    kick,
     { speed: { y: -150, rotate: -65 }, stiffness: 150, damping: 12 },
     { lane: "gust", at: now },
   );

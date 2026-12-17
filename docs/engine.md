@@ -64,7 +64,7 @@ card.remove(throwOut, { vx: 200, vy: -500, ms: 600 });        // exit, then node
 ```
 
 - `engine.element(node, rest)` makes the element that writes `node`, and writes `rest` (an offset pose) at once. It
-  returns the element: `run`, `lane`, `release`, `cut` and `remove`.
+  returns the element: `run`, `lane`, `release`, `cut`, `stop` and `remove`.
 - Every run starts from where the element is and how fast it moves. Starting a new run on a property mid-motion is
   how to re-aim it; three clicks 80 ms apart that each start a `springTo` give one continuous path.
 - A run takes over only the properties it returns, for good: a cookie still dropping in `y` keeps dropping while a
@@ -72,6 +72,9 @@ card.remove(throwOut, { vx: 200, vy: -500, ms: 600 });        // exit, then node
 - `change(params)` starts the same run again from its pose and speed; a property its new move no longer returns
   stays where it was.
 - `run.stop()` freezes the run where it is; a run that has not reached its `at` is cancelled.
+- `element.stop({ lane })` does what `run.stop()` does for every run on `lane` (default the main lane), for runs whose
+  handles were not kept: each keeps the pose it reached, and a waiting one never starts. A lane the element does not
+  have changes nothing.
 - `element.runs()` lists the runs the element holds at the clock's now, oldest first, as
   `{ lane, move, at, state }`: `move` is the move function's name (`"anonymous"` without one), and `state` is
   `"waiting"` (before `at`), `"running"`, `"ended"` (the move returned `null`) or `"stopped"`. A run a later run has
@@ -90,6 +93,8 @@ card.remove(throwOut, { vx: 200, vy: -500, ms: 600 });        // exit, then node
   on the element do nothing. Hand each node to the engine once.
 - `remove({ at })` and `remove(exit, params, { at })` start the removal at clock time `at`, as `run`'s `at` (an `at`
   in the past is now); calls before `at` act as without it, and a second `remove` while one waits does nothing.
+- `remove({ now: true })` takes the node out at the next frame even while an exit plays or a removal waits: the exit
+  is dropped where it is, so a second press can cut the first short. It takes no exit and no `at` (a `RangeError`).
 - A move that throws loses its run. From `run`, `change` or `remove` the call is undone and throws. In a frame, that
   run is dropped as if it never ran, every other element still draws, and the frame throws the error once after it
   finishes; under `value.set` the value keeps the new number and the `set` throws once. The dropped run's `change`
@@ -152,14 +157,14 @@ const nudge = (t, start, { by, ms }) => (t > ms ? null : { x: start.pose.x + by 
 - **`shift`** `{ by, stiffness?, damping? }`. Adds `by` to `x` and `y` at the start and springs each back to 0, keeping the speed it had. `by`: Offset in px added to `x` and/or `y` at the start, then sprung back to 0.
 - **`throwOut`** `{ vx, vy, ms, gravity?, spin?, fade? }`. Flies off from where it is with its own speed plus `vx`, `vy`, falling under gravity, turning by `spin` and fading out, over `ms`: an exit for `remove`. `vx`: Speed added to the element's own in x, in px per second. `vy`: Speed added to the element's own in y, in px per second; up is negative. `ms`: How long the throw lasts, in ms; above 0. `gravity`: Pull down in px per second squared; default 1200. `spin`: Turn in degrees per second, added to the element's own; default none. `fade`: Whether opacity falls to 0 over the throw; default true.
 - **`follow`** `{ target, offset?, ms?, props? }`. Joins `target`'s pose plus `offset` over `ms`, from where the element is and as fast as it moves, then stays on it through every re-aim of the target. It never ends; for a clock run, not a value. `target`: The element to follow. `offset`: Added to the target's pose, including any difference between the two elements' layout places. `ms`: How long the catch takes, in ms; 0 or more. Default 200. `props`: The properties followed; default `x` and `y`.
-- **`oscillate`** `{ by, ms, phase? }`. Swings each property of `by` around its start value on a sine wave of period `ms`; never ends. `by`: Peak offset added to each named property's start value. `ms`: Period of one full cycle, in the run's time units; above 0. `phase`: Starting share of the period; default 0.
+- **`oscillate`** `{ by, ms, phase?, fromRest? }`. Swings each property of `by` around its start value on a sine wave of period `ms`; never ends. With a `phase`, it starts at the start pose and reaches the phase's place within a quarter period. `by`: Peak offset added to each named property's start value. `ms`: Period of one full cycle, in the run's time units; above 0. `phase`: Starting share of the period; default 0. `fromRest`: Blend `phase` in over the first quarter period, so the swing starts at the start pose; default true. false starts at `phase`'s share at once, a jump from the start pose.
 - **`keyframes`** `{ stops, smooth? }`. Eases through ordered `stops`, holding omitted properties, until `last.at + 1`, then `null`. `stops`: At least one `{ at, to, ease? }`: the pose `to` reached at `at` (run time units, never below the stop before), eased from the stop before with `ease`, default linear. `smooth`: Monotone cubic through each key's stops; `true` ends at rest, `{ end: "moving" }` keeps the last span's slope. Cannot be combined with `stop.ease`.
 - **`along`** `{ path, ms, ease?, rotate? }`. Travels `path`'s shape from the element's current pose at even speed over `ms`, optionally turning `rotate` by the heading change since the path's start. `path`: The path to travel, built with `path()`. `ms`: How long it takes, in the run's time units; above 0. `ease`: Curve applied to progress; default `ease.linear`. `rotate`: Whether to turn `rotate` by the heading change since the path's start; default false.
 
 Spring moves: A unit-mass spring. It rings when damping is below `2 * sqrt(stiffness)`; the defaults, 170 and 26, sit just under that: no visible ring, settled to the eye in about half a second.
 
 - `ease`: Curves, each `(u) => number`: `linear`, `sineIn`, `sineOut`, `sineInOut`, `quadIn`, `quadOut`, `quadInOut`, `cubicIn`, `cubicOut`, `cubicInOut`, `quartIn`, `quartOut`, `quartInOut`, `expoIn`, `expoOut`, `expoInOut`, `backIn`, `backOut`, `backInOut`, `elasticOut`, `bounceOut`, `bounceIn`.
-- `loop(move, options)`: Repeats `move` every `options.ms` (`{ ms }`, in the run's time units) from the run's start; never ends, and throws if `move` ends before `ms`.
+- `loop(move, options)`: Repeats `move` every `options.ms` (`{ ms }`, in the run's time units) from the run's start; never ends. Where `move` has ended before `ms`, it holds `move`'s last pose until the next round.
 - `scrub(move, options)`: Clamps `t` to `[0, options.ms]` (`{ ms }`) so a value-driven run never ends and plays backwards when the value falls; throws if `move` returns null inside `[0, ms]`.
 - `stepped(move, options)`: Asks `move` at `start.at + t` rounded down to a global grid of `options.fps` frames per second.
 - `path(data)`: Reads SVG path data or cubic Béziers and builds the arc-length table once for `along`. Throws a `RangeError` for malformed data, an empty path, or more than one subpath.
@@ -300,11 +305,13 @@ scroll.cross(0.5, (direction) => (direction === "forward" ? openPanel() : closeP
 
 ## Layout
 
-- `place(node, origin?)` from `gerak/dom` returns `{ x, y }`, the centre of `node`'s layout box in page coordinates
+- `place(node, origin?, { drawn? })` from `gerak/dom` returns `{ x, y }`, the centre of `node`'s layout box in page coordinates
   (`getBoundingClientRect` centre plus `scrollX`/`scrollY`), with `node`'s own inline `transform` removed and
   restored during the call (an SVG `transform` attribute stays counted; ancestors' poses stay counted). With `origin`,
   both nodes' inline `transform`s are removed together and the point is in px from `origin`'s content-box top left
-  (inside its border). Read `place` on setup, resize or scroll, never inside a move.
+  (inside its border). With `place(node, origin, { drawn: true })` (`origin` may be `undefined`), `node`'s own inline
+  `transform` stays counted, so the point is where `node` shows, for aiming at a node gerak has moved or scaled;
+  `origin`'s is still removed. Read `place` on setup, resize or scroll, never inside a move.
 - `relayout(engine, elements, change, { lane?, stiffness?, damping? })` from `gerak/dom` measures `place` of each
   connected element's node before and after `change()`, subtracts the move of each node's nearest ancestor in
   `elements`, runs `shift` with `by` the opposite on `lane` (default `"layout"`, an `add` lane when new) for every

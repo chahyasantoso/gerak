@@ -37,11 +37,17 @@ function withoutInlineTransforms<T>(nodes: readonly DomNode[], read: () => T): T
   }
 }
 
+export interface PlaceOptions {
+  /** Count `node`'s own inline `transform`, so the point is where it shows; `origin`'s is still left out. */
+  readonly drawn?: boolean;
+}
+
 /** The centre of `node`'s layout box in page px, or from `origin`'s content-box top left, ignoring
- * both nodes' inline `transform`s. */
-export function place(node: DomNode, origin?: DomNode): Point {
+ * both nodes' inline `transform`s; with `drawn`, the centre of where `node` shows. */
+export function place(node: DomNode, origin?: DomNode, options?: PlaceOptions): Point {
+  const drawn = options?.drawn === true;
   if (origin === undefined) {
-    return withoutInlineTransforms([node], () => {
+    return withoutInlineTransforms(drawn ? [] : [node], () => {
       const rect = node.getBoundingClientRect();
       return {
         x: rect.left + rect.width / 2 + window.scrollX,
@@ -49,7 +55,7 @@ export function place(node: DomNode, origin?: DomNode): Point {
       };
     });
   }
-  return withoutInlineTransforms([node, origin], () => {
+  return withoutInlineTransforms(drawn ? [origin] : [node, origin], () => {
     const rect = node.getBoundingClientRect();
     const originRect = origin.getBoundingClientRect();
     const style = getComputedStyle(origin);
