@@ -8,6 +8,11 @@ export function mix(from: number, to: number, share: number): number {
   return from + (to - from) * share;
 }
 
+/** 0 at `u` 0, 1 at `u` 1, flat at both ends: `u * u * (3 - 2 * u)`. */
+export function smoothstep(u: number): number {
+  return u * u * (3 - 2 * u);
+}
+
 /** `t` wrapped into `[0, ms)`, so `0` and `k * ms` give the same bits. */
 export function wrap(t: number, ms: number): number {
   return ((t % ms) + ms) % ms;
