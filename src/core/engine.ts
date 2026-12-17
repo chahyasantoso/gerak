@@ -105,6 +105,17 @@ function fireCrossings(
   }
 }
 
+/** What `remove` takes: its options alone, or an exit move and its params first. */
+type RemoveArgs<P> =
+  | [options?: RemoveOptions | RemoveNowOptions | undefined]
+  | [exit: Move<P>, params: P, options?: RemoveOptions | undefined];
+
+function isExit<P>(
+  args: RemoveArgs<P>,
+): args is [exit: Move<P>, params: P, options?: RemoveOptions | undefined] {
+  return typeof args[0] === "function";
+}
+
 interface DerivedParams<N> {
   readonly inputs: readonly Element<N>[];
   readonly fn: (...poses: Pose[]) => Pose;
@@ -437,7 +448,7 @@ export function createEngine<N>(options: EngineOptions<N>): Engine<N> {
 
   const watch = (signal: Signal, fn: (value: number) => void): (() => void) => {
     const source: Watched =
-      signal === timeSignal ? { kind: "time" } : { kind: "value", state: watchedState(signal) };
+      signal === timeSignal ? { kind: "time" } : { kind: "value", state: stateOf(signal) };
     return addWatcher(source, fn, true);
   };
 
@@ -489,7 +500,7 @@ export function createEngine<N>(options: EngineOptions<N>): Engine<N> {
   ): (() => void) => {
     const entry: Crossing = { at, order: crossOrder++, listener };
     if (signal === timeSignal) return crossWatched(signal, { kind: "time" }, clock.now(), entry);
-    const state = watchedState(signal);
+    const state = stateOf(signal);
     switch (state.kind) {
       case "set": {
         let entries = setCrossings.get(state);
@@ -506,12 +517,6 @@ export function createEngine<N>(options: EngineOptions<N>): Engine<N> {
       case "smooth":
         return crossWatched(signal, { kind: "value", state }, valueAt(state, clock.now()), entry);
     }
-  };
-
-  const watchedState = (signal: Signal): ValueState => {
-    const state = values.get(signal);
-    if (state === undefined) throw new TypeError("gerak: this value was not made by this engine");
-    return state;
   };
 
   function draw(): void {
@@ -827,31 +832,13 @@ export function createEngine<N>(options: EngineOptions<N>): Engine<N> {
             state: runStatus(state, run, now),
           }));
       },
-      remove: <P>(
-        ...args:
-          | [options?: RemoveOptions | RemoveNowOptions | undefined]
-          | [exit: Move<P>, params: P, options?: RemoveOptions | undefined]
-      ): void => {
+      remove: <P>(...args: RemoveArgs<P>): void => {
         failed = undefined;
-        let bound: Bound | undefined;
-        let step: Step | undefined;
-        let exitName = "";
-        let removeOptions: RemoveOptions | RemoveNowOptions | undefined;
-        const isExit = (
-          given:
-            | [options?: RemoveOptions | RemoveNowOptions | undefined]
-            | [exit: Move<P>, params: P, options?: RemoveOptions | undefined],
-        ): given is [exit: Move<P>, params: P, options?: RemoveOptions | undefined] =>
-          typeof given[0] === "function";
-        if (isExit(args)) {
-          const [exit, params, opts] = args;
-          bound = (use) => use(exit, params);
-          step = (t, start) => exit(t, start, params, own);
-          exitName = exit.name;
-          removeOptions = opts;
-        } else {
-          removeOptions = args[0];
-        }
+        const exit = isExit(args) ? args : undefined;
+        const removeOptions = isExit(args) ? args[2] : args[0];
+        const bound: Bound | undefined = exit && ((use) => use(exit[0], exit[1]));
+        const step: Step | undefined = exit && ((t, start) => exit[0](t, start, exit[1], own));
+        const exitName = exit?.[0].name ?? "";
         const atOption =
           removeOptions !== undefined && "at" in removeOptions ? removeOptions.at : undefined;
         const removeNow =
@@ -944,13 +931,7 @@ export function createEngine<N>(options: EngineOptions<N>): Engine<N> {
         const onError = (error: unknown): void => {
           caught ??= { error };
         };
-        recover(
-          now,
-          () => {
-            settleBefore();
-          },
-          onError,
-        );
+        recover(now, settleBefore, onError);
         const previous = valueAt(state, now);
         setValue(state, now, n, now - 200, jump);
         read.clear();
@@ -970,13 +951,7 @@ export function createEngine<N>(options: EngineOptions<N>): Engine<N> {
         const changed = new Set<ElementState<N>>([...using, ...readers]);
         for (const child of state.smoothed)
           for (const element of users.get(child) ?? []) changed.add(element);
-        recover(
-          now,
-          () => {
-            relearn(now, changed);
-          },
-          onError,
-        );
+        recover(now, () => relearn(now, changed), onError);
         schedule();
         const entries = setCrossings.get(state);
         if (entries !== undefined) fireCrossings(entries, previous, n, onError);
