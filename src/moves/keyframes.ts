@@ -1,7 +1,8 @@
-import { identity, type Move, type Pose } from "../core/index.ts";
+import { identity, type Move, type Pose, type Start } from "../core/index.ts";
 import { checkFinite } from "./check.ts";
 import { ease as curves, type Ease } from "./math/ease.ts";
 import { mix } from "./math/numbers.ts";
+import { memo } from "./memo.ts";
 
 /** One stop in a `keyframes` run: the pose reached at `at`, eased from the previous stop. */
 export interface Keyframe {
@@ -44,15 +45,15 @@ function checkStops(stops: readonly Keyframe[]): number {
   return last.at;
 }
 
-/** Evaluates a monotone cubic Hermite spline through `knots` at `t`. */
-function sampleSmooth(knots: readonly Knot[], t: number, end: "rest" | "moving"): number {
-  const n = knots.length;
-  const first = knots[0];
-  const last = knots[n - 1];
-  if (first === undefined || last === undefined) return 0;
-  if (n === 1 || t <= first.at) return first.value;
-  if (t >= last.at) return last.value;
+/** One key's knots and the monotone cubic's slope at each. */
+interface Spline {
+  readonly knots: readonly Knot[];
+  readonly slopes: readonly number[];
+}
 
+/** The slope at each knot: 0 where the key turns, and the last one 0 or the last span's slope. */
+function slopesOf(knots: readonly Knot[], end: "rest" | "moving"): number[] {
+  const n = knots.length;
   const d: number[] = [];
   for (let i = 0; i < n - 1; i++) {
     const a = knots[i];
@@ -96,6 +97,17 @@ function sampleSmooth(knots: readonly Knot[], t: number, end: "rest" | "moving")
     }
   }
   m.push(endSlope);
+  return m;
+}
+
+/** Evaluates a monotone cubic Hermite spline at `t`. */
+function sampleSmooth({ knots, slopes: m }: Spline, t: number): number {
+  const n = knots.length;
+  const first = knots[0];
+  const last = knots[n - 1];
+  if (first === undefined || last === undefined) return 0;
+  if (n === 1 || t <= first.at) return first.value;
+  if (t >= last.at) return last.value;
 
   let i = 0;
   while (i < n - 2) {
@@ -151,16 +163,30 @@ function smoothKnots(stops: readonly Keyframe[], startPose: Pose): Map<string, K
   return byKey;
 }
 
-/** Eases through ordered `stops`, holding omitted properties, until `last.at + 1`, then `null`. */
-export const keyframes: Move<KeyframesParams> = (t, start, params) => {
+/** Per params: the last stop's time and, for `smooth`, each key's spline per start. */
+const prepared = memo((params: KeyframesParams) => {
   const { stops, smooth } = params;
   const lastAt = checkStops(stops);
-  if (smooth !== undefined) {
-    const byKey = smoothKnots(stops, start.pose);
+  if (smooth === undefined) return { lastAt, splines: undefined };
+  const end = smooth === true ? "rest" : smooth.end;
+  const splines = memo((start: Start) => {
+    const byKey = new Map<string, Spline>();
+    for (const [name, knots] of smoothKnots(stops, start.pose))
+      byKey.set(name, { knots, slopes: slopesOf(knots, end) });
+    return byKey;
+  });
+  return { lastAt, splines };
+});
+
+/** Eases through ordered `stops`, holding omitted properties, until `last.at + 1`, then `null`. */
+export const keyframes: Move<KeyframesParams> = (t, start, params) => {
+  const { stops } = params;
+  const { lastAt, splines } = prepared(params);
+  if (splines !== undefined) {
+    const byKey = splines(start);
     if (t >= lastAt + 1) return null;
-    const end = smooth === true ? "rest" : smooth.end;
     const pose: Pose = {};
-    for (const [name, knots] of byKey) pose[name] = sampleSmooth(knots, t, end);
+    for (const [name, spline] of byKey) pose[name] = sampleSmooth(spline, t);
     return pose;
   }
   if (t >= lastAt + 1) return null;
