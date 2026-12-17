@@ -44,6 +44,7 @@
     "gerak": "./dist/tools/bin.js"
   },
   "scripts": {
+    "bench": "node bench/engine.bench.ts",
     "build": "node scripts/build.mjs",
     "check": "node scripts/check.mjs",
     "check:browser": "node scripts/check.mjs browser",

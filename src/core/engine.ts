@@ -46,6 +46,7 @@ import { createStarts } from "./starts.ts";
 import {
   createSmoothState,
   createValueState,
+  sampling,
   settling,
   setValue,
   speedAt,
@@ -149,6 +150,8 @@ export function createEngine<N>(options: EngineOptions<N>): Engine<N> {
   /** For each element, the elements derived from it. */
   const derivedFrom = new Map<ElementState<N>, Set<ElementState<N>>>();
   const reading = new Set<number>();
+  /** The last pose `world.poseOf` composed for each element, until a run, lane or value changes. */
+  const read = new Map<ElementState<N>, { readonly time: number; readonly pose: Pose }>();
   let horizon = Number.NEGATIVE_INFINITY;
   const world: World = {
     poseOf: (element, time) => {
@@ -157,11 +160,15 @@ export function createEngine<N>(options: EngineOptions<N>): Engine<N> {
         throw new RangeError(`gerak: element ${element.id} is not in this engine's page`);
       if (time < horizon)
         throw new RangeError(`gerak: ${time} is older than the engine keeps (${horizon})`);
+      const known = read.get(state);
+      if (known !== undefined && known.time === time && !sampling()) return { ...known.pose };
       if (reading.has(element.id))
         throw new RangeError(`gerak: element ${element.id} follows itself through a loop`);
       reading.add(element.id);
       try {
-        return compose(state, time);
+        const pose = compose(state, time);
+        if (!sampling()) read.set(state, { time, pose });
+        return { ...pose };
       } finally {
         reading.delete(element.id);
       }
@@ -306,6 +313,7 @@ export function createEngine<N>(options: EngineOptions<N>): Engine<N> {
     derivedFrom.delete(element);
     for (const dependents of derivedFrom.values()) dependents.delete(element);
     byId.delete(element.id);
+    read.delete(element);
     writer.detach(element.node);
     dirty = true;
   };
@@ -326,12 +334,14 @@ export function createEngine<N>(options: EngineOptions<N>): Engine<N> {
       if (elements.has(next.item)) learnStarted(next.item, now);
       starts.shift();
     }
+    read.clear();
     return now;
   };
 
   /** After a call at now: the elements it can have changed forget and relearn what started at or
    * after it. Every other element neither changed nor reads one that did. */
   const relearn = (now: number, changed: ReadonlySet<ElementState<N>> = elements): void => {
+    read.clear();
     for (const element of changed) forget(element, now);
     for (const element of changed) learnStarted(element, now);
   };
@@ -360,6 +370,7 @@ export function createEngine<N>(options: EngineOptions<N>): Engine<N> {
         onError(error);
         while (bad !== undefined) {
           drop(bad);
+          read.clear();
           try {
             relearn(now);
             break;
@@ -505,6 +516,7 @@ export function createEngine<N>(options: EngineOptions<N>): Engine<N> {
 
   function draw(): void {
     failed = undefined;
+    read.clear();
     const now = clock.now();
     let again = false;
     let caught: { readonly error: unknown } | undefined;
@@ -566,6 +578,7 @@ export function createEngine<N>(options: EngineOptions<N>): Engine<N> {
     order: number | undefined,
     weight: LaneWeight | undefined,
   ): LaneState<N> => {
+    element.ordered = undefined;
     const existing = element.lanes.find((candidate) => candidate.name === name);
     if (existing !== undefined) {
       existing.mode = mode;
@@ -593,6 +606,7 @@ export function createEngine<N>(options: EngineOptions<N>): Engine<N> {
       rest: { ...rest },
       lanes: [createLane<N>(MAIN, "replace", 0, 0, FULL)],
       exit: createLane<N>("", "replace", Number.POSITIVE_INFINITY, -1, FULL),
+      ordered: undefined,
       removeAt: undefined,
       written: undefined,
     };
@@ -939,6 +953,7 @@ export function createEngine<N>(options: EngineOptions<N>): Engine<N> {
         );
         const previous = valueAt(state, now);
         setValue(state, now, n, now - 200, jump);
+        read.clear();
         const using = users.get(state) ?? new Set<ElementState<N>>();
         if (jump) {
           for (const element of using) markCut(element);

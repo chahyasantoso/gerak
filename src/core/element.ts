@@ -62,6 +62,8 @@ export interface ElementState<N> {
   readonly rest: Pose;
   readonly lanes: LaneState<N>[];
   readonly exit: LaneState<N>;
+  /** `lanes` in composing order with the exit lane last; undefined after a lane is declared or reordered. */
+  ordered: readonly LaneState<N>[] | undefined;
   removeAt: number | undefined;
   written: Pose | undefined;
 }
@@ -86,9 +88,12 @@ export function createLane<N>(
 }
 
 /** The lanes from the lowest order up, ties in the order they were declared, the exit lane last. */
-export function lanesInOrder<N>(element: ElementState<N>): LaneState<N>[] {
-  const sorted = [...element.lanes].sort((a, b) => a.order - b.order || a.index - b.index);
-  return [...sorted, element.exit];
+export function lanesInOrder<N>(element: ElementState<N>): readonly LaneState<N>[] {
+  element.ordered ??= [
+    ...[...element.lanes].sort((a, b) => a.order - b.order || a.index - b.index),
+    element.exit,
+  ];
+  return element.ordered;
 }
 
 /** Inserts a run, keeping the lane's runs ordered by start time and then by when they were made. */
