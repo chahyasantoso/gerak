@@ -195,6 +195,16 @@ export function pathFrom(data: string): PathRead {
     if (cubics.length > 0 || closed) outlines.push(cubics);
     cubics = [];
   };
+  const lineTo = (nx: number, ny: number): void => {
+    cubics.push(line(x, y, nx, ny));
+    x = nx;
+    y = ny;
+  };
+  const curveTo = (cubic: Tuple): void => {
+    cubics.push(cubic);
+    x = cubic[6];
+    y = cubic[7];
+  };
   const fail = (why: string): PathRead => {
     finish(false);
     return { outlines: outlines.map((outline) => outline.map(fromTuple)), error: why };
@@ -240,82 +250,49 @@ export function pathFrom(data: string): PathRead {
     const [v0 = 0, v1 = 0, v2 = 0, v3 = 0, v4 = 0, v5 = 0, v6 = 0] = values;
     const ox = relative ? x : 0;
     const oy = relative ? y : 0;
+    let nextControl: readonly [number, number] | undefined;
+    let nextQuadratic: readonly [number, number] | undefined;
     switch (lower) {
-      case "m": {
+      case "m":
         finish(false);
         x = ox + v0;
         y = oy + v1;
         startX = x;
         startY = y;
         started = true;
-        control = undefined;
-        quadratic = undefined;
         command = relative ? "l" : "L";
         break;
-      }
-      case "l": {
-        const nx = ox + v0;
-        const ny = oy + v1;
-        cubics.push(line(x, y, nx, ny));
-        x = nx;
-        y = ny;
-        control = undefined;
-        quadratic = undefined;
+      case "l":
+        lineTo(ox + v0, oy + v1);
         break;
-      }
-      case "h": {
-        const nx = ox + v0;
-        cubics.push(line(x, y, nx, y));
-        x = nx;
-        control = undefined;
-        quadratic = undefined;
+      case "h":
+        lineTo(ox + v0, y);
         break;
-      }
-      case "v": {
-        const ny = oy + v0;
-        cubics.push(line(x, y, x, ny));
-        y = ny;
-        control = undefined;
-        quadratic = undefined;
+      case "v":
+        lineTo(x, oy + v0);
         break;
-      }
-      case "c": {
-        const cubic: Tuple = [x, y, ox + v0, oy + v1, ox + v2, oy + v3, ox + v4, oy + v5];
-        cubics.push(cubic);
-        control = [cubic[4], cubic[5]];
-        quadratic = undefined;
-        x = cubic[6];
-        y = cubic[7];
+      case "c":
+        curveTo([x, y, ox + v0, oy + v1, ox + v2, oy + v3, ox + v4, oy + v5]);
+        nextControl = [ox + v2, oy + v3];
         break;
-      }
       case "s": {
         const [cx, cy] = control === undefined ? [x, y] : [2 * x - control[0], 2 * y - control[1]];
-        const cubic: Tuple = [x, y, cx, cy, ox + v0, oy + v1, ox + v2, oy + v3];
-        cubics.push(cubic);
-        control = [cubic[4], cubic[5]];
-        quadratic = undefined;
-        x = cubic[6];
-        y = cubic[7];
+        curveTo([x, y, cx, cy, ox + v0, oy + v1, ox + v2, oy + v3]);
+        nextControl = [ox + v0, oy + v1];
         break;
       }
       case "q": {
         const qx = ox + v0;
         const qy = oy + v1;
-        cubics.push(raised(x, y, qx, qy, ox + v2, oy + v3));
-        quadratic = [qx, qy];
-        control = undefined;
-        x = ox + v2;
-        y = oy + v3;
+        curveTo(raised(x, y, qx, qy, ox + v2, oy + v3));
+        nextQuadratic = [qx, qy];
         break;
       }
       case "t": {
         const [qx, qy] =
           quadratic === undefined ? [x, y] : [2 * x - quadratic[0], 2 * y - quadratic[1]];
-        cubics.push(raised(x, y, qx, qy, ox + v0, oy + v1));
-        quadratic = [qx, qy];
-        control = undefined;
-        x = ox + v0;
-        y = oy + v1;
+        curveTo(raised(x, y, qx, qy, ox + v0, oy + v1));
+        nextQuadratic = [qx, qy];
         break;
       }
       case "a": {
@@ -324,13 +301,13 @@ export function pathFrom(data: string): PathRead {
         cubics.push(...arcTuples(x, y, v0, v1, v2, v3 === 1, v4 === 1, nx, ny));
         x = nx;
         y = ny;
-        control = undefined;
-        quadratic = undefined;
         break;
       }
       default:
         return fail(`unknown command "${command}"`);
     }
+    control = nextControl;
+    quadratic = nextQuadratic;
   }
   finish(false);
   return { outlines: outlines.map((outline) => outline.map(fromTuple)) };

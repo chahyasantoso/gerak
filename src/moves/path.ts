@@ -103,8 +103,7 @@ export function path(data: string | readonly Cubic[]): Path {
   const arc = arcLength(segments.length, (index, t) => {
     const c = segments[index];
     if (c === undefined) throw new RangeError("path: the path has no segments.");
-    const p = pointOf(c, t);
-    return [p.x, p.y];
+    return pointOf(c, t);
   });
   // Headings at even t in every segment, however short, unwrapped so they never step by 360 at ±180.
   const turns: number[] = [];

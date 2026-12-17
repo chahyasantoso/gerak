@@ -8,16 +8,12 @@ export interface ArcLength {
   readonly locate: (distance: number) => { readonly segment: number; readonly t: number };
 }
 
-function distanceBetween(a: readonly number[], b: readonly number[]): number {
-  let sum = 0;
-  for (let i = 0; i < a.length; i += 1) sum += ((b[i] ?? 0) - (a[i] ?? 0)) ** 2;
-  return Math.sqrt(sum);
-}
+type Point = { readonly x: number; readonly y: number };
 
-/** A sampled arc-length table over `segments` curves of any dimension, read back by distance. */
+/** A sampled arc-length table over `segments` plane curves, read back by distance. */
 export function arcLength(
   segments: number,
-  pointAt: (segment: number, t: number) => readonly number[],
+  pointAt: (segment: number, t: number) => Point,
 ): ArcLength {
   const table: Sample[] = [{ length: 0, segment: 0, t: 0 }];
   let length = 0;
@@ -26,7 +22,7 @@ export function arcLength(
     for (let i = 1; i <= SAMPLES; i += 1) {
       const t = i / SAMPLES;
       const next = pointAt(segment, t);
-      length += distanceBetween(last, next);
+      length += Math.sqrt((next.x - last.x) ** 2 + (next.y - last.y) ** 2);
       table.push({ length, segment, t });
       last = next;
     }
