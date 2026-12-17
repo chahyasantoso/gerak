@@ -99,11 +99,18 @@ export function replay<N>(calls: readonly Call<N>[], options: ReplayOptions<N>):
       case "stop":
         known(runs, call.run, "run").stop();
         break;
+      case "stopLane":
+        known(elements, call.element, "element").stop({ lane: call.lane });
+        break;
       case "cut":
         known(elements, call.element, "element").cut();
         break;
       case "remove": {
         const element = known(elements, call.element, "element");
+        if (call.now) {
+          element.remove({ now: true });
+          break;
+        }
         const removeOptions = call.at === undefined ? undefined : { at: call.at };
         if (call.exit === undefined) element.remove(removeOptions);
         else call.exit((move, params) => element.remove(move, params, removeOptions));
