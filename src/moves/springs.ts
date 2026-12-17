@@ -36,6 +36,8 @@ export interface ShiftParams extends SpringParams {
   readonly by: { readonly x?: number; readonly y?: number };
 }
 
+const SHIFTED = ["x", "y"] as const;
+
 /** A spring's options, checked, and when a property that moves lands: the same time for every one. */
 interface Prepared {
   readonly options: SpringOptions;
@@ -116,23 +118,22 @@ export const kick: Move<KickParams> = (t, start, params) => {
 
 const shiftPrepared = memo((params: ShiftParams) => {
   const targets: Pose = {};
-  if (params.by.x !== undefined) targets.x = params.by.x;
-  if (params.by.y !== undefined) targets.y = params.by.y;
+  for (const name of SHIFTED) {
+    const by = params.by[name];
+    if (by !== undefined) targets[name] = by;
+  }
   return preparedOf("shift", params, targets);
 });
 
 /** Adds `by` to `x` and `y` at the start and springs each back to 0, keeping the speed it had. */
 export const shift: Move<ShiftParams> = (t, start, params) => {
-  const spring = shiftPrepared(params);
   const from: Pose = {};
   const to: Pose = {};
-  if (params.by.x !== undefined) {
-    from.x = (start.pose.x ?? 0) + params.by.x;
-    to.x = 0;
+  for (const name of SHIFTED) {
+    const by = params.by[name];
+    if (by === undefined) continue;
+    from[name] = (start.pose[name] ?? 0) + by;
+    to[name] = 0;
   }
-  if (params.by.y !== undefined) {
-    from.y = (start.pose.y ?? 0) + params.by.y;
-    to.y = 0;
-  }
-  return settle(t, from, start.speed, to, spring);
+  return settle(t, from, start.speed, to, shiftPrepared(params));
 };

@@ -1,5 +1,6 @@
 import { identity, type Move, type Pose } from "../core/index.ts";
 import { checkFinite } from "./check.ts";
+import { smoothstep } from "./math/numbers.ts";
 import { memo } from "./memo.ts";
 
 export interface FollowParams {
@@ -26,8 +27,7 @@ const caught = memo((params: FollowParams) => {
 export const follow: Move<FollowParams> = (t, start, params, world) => {
   const { ms, offset } = caught(params);
   const lead = world.poseOf(params.target, start.at + t);
-  const u = ms === 0 ? 1 : Math.min(1, t / ms);
-  const share = u * u * (3 - 2 * u);
+  const share = smoothstep(ms === 0 ? 1 : Math.min(1, t / ms));
   const pose: Pose = {};
   for (const name of params.props ?? ["x", "y"]) {
     const goal = (lead[name] ?? identity(name)) + (offset[name] ?? 0);

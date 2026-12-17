@@ -1,6 +1,6 @@
 import { identity, type Move, type Pose, type Start, type World } from "../core/index.ts";
 import { checkFinite, checkMs } from "./check.ts";
-import { clamp, wrap } from "./math/numbers.ts";
+import { clamp, smoothstep, wrap } from "./math/numbers.ts";
 import { memo } from "./memo.ts";
 
 export interface OscillateParams {
@@ -23,7 +23,7 @@ export interface LoopOptions {
 /** The share of `phase` that has blended in by `t`: 0 at 0, 1 from `ms / 4`, flat at both ends. */
 function phaseShare(t: number, ms: number): number {
   const u = clamp(t / (ms / 4), 0, 1);
-  return u * u * (3 - 2 * u);
+  return smoothstep(u);
 }
 
 const phaseOf = memo((params: OscillateParams) => {
