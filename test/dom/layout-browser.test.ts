@@ -281,6 +281,42 @@ describe("E32: place in Chromium", () => {
     expect(result.textIsDom).toBe(false);
     expect(result.objIsDom).toBe(false);
   });
+
+  it("E99: place with drawn counts the node's own inline transform, still leaves out origin's, and restores both", async () => {
+    const result = await page.evaluate(() => {
+      const { place } = Reflect.get(window, "__api");
+      const box = document.getElementById("box");
+      const stage = document.getElementById("stage");
+      const slot = document.getElementById("slot");
+      if (!box || !stage || !slot) throw new Error("missing nodes");
+
+      window.scrollTo({ left: 40, top: 60, behavior: "instant" });
+      box.style.transform = "translate(50px, -25px) rotate(35deg) scale(1.8)";
+      const boxDrawn = place(box, undefined, { drawn: true });
+      const boxLayout = place(box);
+      box.style.removeProperty("transform");
+
+      stage.style.transform = "translate(50px, 40px) scale(1.5)";
+      slot.style.transform = "translate(30px, -20px) rotate(25deg) scale(2)";
+      const slotDrawn = place(slot, stage, { drawn: true });
+      const stageAfter = stage.style.transform;
+      const slotAfter = slot.style.transform;
+      stage.style.removeProperty("transform");
+      slot.style.removeProperty("transform");
+
+      return { boxDrawn, boxLayout, slotDrawn, stageAfter, slotAfter };
+    });
+
+    // box layout centre (130, 100) moved by its own translate; a centred rotate and scale keep the centre
+    expect(result.boxDrawn.x).toBeCloseTo(180, 2);
+    expect(result.boxDrawn.y).toBeCloseTo(75, 2);
+    expect(result.boxLayout.x).toBeCloseTo(130, 2);
+    // slot layout centre from stage's content box is (36, 21), moved by slot's own translate only
+    expect(result.slotDrawn.x).toBeCloseTo(66, 2);
+    expect(result.slotDrawn.y).toBeCloseTo(1, 2);
+    expect(result.stageAfter).toBe("translate(50px, 40px) scale(1.5)");
+    expect(result.slotAfter).toBe("translate(30px, -20px) rotate(25deg) scale(2)");
+  });
 });
 
 describe("E33: relayout in Chromium", () => {
