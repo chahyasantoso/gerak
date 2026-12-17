@@ -168,6 +168,11 @@ export function withSample<T>(at: number | undefined, work: () => T): T {
   }
 }
 
+/** Whether a segment's start is being learned, when reads one ms before it are linearised. */
+export function sampling(): boolean {
+  return sampleAt !== undefined;
+}
+
 /** Reads the value at `time`, or the linearised sample at `at - 1` while learning a segment's start. */
 export function readValue(value: ValueState, time: number): number {
   if (sampleAt !== undefined && time === sampleAt - 1)
