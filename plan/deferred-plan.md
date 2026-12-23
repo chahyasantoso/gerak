@@ -61,7 +61,7 @@ Built items keep their row; git and the pull request hold their spec. Build-next
 | D36 | A writer's reader stays registered for the page's life | `engine.md` (Pose, 3D, Particles) | Built ([PR #33](https://github.com/chahyasantoso/gerak/pull/33), `E83`, `E84`) |
 | D37 | A page that busy-waits on the frozen `performance.now()` hangs the page tools and leaves a renderer spinning | `engine.md` (Checking a page) | Built ([writers-plan.md](writers-plan.md), `E71`) |
 | D38 | A time value that pauses and resumes with its elapsed time kept | plan only | Built ([timing-plan.md](timing-plan.md), T4) |
-| D39 | A motion module fed by `scrollValue` trails the scroll by one frame | `gerak` skill (scroll reference) | Measured next ([timing-plan.md](timing-plan.md), T5) |
+| D39 | A motion module fed by `scrollValue` trails the scroll by one frame | `gerak` skill (scroll reference) | Measured: always one frame ([timing-plan.md](timing-plan.md), T5); the fix waits for the owner |
 | D40 | A 3D object's drawn box counts a shadow catcher under it | plan only | On a brief |
 | D41 | A `kick` on a `kick` still ringing settles away from rest | `engine.md` (Moves, `kick`'s `rest`) | Built (`E72`) |
 | D42 | The Three.js reader keys an object by its Three.js id, which a loader assigns in arrival order | `engine.md` (3D, View) | Built (`E73`) |

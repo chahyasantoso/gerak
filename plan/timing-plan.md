@@ -85,4 +85,7 @@ position the poses of that frame were made from. The result goes to the owner be
 - [x] T2: a follow at rest; E106.
 - [x] T3: naming the animation; E107.
 - [x] T4: pausable time; E108, E109.
-- [ ] T5: the scroll delay measured on the gorengan site.
+- [x] T5: the scroll delay measured on the gorengan site, in Chromium on a PC, during a steady scroll. Every frame drew
+  the scroll position of the frame before (54 of 54 at phone size, 71 of 71 at desktop size). With the module fed in the
+  scroll event instead, every frame drew its own. The site's smoothed picture then trails the scroll by 88 ms instead
+  of 102 ms at phone size, and 170 ms instead of 192 ms at desktop size. The fix waits for the owner.
