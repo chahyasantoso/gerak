@@ -1,22 +1,8 @@
 import { HIDDEN_OPACITY } from "../core/reader.ts";
-import {
-  registerReader,
-  type Clock,
-  type Pose,
-  type ReaderEntry,
-  type Writer,
-} from "../core/index.ts";
+import { registerReader, type Pose, type ReaderEntry, type Writer } from "../core/index.ts";
 import { EULER_ORDER_3D } from "../moves/math/space3d.ts";
 
-/** The browser clock: `now` is `performance.now()` and a scheduled tick runs at the next animation frame. */
-export function createFrameClock(): Clock {
-  return {
-    now: () => performance.now(),
-    schedule: (tick) => {
-      requestAnimationFrame(() => tick());
-    },
-  };
-}
+export { createFrameClock } from "./clock.ts";
 
 const TRANSFORM = [
   "x",
