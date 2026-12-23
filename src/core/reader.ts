@@ -6,6 +6,9 @@ export const READERS = "__gerakReaders";
 /** Global key holding the list of timelines for `gerak render --loop`. */
 export const TIMELINES = "__gerakTimelines";
 
+/** Global key set to true on a page whose `performance.now()` a tool sets. */
+export const VIRTUAL_TIME_FLAG = "__gerakVirtualTime";
+
 /** A node drawn at an opacity below this reads hidden, for every reader and the page check. */
 export const HIDDEN_OPACITY = 0.05;
 

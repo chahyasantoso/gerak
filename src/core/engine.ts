@@ -42,6 +42,7 @@ import type {
   Weight,
   World,
 } from "./types.ts";
+import { restsAfter, restsFrom } from "./rests.ts";
 import { createStarts } from "./starts.ts";
 import {
   createSmoothState,
@@ -126,6 +127,7 @@ interface DerivedParams<N> {
 function derived<N>(t: number, start: Start, params: DerivedParams<N>, world: World): Pose {
   return params.fn(...params.inputs.map((input) => world.poseOf(input, start.at + t)));
 }
+restsAfter<DerivedParams<unknown>>(derived, () => 0);
 
 /** `fn`, called again only when a pose it takes differs from the last call's. */
 function onNewPoses(fn: (...poses: Pose[]) => Pose): (...poses: Pose[]) => Pose {
@@ -584,6 +586,8 @@ export function createEngine<N>(options: EngineOptions<N>): Engine<N> {
       if (recover(now, () => active(element, now), onError)) again = true;
     }
     for (const element of leaving) detach(element);
+    // A run that read one of them draws once more, so it reports what it lost.
+    if (leaving.length > 0 && readers.size > 0) again = true;
     for (const element of elements) recover(now, () => prune(element, now - 1), onError);
     horizon = now - 1;
     if (runWatchers(now, onWatchError)) dirty = true;
@@ -658,7 +662,7 @@ export function createEngine<N>(options: EngineOptions<N>): Engine<N> {
       startAt: number,
       time: ValueState | undefined,
       moveName: string,
-      derives = false,
+      rests?: number,
     ): RunState<N> => {
       const run: RunState<N> = {
         id: runId,
@@ -667,7 +671,6 @@ export function createEngine<N>(options: EngineOptions<N>): Engine<N> {
         move: moveName === "" ? "anonymous" : moveName,
         startAt,
         time,
-        derives,
         segments: [],
         claimed: new Set(),
         dropped: false,
@@ -676,6 +679,7 @@ export function createEngine<N>(options: EngineOptions<N>): Engine<N> {
         kind: "move",
         from: startAt,
         step: guard(run, stepOn(time, step)),
+        restsFrom: rests,
         learned: undefined,
       });
       insertRun(lane, run);
@@ -774,7 +778,7 @@ export function createEngine<N>(options: EngineOptions<N>): Engine<N> {
             startAt,
             time,
             move.name,
-            derivedInputs(move, params) !== undefined,
+            restsFrom(move, params),
           );
           if (time !== undefined) use(state, time);
           try {
@@ -794,18 +798,31 @@ export function createEngine<N>(options: EngineOptions<N>): Engine<N> {
             if (runState === undefined || runState.dropped || !live()) return;
             const now = settleBefore();
             const saved = [...runState.segments];
+            const rests = restsFrom(move, next);
             const step: Step = guard(
               runState,
               stepOn(runState.time, (t, start) => move(t, start, next, own)),
             );
             if (now < runState.startAt) {
               runState.segments = [
-                { kind: "move", from: runState.startAt, step, learned: undefined },
+                {
+                  kind: "move",
+                  from: runState.startAt,
+                  step,
+                  restsFrom: rests,
+                  learned: undefined,
+                },
               ];
               starts.push(runState.startAt, state);
             } else if (takenOver(state, runState, now)) return;
             else {
-              runState.segments.push({ kind: "move", from: now, step, learned: undefined });
+              runState.segments.push({
+                kind: "move",
+                from: now,
+                step,
+                restsFrom: rests,
+                learned: undefined,
+              });
               starts.push(now, state);
             }
             try {
