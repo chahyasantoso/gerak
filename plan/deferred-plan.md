@@ -60,8 +60,8 @@ Built items keep their row; git and the pull request hold their spec. Build-next
 | D35 | The browser `check` sees only DOM boxes and `createThreeWriter` | `engine.md` (`registerReader`, Checking a page) | Built ([PR #24](https://github.com/chahyasantoso/gerak/pull/24), `E57`) |
 | D36 | A writer's reader stays registered for the page's life | `engine.md` (Pose, 3D, Particles) | Built ([PR #33](https://github.com/chahyasantoso/gerak/pull/33), `E83`, `E84`) |
 | D37 | A page that busy-waits on the frozen `performance.now()` hangs the page tools and leaves a renderer spinning | `engine.md` (Checking a page) | Built ([writers-plan.md](writers-plan.md), `E71`) |
-| D38 | A time value that pauses and resumes with its elapsed time kept | plan only | Build next ([timing-plan.md](timing-plan.md), T4) |
-| D39 | A motion module fed by `scrollValue` trails the scroll by one frame | `gerak` skill (scroll reference) | Measured next ([timing-plan.md](timing-plan.md), T5) |
+| D38 | A time value that pauses and resumes with its elapsed time kept | plan only | Built ([timing-plan.md](timing-plan.md), T4) |
+| D39 | A motion module fed by `scrollValue` trails the scroll by one frame | `gerak` skill (scroll reference) | Measured: always one frame ([timing-plan.md](timing-plan.md), T5); the fix waits for the owner |
 | D40 | A 3D object's drawn box counts a shadow catcher under it | plan only | On a brief |
 | D41 | A `kick` on a `kick` still ringing settles away from rest | `engine.md` (Moves, `kick`'s `rest`) | Built (`E72`) |
 | D42 | The Three.js reader keys an object by its Three.js id, which a loader assigns in arrival order | `engine.md` (3D, View) | Built (`E73`) |
@@ -90,11 +90,11 @@ Built items keep their row; git and the pull request hold their spec. Build-next
 | D65 | A second `remove` while an exit plays does nothing, and no call stops every run on a lane | `engine.md` (Elements and runs) | Built (`E95`, `E96`) |
 | D66 | `loop` throws when its move ends before `ms`; `oscillate` with a `phase` jumps on its first frame | `engine.md` (Moves) | Built (`E97`, `E98`) |
 | D67 | `place` reads only the layout box, never where the node is drawn | `engine.md` (Layout) | Built (`E99`) |
-| D68 | A `drawnDiffers` finding does not name the CSS transition or animation behind it | plan only | Build next ([timing-plan.md](timing-plan.md), T3) |
+| D68 | A `drawnDiffers` finding does not name the CSS transition or animation behind it | plan only | Built ([timing-plan.md](timing-plan.md), T3) |
 | D69 | A page with a derived element never sleeps, and works every derived pose out again each frame | `engine.md` (Values, `derive`) | Built (`E100`, `E101`) |
 | D70 | A move's read of another element throws when rounding puts its time just under the horizon | nowhere | Built (`E102`) |
 | D71 | The canvas writer measures its canvas at every draw, which makes the browser lay out the page | `engine.md` (Particles) | Built (`E103`) |
-| D72 | A `follow` whose target rests still asks for a frame each tick, since it never ends | `engine.md` (Moves, `follow`) | Build next ([timing-plan.md](timing-plan.md), T2) |
+| D72 | A `follow` whose target rests still asks for a frame each tick, since it never ends | `engine.md` (Moves, `follow`) | Built ([timing-plan.md](timing-plan.md), T2) |
 
 [timing-plan.md](timing-plan.md) is being built. Every other plan named here is built, and the items left wait on their
 trigger.

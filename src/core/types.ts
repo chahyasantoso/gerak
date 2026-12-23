@@ -92,6 +92,20 @@ export interface Value extends Signal {
   set(n: number, options?: SetOptions): void;
 }
 
+/** A time the page can pause: the ms it has run, from 0 where it was made. A run on it moves only while it runs. */
+export interface PausableTime extends Signal {
+  readonly running: boolean;
+  /** Stops the time at now, so every run on it holds; does nothing when it is paused. */
+  pause(): void;
+  /** Starts the time again at now, from what it read when it paused; does nothing when it runs. */
+  resume(): void;
+}
+
+export interface PausableTimeOptions {
+  /** Whether it runs from the start; default true. */
+  readonly running?: boolean;
+}
+
 export interface SmoothOptions {
   readonly stiffness?: number;
   readonly damping?: number;
@@ -152,6 +166,9 @@ export interface Engine<N> {
   cross(signal: Signal, at: number, listener: (direction: "forward" | "back") => void): () => void;
   /** The clock's time in ms as a signal; the same object on every call. Not a run's `time` or a lane's `weight`. */
   time(): Signal;
+  /** Makes a time of its own that pauses and resumes: a run's `time` for motion that should hold for a while and go
+   * on from there. Not a lane's `weight` or a smooth source. */
+  pausableTime(options?: PausableTimeOptions): PausableTime;
   onCall(listener: (call: Call<N>) => void): () => void;
 }
 
@@ -244,4 +261,12 @@ export type Call<N> =
       readonly value: number;
       readonly n: number;
       readonly jump: boolean;
-    };
+    }
+  | {
+      readonly kind: "pausableTime";
+      readonly time: number;
+      readonly value: number;
+      readonly running: boolean;
+    }
+  | { readonly kind: "pause"; readonly time: number; readonly value: number }
+  | { readonly kind: "resume"; readonly time: number; readonly value: number };
