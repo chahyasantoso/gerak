@@ -5,6 +5,7 @@ import {
   type Engine,
   type LaneOptions,
   type ManualClock,
+  type PausableTime,
   type ReleaseOptions,
   type Run,
   type RunOptions,
@@ -51,6 +52,7 @@ export function replay<N>(calls: readonly Call<N>[], options: ReplayOptions<N>):
   const runs = new Map<number, Run<unknown>>();
   const values = new Map<number, Value>();
   const signals = new Map<number, Signal>();
+  const pausables = new Map<number, PausableTime>();
 
   const apply = (call: Call<N>): void => {
     switch (call.kind) {
@@ -133,6 +135,18 @@ export function replay<N>(calls: readonly Call<N>[], options: ReplayOptions<N>):
         break;
       case "set":
         known(values, call.value, "value").set(call.n, call.jump ? { jump: true } : undefined);
+        break;
+      case "pausableTime": {
+        const created = engine.pausableTime({ running: call.running });
+        pausables.set(call.value, created);
+        signals.set(call.value, created);
+        break;
+      }
+      case "pause":
+        known(pausables, call.value, "pausable time").pause();
+        break;
+      case "resume":
+        known(pausables, call.value, "pausable time").resume();
         break;
     }
   };

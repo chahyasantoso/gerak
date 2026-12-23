@@ -22,7 +22,7 @@ project. npm links the folder, so `npx gerak` runs and a module's `gerak/moves` 
 **Without a bundler:** map `"gerak"`, `"gerak/moves"`, `"gerak/dom"` and `"gerak/rig"` to `dist/gerak.browser.js` (exported as `gerak/browser`) in a `<script type="importmap">`.
 
 - `createEngine({ clock, writer })` from `gerak` creates an engine (one per page) with `element`, `value`, `smooth`,
-  `watch`, `cross`, `time`, `draw` and `onCall`.
+  `watch`, `cross`, `time`, `pausableTime`, `draw` and `onCall`.
 - `createFrameClock()` from `gerak/dom` returns a `Clock` on `performance.now()`'s time that ticks with
   `requestAnimationFrame`. In a tick `now()` is the frame's own time, however late the callback runs, so motion steps
   evenly. Between two frames of a motion it stays at the last frame's time. With no frame asked for, or 100 ms after
@@ -276,6 +276,24 @@ it throws a `TypeError`.
 
 ```js
 engine.watch(engine.time(), (ms) => (material.uniforms.uTime.value = ms / 1000));
+```
+
+- `pausableTime({ running? })` (on `engine`): makes a time of its own, in ms from 0, with `current`, `speed`,
+  `running`, `pause()` and `resume()`; it runs from the start unless `running` is false. A run on it
+  (`run(move, params, { time })`) takes its `t` from the ms that time has run since the run started, so it holds its
+  pose while the time is paused, lets the page rest, and goes on from there with no jump. `at` stays a clock time.
+  It is for ambient motion that nobody sees for a while. `watch` and `cross` take it; a lane's `weight` and `smooth`
+  throw a `TypeError`. A move that reads another element (`follow`) needs the clock, so do not run it on one. After a
+  pause, a `stepped` move steps between the clock's grid frames, so the motion check needs its keys in `steps`.
+- `pauseWhenHidden(time, element)` from `gerak/dom` pauses a pausable time while `element` is off screen or the tab is
+  hidden, and resumes it after; a time the page had already paused stays paused. Give it a container that stays in
+  place, not the element that moves: one that moved itself off screen would never come back. Returns a function that
+  stops it.
+
+```js
+const ambient = engine.pausableTime();
+leaf.run(oscillate, { by: { rotate: 6 }, ms: 4000 }, { time: ambient });
+pauseWhenHidden(ambient, document.querySelector("#garden"));
 ```
 
 The Three.js writer renders only on a tick it wrote, so a `watch` that sets a uniform must also make the renderer

@@ -374,6 +374,7 @@ export function routeWriters<A, B>(
 
 export { createCanvasWriter, type CanvasWriter, type CanvasWriterOptions } from "./canvas.ts";
 export { place, relayout, type PlaceOptions, type Point, type RelayoutOptions } from "./layout.ts";
+export { pauseWhenHidden } from "./hidden.ts";
 export { ready } from "./ready.ts";
 export { reducedMotion, scrollValue, type ScrollOptions, type ScrollValue } from "./scroll.ts";
 export { scrubber, type ScrubberOptions } from "./scrubber.ts";

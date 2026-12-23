@@ -26,6 +26,8 @@ import type {
   EngineOptions,
   LaneOptions,
   Move,
+  PausableTime,
+  PausableTimeOptions,
   Pose,
   ReleaseOptions,
   RemoveNowOptions,
@@ -45,10 +47,12 @@ import type {
 import { restsAfter, restsFrom } from "./rests.ts";
 import { createStarts } from "./starts.ts";
 import {
+  createPausableState,
   createSmoothState,
   createValueState,
   sampling,
   settling,
+  setRunning,
   setValue,
   speedAt,
   valueAt,
@@ -227,6 +231,7 @@ export function createEngine<N>(options: EngineOptions<N>): Engine<N> {
     if (time === undefined) return step;
     switch (time.kind) {
       case "set":
+      case "pausable":
         return step;
       case "smooth":
         return (t, start) => {
@@ -280,8 +285,12 @@ export function createEngine<N>(options: EngineOptions<N>): Engine<N> {
     switch (typeof weight) {
       case "number":
         return { kind: "fixed", n: weight };
-      case "object":
-        return { kind: "value", value: stateOf(weight) };
+      case "object": {
+        const value = stateOf(weight);
+        if (value.kind === "pausable")
+          throw new TypeError("gerak: a pausable time cannot be a lane's weight");
+        return { kind: "value", value };
+      }
     }
   };
 
@@ -533,6 +542,7 @@ export function createEngine<N>(options: EngineOptions<N>): Engine<N> {
         };
       }
       case "smooth":
+      case "pausable":
         return crossWatched(signal, { kind: "value", state }, valueAt(state, clock.now()), entry);
     }
   };
@@ -1012,7 +1022,7 @@ export function createEngine<N>(options: EngineOptions<N>): Engine<N> {
   const smooth = (source: Value, smoothOptions: SmoothOptions = {}): Signal => {
     const sourceState = stateOf(source);
     if (sourceState.kind !== "set")
-      throw new TypeError("gerak: smooth source must be a value, not a smoothed value");
+      throw new TypeError("gerak: smooth source must be a value, not a smoothed value or a time");
     const stiffness = smoothOptions.stiffness ?? SPRING_STIFFNESS;
     const damping = smoothOptions.damping ?? SPRING_DAMPING;
     if (
@@ -1044,6 +1054,44 @@ export function createEngine<N>(options: EngineOptions<N>): Engine<N> {
     return handle;
   };
 
+  const pausableTime = (pausableOptions: PausableTimeOptions = {}): PausableTime => {
+    const running = pausableOptions.running ?? true;
+    const made = clock.now();
+    const state = createPausableState(ids++, made, running);
+    const turn = (on: boolean): void => {
+      failed = undefined;
+      const now = clock.now();
+      if (settling(state, now) === on) return;
+      emit({ kind: on ? "resume" : "pause", time: now, value: state.id });
+      let caught: { readonly error: unknown } | undefined;
+      const onError = (error: unknown): void => {
+        caught ??= { error };
+      };
+      recover(now, settleBefore, onError);
+      setRunning(state, now, on, now - 200);
+      const changed = new Set([...(users.get(state) ?? []), ...readers]);
+      recover(now, () => relearn(now, changed), onError);
+      schedule();
+      if (caught !== undefined) throw caught.error;
+    };
+    const handle: PausableTime = {
+      get current() {
+        return valueAt(state, clock.now());
+      },
+      get speed() {
+        return speedAt(state, clock.now());
+      },
+      get running() {
+        return settling(state, clock.now());
+      },
+      pause: () => turn(false),
+      resume: () => turn(true),
+    };
+    values.set(handle, state);
+    emit({ kind: "pausableTime", time: made, value: state.id, running });
+    return handle;
+  };
+
   return {
     element,
     derive,
@@ -1053,6 +1101,7 @@ export function createEngine<N>(options: EngineOptions<N>): Engine<N> {
     watch,
     cross,
     time: () => timeSignal,
+    pausableTime,
     onCall: (listener) => {
       listeners.add(listener);
       return () => {

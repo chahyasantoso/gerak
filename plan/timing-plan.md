@@ -59,8 +59,7 @@ keeps the page awake while that moves.
   clock. `at` stays a clock time.
 - **`watch` and `cross`** work on it. It cannot weight a lane or feed `engine.smooth`: both throw a `TypeError`.
 - **Same calls, same frames.** Making, pausing and resuming are recorded calls, and `replay` plays them.
-- **A move that reads another element at `start.at + t`** (`follow`, `stepped`) needs the clock, so `follow` stays a
-  move for clock runs.
+- **A move that reads another element at `start.at + t`** needs the clock, so `follow` stays a move for clock runs.
 - **`pauseWhenHidden(time, element)`** from `gerak/dom` pauses the time while the element is off screen or the tab is
   hidden, and resumes only what it paused. It returns a function that stops it.
 
@@ -83,7 +82,7 @@ position the poses of that frame were made from. The result goes to the owner be
 
 - [x] T1: the steady clock; E105. In Chromium, with 0 to 6 ms of random work in each frame, the spread of the steps
   (standard deviation) went from 2.8 ms to 0.06 ms.
-- [ ] T2: a follow at rest; E106.
-- [ ] T3: naming the animation; E107.
-- [ ] T4: pausable time; E108, E109.
+- [x] T2: a follow at rest; E106.
+- [x] T3: naming the animation; E107.
+- [x] T4: pausable time; E108, E109.
 - [ ] T5: the scroll delay measured on the gorengan site.
