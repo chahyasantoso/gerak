@@ -9,7 +9,7 @@ import { createEngine } from "gerak";
 import { composeWriters, createDomWriter, createFrameClock } from "gerak/dom";
 import { springTo, easeTo, arc, kick, throwOut, follow, ease, seeded } from "gerak/moves";
 
-const clock = createFrameClock(); // clock.now() is performance.now(), in ms
+const clock = createFrameClock(); // clock.now() is on performance.now()'s time, in ms
 const engine = createEngine({ clock, writer: createDomWriter() }); // one per page
 ```
 
@@ -23,7 +23,10 @@ project. npm links the folder, so `npx gerak` runs and a module's `gerak/moves` 
 
 - `createEngine({ clock, writer })` from `gerak` creates an engine (one per page) with `element`, `value`, `smooth`,
   `watch`, `cross`, `time`, `draw` and `onCall`.
-- `createFrameClock()` from `gerak/dom` returns a `Clock` backed by `performance.now()` and `requestAnimationFrame`.
+- `createFrameClock()` from `gerak/dom` returns a `Clock` on `performance.now()`'s time that ticks with
+  `requestAnimationFrame`. In a tick `now()` is the frame's own time, however late the callback runs, so motion steps
+  evenly. Between two frames of a motion it stays at the last frame's time. With no frame asked for, or 100 ms after
+  the last one, it runs on by itself. It never goes back.
 
 ## Pose
 

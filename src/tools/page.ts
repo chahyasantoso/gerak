@@ -6,7 +6,7 @@ import type { SpanBox } from "./frames.ts";
 import { jumpsIn, type JumpStep } from "./jumps.ts";
 import type { Browser, CDPSession, Page } from "playwright-core";
 import { DEFAULT_STALL, guardTab, type Guard, type Position } from "./stall.ts";
-import { HIDDEN_OPACITY, READERS, TIMELINES } from "../core/reader.ts";
+import { HIDDEN_OPACITY, READERS, TIMELINES, VIRTUAL_TIME_FLAG } from "../core/reader.ts";
 import type { Pose } from "../core/types.ts";
 
 export type Step =
@@ -236,6 +236,7 @@ export const VIRTUAL_TIME = `(() => {
   const realRaf = window.requestAnimationFrame.bind(window);
   window.__gerakRealRaf = realRaf;
   performance.now = () => now;
+  window[${JSON.stringify(VIRTUAL_TIME_FLAG)}] = true;
   window.requestAnimationFrame = (callback) => { id += 1; queue.push({ id, callback }); return id; };
   window.cancelAnimationFrame = (handle) => { cancelled.add(handle); };
   window.__gerakTime = (to, draw) => {

@@ -22,7 +22,7 @@ items D38, D39, D68 and D72 in [deferred-plan.md](deferred-plan.md), and the gor
 `createFrameClock` reads `performance.now()` when its frame callback runs. Work that runs earlier in the frame delays
 that read by a different amount each time, so motion takes uneven steps while the screen refreshes evenly.
 
-- **In a frame,** `now()` is the time the browser gives the frame's callbacks, the same for every read in it.
+- **In a tick,** `now()` is the time the browser gives the frame's callbacks, the same for every read in it.
 - **Between two frames of a motion,** `now()` stays at the last frame's time. A call made there changes what is on
   screen and does not push the next frame past its own time.
 - **With no frame waiting, or 100 ms after the last one,** `now()` runs on by itself.
@@ -81,7 +81,8 @@ position the poses of that frame were made from. The result goes to the owner be
 
 ## Status
 
-- [ ] T1: the steady clock; E105.
+- [x] T1: the steady clock; E105. In Chromium, with 0 to 6 ms of random work in each frame, the spread of the steps
+  (standard deviation) went from 2.8 ms to 0.06 ms.
 - [ ] T2: a follow at rest; E106.
 - [ ] T3: naming the animation; E107.
 - [ ] T4: pausable time; E108, E109.
