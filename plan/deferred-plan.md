@@ -96,7 +96,7 @@ Built items keep their row; git and the pull request hold their spec. Build-next
 | D71 | The canvas writer measures its canvas at every draw, which makes the browser lay out the page | `engine.md` (Particles) | Built (`E103`) |
 | D72 | A `follow` whose target rests still asks for a frame each tick, since it never ends | `engine.md` (Moves, `follow`) | Built ([timing-plan.md](timing-plan.md), T2) |
 
-[timing-plan.md](timing-plan.md) is being built. Every other plan named here is built, and the items left wait on their
+Every plan named here is built, and the items left wait on their
 trigger.
 
 ## From the reef site

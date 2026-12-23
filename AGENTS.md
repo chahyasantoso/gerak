@@ -13,7 +13,8 @@ is one line, and a rule this file does not carry is not a rule.
    [plan/kite-plan.md](plan/kite-plan.md),
    [plan/lifecycle-plan.md](plan/lifecycle-plan.md), [plan/skills-plan.md](plan/skills-plan.md),
    [plan/writers-plan.md](plan/writers-plan.md), [plan/check-plan.md](plan/check-plan.md),
-   [plan/motion-check-plan.md](plan/motion-check-plan.md), [plan/gaps-plan.md](plan/gaps-plan.md) and
+   [plan/motion-check-plan.md](plan/motion-check-plan.md), [plan/gaps-plan.md](plan/gaps-plan.md),
+   [plan/timing-plan.md](plan/timing-plan.md) and
    [plan/engine-plan.md](plan/engine-plan.md) are complete); [plan/review-plan.md](plan/review-plan.md)
    lists the review's cuts and speed-ups, built and left.
 3. The agent skills shipped to users live in `skills/`; `test/tools/skills.test.ts` checks every name they use.
