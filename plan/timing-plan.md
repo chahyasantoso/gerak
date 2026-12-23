@@ -68,6 +68,14 @@ keeps the page awake while that moves.
 A test, not a build. On the gorengan site, compare the scroll position the browser shows in a frame with the scroll
 position the poses of that frame were made from. The result goes to the owner before any fix.
 
+### T6: the scroll reaches a module in its own frame (D39)
+
+- **`scroll.onChange(fn)`** calls `fn` with the number at once, and then in the scroll event itself. The browser sends that
+  event before the frame's callbacks, so what `fn` sets is drawn in the same frame.
+- It takes a function, not a value to set (`into`), because a module gives the page an input function, and a page may map
+  the number first, as the gorengan site does.
+- `engine.watch` stays as it is: it reports a frame that was drawn.
+
 ## Invariants
 
 | Id | Invariant |
@@ -77,6 +85,7 @@ position the poses of that frame were made from. The result goes to the owner be
 | E107 | A `drawnDiffers` finding names the CSS transition, CSS animation or script animation that sets the property. |
 | E108 | A run on a paused time holds its pose and asks for no frame; resumed, it plays on as if the pause had not been, and a replay gives the same poses. |
 | E109 | `pauseWhenHidden` pauses a time only while its element is out of sight, and never resumes one the page paused before. |
+| E110 | What `scroll.onChange` sets is drawn in the frame of that scroll, never a frame later. |
 
 ## Status
 
@@ -88,4 +97,5 @@ position the poses of that frame were made from. The result goes to the owner be
 - [x] T5: the scroll delay measured on the gorengan site, in Chromium on a PC, during a steady scroll. Every frame drew
   the scroll position of the frame before (54 of 54 at phone size, 71 of 71 at desktop size). With the module fed in the
   scroll event instead, every frame drew its own. The site's smoothed picture then trails the scroll by 88 ms instead
-  of 102 ms at phone size, and 170 ms instead of 192 ms at desktop size. The fix waits for the owner.
+  of 102 ms at phone size, and 170 ms instead of 192 ms at desktop size. The owner then asked for the fix.
+- [x] T6: `scroll.onChange`; E110.

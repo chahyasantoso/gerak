@@ -323,6 +323,10 @@ scroll.cross(0.5, (direction) => (direction === "forward" ? openPanel() : closeP
 - `scroll.cross(at, listener)` calls `listener("forward")` when the number reaches `at` from below and
   `listener("back")` when it falls below it again, never at creation; it returns its unsubscribe. `scroll.stop()`
   removes its listeners.
+- `scroll.onChange(listener)` calls `listener(n)` at once and then in each scroll event that changes the number, before
+  the frame is drawn, so a value it sets shows in that same frame. Use it to feed a motion module's scroll input:
+  `scroll.onChange((n) => motion.progress(n))`. `engine.watch` runs after the frame's writes, so a value set there
+  draws one frame late. A listener that throws is removed. It returns its unsubscribe.
 - `reducedMotion()` is whether the user asked for reduced motion; the page decides what to leave out.
 - `ready(promise)` makes `gerak check`, `replay` and `render` wait for `promise` before the first frame (fonts and
   the network are already waited for). Call it while the page loads; a rejected promise is a page error, and the

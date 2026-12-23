@@ -21,6 +21,9 @@ export interface ScrollValue {
   /** Calls `listener("forward")` when the number goes from below `at` to `at` or above, `"back"` the other way;
    * never at creation. Returns its unsubscribe. */
   cross(at: number, listener: (direction: "forward" | "back") => void): () => void;
+  /** Calls `listener` with the number at once, and as each scroll changes it, before that frame is drawn: what it sets
+   * shows in the same frame. A listener that throws is removed. Returns its unsubscribe. */
+  onChange(listener: (n: number) => void): () => void;
   /** Removes every listener and observer; the value keeps its last number. */
   stop(): void;
 }
@@ -112,6 +115,7 @@ export function scrollValue(
   let current = readScroll(options);
   const value = engine.value(current);
   const stops = new Set<() => void>();
+  const listeners = new Set<{ readonly fn: (n: number) => void }>();
   let stopped = false;
 
   const update = (): void => {
@@ -119,7 +123,22 @@ export function scrollValue(
     const next = readScroll(options);
     if (next === current) return;
     current = next;
-    value.set(next);
+    let caught: { readonly error: unknown } | undefined;
+    try {
+      value.set(next);
+    } catch (error) {
+      caught = { error };
+    }
+    for (const entry of [...listeners]) {
+      if (!listeners.has(entry)) continue;
+      try {
+        entry.fn(next);
+      } catch (error) {
+        listeners.delete(entry);
+        caught ??= { error };
+      }
+    }
+    if (caught !== undefined) throw caught.error;
   };
 
   const scrollTarget: EventTarget = options?.container ?? window;
@@ -148,9 +167,19 @@ export function scrollValue(
       stops.add(stop);
       return stop;
     },
+    onChange: (listener) => {
+      if (stopped) return () => {};
+      listener(current);
+      const entry = { fn: listener };
+      listeners.add(entry);
+      return () => {
+        listeners.delete(entry);
+      };
+    },
     stop: () => {
       if (stopped) return;
       stopped = true;
+      listeners.clear();
       scrollTarget.removeEventListener("scroll", update);
       window.removeEventListener("resize", update);
       observer?.disconnect();
