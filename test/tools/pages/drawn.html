@@ -17,6 +17,17 @@
       .over {
         opacity: 0.3 !important;
       }
+      .pulsing {
+        animation: pulse 4s infinite alternate;
+      }
+      @keyframes pulse {
+        from {
+          opacity: 0.2;
+        }
+        to {
+          opacity: 0.4;
+        }
+      }
       .gone {
         display: none;
       }
@@ -50,7 +61,7 @@
       import { easeTo } from "gerak/moves";
       import { createThreeWriter } from "gerak/three";
 
-      // `case` picks the conflict (three, offscreen, opacity, display); `mode=none` leaves it out, and
+      // `case` picks the conflict (three, offscreen, opacity, display, transition, animation, script); `mode=none` leaves it out, and
       // `mode=blip` holds it for one frame only. `#mover` always eases right.
       const params = new URLSearchParams(location.search);
       const which = params.get("case");
@@ -98,7 +109,7 @@
 
       const engine = createEngine({ clock: createFrameClock(), writer });
       const mover = engine.element(document.getElementById("mover"), { x: 0 });
-      engine.element(document.getElementById("faded"), { opacity: 1 });
+      const faded = engine.element(document.getElementById("faded"), { opacity: 1 });
       engine.element(document.getElementById("hid"), { opacity: 1 });
       engine.element(orb, { x: 0 });
       engine.element(pod, { x: 0 });
@@ -113,6 +124,21 @@
             break;
           case "opacity":
             document.getElementById("faded").classList.toggle("over", on);
+            break;
+          case "transition":
+            faded.node.style.transition = "opacity 5s, transform 5s";
+            getComputedStyle(faded.node).transform;
+            faded.run(easeTo, { to: { opacity: 0.2, x: 100 }, ms: 1 });
+            break;
+          case "animation":
+            faded.node.classList.add("pulsing");
+            break;
+          case "script":
+            faded.node.animate([{ opacity: 0.3 }, { opacity: 0.4 }], {
+              id: "glow",
+              duration: 4000,
+              iterations: Infinity,
+            });
             break;
           case "display":
             document.getElementById("hid").classList.toggle("gone", on);
