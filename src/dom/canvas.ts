@@ -56,6 +56,8 @@ export function createCanvasWriter<N extends object>(
   let nextOrder = 0;
   let dirty = false;
   let disposed = false;
+  /** The canvas's CSS width as last measured; undefined until the first drawing. */
+  let cssWidth: number | undefined;
 
   const readEntry = (entry: Entry<N>, rect: DOMRect, shown: boolean): ReaderEntry => {
     const { pose } = entry;
@@ -109,7 +111,8 @@ export function createCanvasWriter<N extends object>(
     dirty = false;
     context.setTransform(1, 0, 0, 1, 0, 0);
     context.clearRect(0, 0, canvas.width, canvas.height);
-    const ratio = canvas.clientWidth === 0 ? 1 : canvas.width / canvas.clientWidth;
+    cssWidth ??= canvas.clientWidth;
+    const ratio = cssWidth === 0 ? 1 : canvas.width / cssWidth;
     context.setTransform(ratio, 0, 0, ratio, 0, 0);
 
     const ordered = [...entries.values()].sort(
@@ -138,6 +141,14 @@ export function createCanvasWriter<N extends object>(
       }
     }
   };
+
+  /** Draws again at the canvas's new CSS width, before the browser paints it. */
+  const observer = new ResizeObserver(() => {
+    if (cssWidth === undefined || cssWidth === canvas.clientWidth) return;
+    cssWidth = undefined;
+    render();
+  });
+  observer.observe(canvas);
 
   return {
     write: (node, pose) => {
@@ -185,6 +196,7 @@ export function createCanvasWriter<N extends object>(
 
     redraw: () => {
       if (disposed) return;
+      cssWidth = undefined;
       render();
     },
 
@@ -193,6 +205,7 @@ export function createCanvasWriter<N extends object>(
       entries.clear();
       kept.clear();
       unregister();
+      observer.disconnect();
       cuts = new WeakMap();
       disposed = true;
     },

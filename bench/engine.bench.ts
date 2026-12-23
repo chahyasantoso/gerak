@@ -155,6 +155,19 @@ function idle(count: number): number {
   return (performance.now() - start) / 30;
 }
 
+/** ms per frame while one element moves beside `count` derived ones whose input is at rest. */
+function derivedAtRest(count: number): number {
+  const { clock, engine } = page();
+  const still = engine.element({ i: -1 }, { x: 0 });
+  engine.element({ i: -2 }, { x: 0 }).run(oscillate, { by: { x: 100 }, ms: 900 });
+  for (let i = 0; i < count; i += 1)
+    engine.derive({ i }, [still], (pose) => ({ x: (pose.x ?? 0) + i }));
+  clock.step(FRAME);
+  const start = performance.now();
+  for (let f = 0; f < 30; f += 1) clock.step(FRAME);
+  return (performance.now() - start) / 30;
+}
+
 /** ms to make `count` elements with a kick each and to remove them. */
 function churn(count: number): number {
   const { clock, engine } = page();
@@ -180,6 +193,7 @@ const cases: readonly [string, () => number][] = [
   ["loop past its move's end, 200 elements (ms/frame)", () => looped(200)],
   ["smooth keyframes and a path, 200 elements (ms/frame)", () => shaped(200)],
   ["idle draw, 1000 settled (ms/draw)", () => idle(1000)],
+  ["derived from one at rest, 300 elements (ms/frame)", () => derivedAtRest(300)],
   ["make, kick and remove 500 (ms)", () => churn(500)],
 ];
 

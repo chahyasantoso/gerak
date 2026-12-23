@@ -91,6 +91,10 @@ Built items keep their row; git and the pull request hold their spec. Build-next
 | D66 | `loop` throws when its move ends before `ms`; `oscillate` with a `phase` jumps on its first frame | `engine.md` (Moves) | Built (`E97`, `E98`) |
 | D67 | `place` reads only the layout box, never where the node is drawn | `engine.md` (Layout) | Built (`E99`) |
 | D68 | A `drawnDiffers` finding does not name the CSS transition or animation behind it | plan only | Proposed |
+| D69 | A page with a derived element never sleeps, and works every derived pose out again each frame | `engine.md` (Values, `derive`) | Built (`E100`, `E101`) |
+| D70 | A move's read of another element throws when rounding puts its time just under the horizon | nowhere | Built (`E102`) |
+| D71 | The canvas writer measures its canvas at every draw, which makes the browser lay out the page | `engine.md` (Particles) | Built (`E103`) |
+| D72 | A `follow` whose target rests still asks for a frame each tick, since it never ends | `engine.md` (Moves, `follow`) | On a brief |
 
 Every plan named here is built, and the items left wait on their trigger.
 
@@ -124,6 +128,11 @@ D56–D64 come from the gorengan site (`C:\Data\dev\gerak-gorengan`, `docs/gerak
 scroll site for a fried-snack stall, with tapped menu rolls, a drop into an order pill and letter reveals, built on
 `gerak` with no change to `gerak`. It also meets D19's trigger. D19, D56–D59 and D61–D64 are built in
 [gorengan-plan.md](gorengan-plan.md). D60 is a limit, which `engine.md` states.
+
+D69–D72 come from the site's second round (`web/`, items 8, 17, 19 and 20 of the same file): 279 elements, most of them
+derived. At rest the page asked for every frame and wrote nothing. The owner asked on 2026-12-23 to build D69, with
+D70 and D71 beside it. D72 is the same waste through `follow`, which the site does not use: the engine cannot tell that
+a move will give the same pose again, so it needs a way for a move to say it only repeats what it reads.
 
 ## From the Flutter port
 

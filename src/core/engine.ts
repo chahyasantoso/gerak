@@ -56,6 +56,8 @@ import {
 } from "./value.ts";
 
 const MAIN = "main";
+/** How far below the horizon, in ms, a time may be from rounding and still read the horizon's pose. */
+const ROUNDING = 1e-6;
 const FULL: LaneWeight = { kind: "fixed", n: 1 };
 
 type Watched = { readonly kind: "value"; readonly state: ValueState } | { readonly kind: "time" };
@@ -125,6 +127,19 @@ function derived<N>(t: number, start: Start, params: DerivedParams<N>, world: Wo
   return params.fn(...params.inputs.map((input) => world.poseOf(input, start.at + t)));
 }
 
+/** `fn`, called again only when a pose it takes differs from the last call's. */
+function onNewPoses(fn: (...poses: Pose[]) => Pose): (...poses: Pose[]) => Pose {
+  let last: { readonly poses: readonly Pose[]; readonly out: Pose } | undefined;
+  return (...poses) => {
+    const known = last;
+    if (known !== undefined && poses.every((pose, i) => samePose(pose, known.poses[i] ?? {})))
+      return known.out;
+    const out = fn(...poses.map((pose) => ({ ...pose })));
+    last = { poses, out };
+    return out;
+  };
+}
+
 /** Input element ids when `move` is the engine's derived move, else `undefined`. */
 export function derivedInputs(move: unknown, params: unknown): readonly number[] | undefined {
   if (move !== derived || typeof params !== "object" || params === null) return undefined;
@@ -165,12 +180,13 @@ export function createEngine<N>(options: EngineOptions<N>): Engine<N> {
   const read = new Map<ElementState<N>, { readonly time: number; readonly pose: Pose }>();
   let horizon = Number.NEGATIVE_INFINITY;
   const world: World = {
-    poseOf: (element, time) => {
+    poseOf: (element, asked) => {
       const state = byId.get(element.id);
       if (state === undefined)
         throw new RangeError(`gerak: element ${element.id} is not in this engine's page`);
-      if (time < horizon)
-        throw new RangeError(`gerak: ${time} is older than the engine keeps (${horizon})`);
+      if (asked < horizon - ROUNDING)
+        throw new RangeError(`gerak: ${asked} is older than the engine keeps (${horizon})`);
+      const time = Math.max(asked, horizon);
       const known = read.get(state);
       if (known !== undefined && known.time === time && !sampling()) return { ...known.pose };
       if (reading.has(element.id))
@@ -632,6 +648,7 @@ export function createEngine<N>(options: EngineOptions<N>): Engine<N> {
       startAt: number,
       time: ValueState | undefined,
       moveName: string,
+      derives = false,
     ): RunState<N> => {
       const run: RunState<N> = {
         id: runId,
@@ -640,6 +657,7 @@ export function createEngine<N>(options: EngineOptions<N>): Engine<N> {
         move: moveName === "" ? "anonymous" : moveName,
         startAt,
         time,
+        derives,
         segments: [],
         claimed: new Set(),
         dropped: false,
@@ -746,6 +764,7 @@ export function createEngine<N>(options: EngineOptions<N>): Engine<N> {
             startAt,
             time,
             move.name,
+            derivedInputs(move, params) !== undefined,
           );
           if (time !== undefined) use(state, time);
           try {
@@ -899,7 +918,7 @@ export function createEngine<N>(options: EngineOptions<N>): Engine<N> {
     const now = clock.now();
     const initialPoses = inputs.map((input) => world.poseOf(input, now));
     const handle = element(node, fn(...initialPoses));
-    handle.run(derived, { inputs: [...inputs], fn });
+    handle.run(derived, { inputs: [...inputs], fn: onNewPoses(fn) });
     const state = byId.get(handle.id);
     if (state !== undefined) {
       for (const input of inputs) {

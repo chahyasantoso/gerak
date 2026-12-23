@@ -39,6 +39,8 @@ export interface RunState<N> {
   readonly move: string;
   readonly startAt: number;
   readonly time: ValueState | undefined;
+  /** Whether the run is a derived element's own, which moves only when an input does. */
+  readonly derives: boolean;
   segments: Segment[];
   /** Properties claimed by segments that were folded away. */
   readonly claimed: Set<string>;
@@ -240,7 +242,7 @@ function movePose(
 }
 
 /** Whether the run's segment at `time` is still moving: started, on the clock and not yet null,
- * or on a smoothed value that has not yet landed. */
+ * or on a smoothed value that has not yet landed. A derived element's own run never is: its inputs are. */
 export function moving<N>(element: ElementState<N>, run: RunState<N>, time: number): boolean {
   const i = segmentAt(run, time, run.segments.length);
   const segment = run.segments[i];
@@ -249,6 +251,7 @@ export function moving<N>(element: ElementState<N>, run: RunState<N>, time: numb
     case "stop":
       return false;
     case "move": {
+      if (run.derives) return false;
       if (run.time !== undefined) return settling(run.time, time);
       const learned = learn(element, run, i);
       return segment.step(time - segment.from, learned.start) !== null;
