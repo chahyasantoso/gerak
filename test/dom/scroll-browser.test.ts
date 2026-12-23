@@ -48,9 +48,11 @@ const PAGE = `<!doctype html>
     <div id="flat-container"><div id="flat-content"></div></div>
     <script type="module">
       import { createEngine, createManualClock } from "gerak";
-      import { reducedMotion, scrollValue } from "gerak/dom";
+      import { createFrameClock, reducedMotion, scrollValue } from "gerak/dom";
 
       window.__api = {
+        createEngine,
+        createFrameClock,
         reducedMotion,
         scrollValue,
         fakeEngine() {
@@ -354,6 +356,87 @@ describe("E24: scrollValue and reducedMotion in Chromium", () => {
 
     expect(result.goingDown).toEqual(["0.2:forward", "0.4:forward", "0.6:forward"]);
     expect(result.goingUp).toEqual(["0.6:back", "0.4:back", "0.2:back"]);
+  });
+
+  it("E110: what onChange sets is drawn in the frame of that scroll, a watch's one frame later", async () => {
+    const frames = await page.evaluate(async () => {
+      const api = Reflect.get(window, "__api");
+      const drawn = { fed: 0, watched: 0 };
+      const engine = api.createEngine({
+        clock: api.createFrameClock(),
+        writer: {
+          write: (node: "fed" | "watched", pose: { n: number }) => (drawn[node] = pose.n),
+          detach() {},
+        },
+      });
+      const scroll = api.scrollValue(engine);
+      const inputs = { fed: engine.value(0), watched: engine.value(0) };
+      const follow = (t: number) => ({ n: t });
+      engine.element("fed", { n: 0 }).run(follow, {}, { time: inputs.fed });
+      engine.element("watched", { n: 0 }).run(follow, {}, { time: inputs.watched });
+      scroll.onChange((n: number) => inputs.fed.set(n));
+      engine.watch(scroll.value, (n: number) => inputs.watched.set(n));
+
+      const seen: { at: number; fed: number; watched: number }[] = [];
+      for (let y = 0; y <= 600; y += 50) {
+        window.scrollTo({ top: y, behavior: "instant" });
+        await new Promise<void>((resolve) =>
+          requestAnimationFrame(() => {
+            const { port1, port2 } = new MessageChannel();
+            port1.onmessage = () => resolve();
+            port2.postMessage(0);
+          }),
+        );
+        seen.push({ at: window.scrollY / 1500, ...drawn });
+      }
+      scroll.stop();
+      return seen;
+    });
+
+    const moved = frames.slice(2);
+    expect(moved.length).toBeGreaterThan(5);
+    moved.forEach((frame, i) => {
+      expect(frame.fed).toBeCloseTo(frame.at, 6);
+      expect(frame.watched).toBeCloseTo(frames[i + 1]?.at ?? NaN, 6);
+    });
+  });
+
+  it("onChange calls at once and on each change, until its unsubscribe, a throw or stop()", async () => {
+    const result = await page.evaluate(async () => {
+      const api = Reflect.get(window, "__api");
+      const s = api.scrollValue(api.fakeEngine().engine);
+      const scrollTo = (y: number) =>
+        new Promise<void>((resolve) => {
+          window.addEventListener("scroll", () => resolve(), { once: true });
+          window.scrollTo({ top: y, behavior: "instant" });
+        });
+      const kept: number[] = [];
+      const left: number[] = [];
+      let threw = 0;
+      const errors: string[] = [];
+      const onError = (event: ErrorEvent) => {
+        errors.push(event.message);
+        event.preventDefault();
+      };
+      window.addEventListener("error", onError);
+      s.onChange((n: number) => {
+        if (n > 0) {
+          threw += 1;
+          throw new Error("listener");
+        }
+      });
+      const off = s.onChange((n: number) => left.push(n));
+      s.onChange((n: number) => kept.push(n));
+      await scrollTo(750);
+      off();
+      await scrollTo(1500);
+      s.stop();
+      await scrollTo(0);
+      window.removeEventListener("error", onError);
+      return { kept, left, threw, errors: errors.length };
+    });
+
+    expect(result).toEqual({ kept: [0, 0.5, 1], left: [0, 0.5], threw: 1, errors: 1 });
   });
 
   it("reports reducedMotion() from prefers-reduced-motion", async () => {
