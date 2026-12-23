@@ -259,9 +259,12 @@ rethrown. Returns a function that stops it.
 
 - `derive(node, inputs, fn)` (on `engine`): makes an element whose pose in each tick is `fn(...poses)` of its `inputs`'
   poses in that same tick, with rest `fn` of their poses when made. `fn` must return the same keys every time, as a
-  move must. It runs in `main`; other runs on the derived element go in their own lanes. Empty `inputs` or an input
-  from another engine throws a `RangeError`; a loop through another run (such as an input following the derived
-  element) throws the engine's loop error. Remove a derived element before its inputs.
+  move must, and read nothing but the poses it is given: it is called again only when one of them changed. A number
+  from elsewhere (a size, a scroll value) comes in as an input: an element whose pose carries it. A derived element
+  asks for no frames of its own, so the page sleeps while its inputs rest. It runs in `main`; other
+  runs on the derived element go in their own lanes. Empty `inputs` or an input from another engine throws a
+  `RangeError`; a loop through another run (such as an input following the derived element) throws the engine's loop
+  error. Remove a derived element before its inputs.
 
 `engine.time()` is a read-only value of the engine clock's time in ms (`speed` 1000), the same object on every call,
 for a uniform that runs with time; a manual clock moves it. It cannot be a run's `time` or a lane's `weight`: passing
@@ -445,8 +448,9 @@ its frames.
   is `size(node)` (0 × 0 without `size`) at its pose, in viewport CSS px.
 - A particle has no layout: its rest pose is where it is, and other pose keys (`radius`, `hue`) reach `draw` as they
   are.
-- The drawing scale is `canvas.width / canvas.clientWidth`, read at every draw: size the bitmap for the device pixel
-  ratio and the drawing stays sharp. Resizing a canvas clears it, so call `writer.redraw()` after.
+- The drawing scale is `canvas.width / canvas.clientWidth`: size the bitmap for the device pixel ratio and the drawing
+  stays sharp. The CSS width is measured at the first draw and at `redraw()`, and a change of it draws again by itself.
+  Setting the bitmap's size clears the canvas, so call `writer.redraw()` after.
 - One engine runs DOM elements and particles with `routeWriters(isDomNode, createDomWriter(), canvasWriter)`; DOM
   writes do not redraw the canvas.
 - **When a particle is the wrong tool:** a canvas scene with a camera is a custom `Writer`, not `createCanvasWriter`.

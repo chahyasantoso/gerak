@@ -39,6 +39,8 @@ export interface RunState<N> {
   readonly move: string;
   readonly startAt: number;
   readonly time: ValueState | undefined;
+  /** Whether the run is a derived element's own, which moves only when an input does. */
+  readonly derives: boolean;
   segments: Segment[];
   /** Properties claimed by segments that were folded away. */
   readonly claimed: Set<string>;
@@ -122,6 +124,7 @@ export function compose<N>(element: ElementState<N>, time: number, stop?: LaneSt
   let pose: Pose = { ...element.rest };
   for (const lane of lanesInOrder(element)) {
     if (lane === stop) break;
+    if (lane.runs.length === 0) continue;
     const envelope = envelopeAt(lane.events, time, lane.epoch);
     const own = lanePose(element, lane, time, undefined, envelope.epoch);
     if (Object.keys(own).length > 0)
@@ -144,6 +147,9 @@ export function lanePose<N>(
   cut?: Cut<N>,
   epoch = envelopeAt(lane.events, time, lane.epoch).epoch,
 ): Pose {
+  const [only] = lane.runs;
+  if (only !== undefined && lane.runs.length === 1 && cut === undefined)
+    return only.startAt > time || only.startAt < epoch ? {} : (runPose(element, only, time) ?? {});
   const counted: { run: RunState<N>; limit: number }[] = [];
   for (const run of lane.runs) {
     if (cut !== undefined && run === cut.run) {
@@ -240,7 +246,7 @@ function movePose(
 }
 
 /** Whether the run's segment at `time` is still moving: started, on the clock and not yet null,
- * or on a smoothed value that has not yet landed. */
+ * or on a smoothed value that has not yet landed. A derived element's own run never is: its inputs are. */
 export function moving<N>(element: ElementState<N>, run: RunState<N>, time: number): boolean {
   const i = segmentAt(run, time, run.segments.length);
   const segment = run.segments[i];
@@ -249,6 +255,7 @@ export function moving<N>(element: ElementState<N>, run: RunState<N>, time: numb
     case "stop":
       return false;
     case "move": {
+      if (run.derives) return false;
       if (run.time !== undefined) return settling(run.time, time);
       const learned = learn(element, run, i);
       return segment.step(time - segment.from, learned.start) !== null;
@@ -458,6 +465,7 @@ export function takenOver<N>(element: ElementState<N>, run: RunState<N>, time: n
   const lane = run.lane;
   const at = lane.runs.indexOf(run);
   if (at < 0) return true;
+  if (at === lane.runs.length - 1) return claims(element, run, time).size === 0;
   const later = new Set<string>();
   for (const other of lane.runs.slice(at + 1))
     if (other.startAt <= time) for (const name of claims(element, other, time)) later.add(name);
@@ -469,6 +477,7 @@ export function takenOver<N>(element: ElementState<N>, run: RunState<N>, time: n
  * has fully taken over, and segments a later segment replaced. */
 export function prune<N>(element: ElementState<N>, time: number): void {
   for (const lane of lanesInOrder(element)) {
+    if (lane.runs.length === 0 && lane.events.length === 0) continue;
     const envelope = envelopeAt(lane.events, time, lane.epoch);
     if (!envelope.fading && envelope.weight === 1) {
       lane.epoch = envelope.epoch;

@@ -332,6 +332,69 @@ describe("E42: createCanvasWriter in Chromium", () => {
     expect(result.atRatio3[1]).toBeGreaterThan(150);
   });
 
+  it("E103: measures the canvas once, and draws again when its CSS width changes", async () => {
+    const result = await page.evaluate(async () => {
+      const { createCanvasWriter } = Reflect.get(window, "__api");
+      const canvas = document.createElement("canvas");
+      canvas.width = 200;
+      canvas.height = 200;
+      canvas.style.cssText = "display: block; width: 100px; height: 100px";
+      document.body.append(canvas);
+      const context = canvas.getContext("2d");
+      if (context === null) throw new Error("missing 2d context");
+      let measured = 0;
+      const width = Object.getOwnPropertyDescriptor(Element.prototype, "clientWidth")?.get;
+      if (width === undefined) throw new Error("missing clientWidth");
+      Object.defineProperty(canvas, "clientWidth", {
+        get: () => {
+          measured += 1;
+          return width.call(canvas);
+        },
+      });
+      const painted = async () => {
+        await new Promise(requestAnimationFrame);
+        await new Promise(requestAnimationFrame);
+      };
+
+      const writer = createCanvasWriter({
+        canvas,
+        draw: (ctx: CanvasRenderingContext2D) => {
+          ctx.fillStyle = "#22c55e";
+          ctx.fillRect(-5, -5, 10, 10);
+        },
+      });
+      const node = { id: "p" };
+      writer.write(node, { x: 25, y: 25 });
+      writer.flush?.();
+      await painted();
+      measured = 0;
+      for (let i = 0; i < 10; i += 1) {
+        writer.write(node, { x: 25, y: 25, hue: i });
+        writer.flush?.();
+      }
+      const whileDrawing = measured;
+      const alpha = (x: number, y: number) => context.getImageData(x, y, 1, 1).data[3];
+      const before = { old: alpha(50, 50), next: alpha(25, 25) };
+
+      // CSS 200 px on a 200 px bitmap: ratio 1, with nothing written since.
+      canvas.style.width = "200px";
+      await painted();
+      const after = { old: alpha(50, 50), next: alpha(25, 25) };
+
+      writer.dispose?.();
+      canvas.style.width = "50px";
+      await painted();
+      const disposed = { next: alpha(25, 25) };
+      canvas.remove();
+      return { whileDrawing, before, after, disposed };
+    });
+
+    expect(result.whileDrawing).toBe(0);
+    expect(result.before).toEqual({ old: 255, next: 0 });
+    expect(result.after).toEqual({ old: 0, next: 255 });
+    expect(result.disposed).toEqual({ next: 255 });
+  });
+
   it("throws a TypeError when the canvas has no 2D context", async () => {
     const errorName = await page.evaluate(() => {
       const { createCanvasWriter } = Reflect.get(window, "__api");
