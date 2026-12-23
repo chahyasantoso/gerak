@@ -261,9 +261,10 @@ rethrown. Returns a function that stops it.
   poses in that same tick, with rest `fn` of their poses when made. `fn` must return the same keys every time, as a
   move must, and read nothing but the poses it is given: it is called again only when one of them changed. A number
   from elsewhere (a size, a scroll value) comes in as an input: an element whose pose carries it. A derived element
-  asks for no frames of its own, so the page sleeps while its inputs rest. It runs in `main`; other runs on the derived element go in their own lanes. Empty `inputs` or an input
-  from another engine throws a `RangeError`; a loop through another run (such as an input following the derived
-  element) throws the engine's loop error. Remove a derived element before its inputs.
+  asks for no frames of its own, so the page sleeps while its inputs rest. It runs in `main`; other
+  runs on the derived element go in their own lanes. Empty `inputs` or an input from another engine throws a
+  `RangeError`; a loop through another run (such as an input following the derived element) throws the engine's loop
+  error. Remove a derived element before its inputs.
 
 `engine.time()` is a read-only value of the engine clock's time in ms (`speed` 1000), the same object on every call,
 for a uniform that runs with time; a manual clock moves it. It cannot be a run's `time` or a lane's `weight`: passing
