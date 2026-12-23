@@ -29,6 +29,33 @@ describe("a frame reads each element a bounded number of times", () => {
   });
 });
 
+describe("E104: a frame works out an element that others derive from once", () => {
+  it("calls its move once for the pose and once to see whether it still moves", () => {
+    const b = bench();
+    const calls = { n: 0 };
+    const input = b.engine.element({ name: "input" }, { x: 0, y: 0 });
+    input.run(counted(glide, calls), { to: { x: 300, y: 40 } });
+    for (let i = 0; i < 5; i += 1)
+      b.engine.derive({ name: `derived ${i}` }, [input], (pose) => ({ x: (pose.x ?? 0) + i }));
+    b.clock.step(16);
+    calls.n = 0;
+    b.clock.step(16);
+    expect(calls.n).toBe(2);
+  });
+
+  it("gives a derived element the poses its inputs were drawn at, lanes included", () => {
+    const b = bench();
+    const input = b.engine.element({ name: "input" }, { x: 0 });
+    const middle = b.engine.derive({ name: "middle" }, [input], (pose) => ({ x: pose.x ?? 0 }));
+    const last: Node = { name: "last" };
+    b.engine.derive(last, [middle, input], (m, i) => ({ x: (m.x ?? 0) + (i.x ?? 0) }));
+    input.run(glide, { to: { x: 100, y: 0 } });
+    middle.run(glide, { to: { x: 40, y: 0 } }, { lane: "own" });
+    b.clock.to(5000);
+    expect(b.writer.poseAt(last, 5000)?.x).toBeCloseTo(240, 3);
+  });
+});
+
 describe("what a frame remembers never outlives a call", () => {
   it("a frame drawn again at the time of a call shows the follower on the re-aimed leader", () => {
     const b = bench();

@@ -26,6 +26,7 @@ export function insertEvent(events: FadeEvent[], event: FadeEvent): void {
 /** A release fades the weight to 0 over its ms, then empties the lane. A run starting during the
  * fade turns it back up at the same rate, to 1. The weight depends only on the events. */
 export function envelopeAt(events: readonly FadeEvent[], time: number, epoch: number): Envelope {
+  if (events.length === 0) return { weight: 1, epoch, fading: false };
   let weight = 1;
   let slope = 0;
   let ms = 1;

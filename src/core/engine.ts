@@ -535,6 +535,16 @@ export function createEngine<N>(options: EngineOptions<N>): Engine<N> {
     }
   };
 
+  /** The element's pose at now: the one a reader already asked for this frame, or a new one, kept
+   * for the elements derived from it. */
+  const drawnPose = (element: ElementState<N>, now: number): Pose => {
+    const known = read.get(element);
+    if (known !== undefined && known.time === now) return known.pose;
+    const pose = compose(element, now);
+    if (derivedFrom.has(element)) read.set(element, { time: now, pose });
+    return pose;
+  };
+
   function draw(): void {
     failed = undefined;
     read.clear();
@@ -555,7 +565,7 @@ export function createEngine<N>(options: EngineOptions<N>): Engine<N> {
         leaving.push(element);
         continue;
       }
-      const pose = recover(now, () => compose(element, now), onError);
+      const pose = recover(now, () => drawnPose(element, now), onError);
       const cut = pendingCuts.has(element);
       if (element.written === undefined || cut || !samePose(pose, element.written)) {
         if (cut) writer.cut?.(element.node);
