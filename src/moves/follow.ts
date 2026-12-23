@@ -1,4 +1,5 @@
 import { identity, type Move, type Pose } from "../core/index.ts";
+import { restsAfter } from "../core/rests.ts";
 import { checkFinite } from "./check.ts";
 import { smoothstep } from "./math/numbers.ts";
 import { memo } from "./memo.ts";
@@ -23,7 +24,8 @@ const caught = memo((params: FollowParams) => {
 });
 
 /** Joins `target`'s pose plus `offset` over `ms`, from where the element is and as fast as it moves,
- * then stays on it through every re-aim of the target. It never ends; for a clock run, not a value. */
+ * then stays on it through every re-aim of the target. It never ends, and once it has caught a still target the page
+ * rests; for a clock run, not a value. */
 export const follow: Move<FollowParams> = (t, start, params, world) => {
   const { ms, offset } = caught(params);
   const lead = world.poseOf(params.target, start.at + t);
@@ -36,3 +38,4 @@ export const follow: Move<FollowParams> = (t, start, params, world) => {
   }
   return pose;
 };
+restsAfter(follow, (params) => caught(params).ms);
