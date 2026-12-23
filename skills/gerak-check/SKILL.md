@@ -52,7 +52,7 @@ Read in this order, and stop as soon as one says the check did not run as meant.
 5. **`frameRate`** (module check). A pose differs between 60 and 30 fps: `Math.random()`, `performance.now()` or
    frame counting inside a move.
 6. **`findings`** (page check). "Drawn differs" means two owners write one property: let the engine write it and stop
-   the CSS or page code. "Held over text" means a moving node covers text; move the path or the text, or mark an
+   the CSS or page code. It names the CSS transition or animation that sets it, when one does. "Held over text" means a moving node covers text; move the path or the text, or mark an
    intended overlap with `data-gerak-allow-overlap`.
 
 Each failure's exact rule and fix is in engine.md: under "Checking the motion" for the module report, and under

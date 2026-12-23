@@ -701,7 +701,9 @@ check is enough: write no other browser test.
   - Drawn differs: a followed node is drawn other than the pose its writer wrote, for two or more reads. A
     Three.js object with its own or an ancestor's `visible` false while in view; a DOM node whose computed opacity
     or transform is not the written one; `display: none` under a shown pose. Two owners write one pose. Let the
-    engine write it, or stop the CSS or the page code writing it.
+    engine write it, or stop the CSS or the page code writing it. When an animation on the node sets the property,
+    the finding names it: a CSS transition by its property, a CSS animation by its name, a script's by its `id`.
+    With none named, look for an `!important` rule or page code that writes the node's style.
   - Held over text: a shown followed node covers an element with visible text, for longer than `holdMs` or while
     the page scrolls more than `holdScroll` of its range. Text is an element with a non-blank text node of its own,
     shown at an opacity above 0.05 and not followed; its box is its text's range. Screen-reader-only text is not

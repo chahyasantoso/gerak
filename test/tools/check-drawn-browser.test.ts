@@ -26,6 +26,7 @@ describe("E60: a followed node drawn unlike its written pose", () => {
       expect(finding?.kind).toBe("drawnDiffers");
       expect(finding?.node.startsWith(`${name}#`)).toBe(true);
       expect(finding?.detail).toContain(detail);
+      expect(finding?.detail).not.toContain("set by");
       expect(finding?.box).toEqual(expect.objectContaining({ width: expect.any(Number) }));
       expect(finding?.at).toBe(0);
       expect(finding?.scrollY).toBe(0);
@@ -48,6 +49,21 @@ describe("E60: a followed node drawn unlike its written pose", () => {
       expect(report.clean).toBe(true);
     });
   }
+
+  it.each([
+    {
+      which: "transition",
+      names: ["the CSS transition on opacity", "the CSS transition on transform"],
+    },
+    { which: "animation", names: ['the CSS animation "pulse"'] },
+    { which: "script", names: ['the script animation "glow"'] },
+  ])("E107: names the $which that sets the property", async ({ which, names }) => {
+    const report = await checkPage(ROOT, page(which, "conflict"), followed("faded"));
+
+    expect(report.errors).toEqual([]);
+    const finding = report.findings.find((f) => f.kind === "drawnDiffers");
+    for (const name of names) expect(finding?.detail).toContain(`set by ${name}`);
+  });
 
   it("gives none for a Three.js object hidden by visible while out of view", async () => {
     const report = await checkPage(ROOT, page("offscreen", "conflict"), followed("orb"));
