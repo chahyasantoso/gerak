@@ -29,7 +29,42 @@ export interface SmoothValueState {
   segments: SmoothSegment[];
 }
 
-export type ValueState = SetValueState | SmoothValueState;
+/** A time the app pauses and resumes, kept as what it read at each pause and resume so a past time reads right. */
+export interface PausableTimeState {
+  readonly kind: "pausable";
+  readonly id: number;
+  history: { readonly at: number; readonly n: number; readonly running: boolean }[];
+}
+
+export type ValueState = SetValueState | SmoothValueState | PausableTimeState;
+
+export function createPausableState(id: number, at: number, running: boolean): PausableTimeState {
+  return { kind: "pausable", id, history: [{ at, n: 0, running }] };
+}
+
+/** The ms the time has run by `time`, 0 before it was made, and whether it runs then. */
+function pausableAt(value: PausableTimeState, time: number): { n: number; running: boolean } {
+  for (let i = value.history.length - 1; i >= 0; i -= 1) {
+    const entry = value.history[i];
+    if (entry !== undefined && entry.at <= time)
+      return { n: entry.running ? entry.n + time - entry.at : entry.n, running: entry.running };
+  }
+  return { n: value.history[0]?.n ?? 0, running: false };
+}
+
+/** Pauses or resumes the time at `at`, forgetting what only times before `keepFrom` read. */
+export function setRunning(
+  value: PausableTimeState,
+  at: number,
+  running: boolean,
+  keepFrom: number,
+): void {
+  const { n } = pausableAt(value, at);
+  const entries = value.history.filter((entry) => entry.at < at);
+  entries.push({ at, n, running });
+  const first = entries.findLastIndex((entry) => entry.at <= keepFrom);
+  value.history = first > 0 ? entries.slice(first) : entries;
+}
 
 export function createValueState(id: number, initial: number): SetValueState {
   return {
@@ -104,6 +139,8 @@ export function valueAt(value: ValueState, time: number): number {
     }
     case "smooth":
       return smoothStateAt(value, time).n;
+    case "pausable":
+      return pausableAt(value, time).n;
   }
 }
 
@@ -144,16 +181,20 @@ export function speedAt(value: ValueState, time: number): number {
     }
     case "smooth":
       return smoothStateAt(value, time).speed;
+    case "pausable":
+      return pausableAt(value, time).running ? 1000 : 0;
   }
 }
 
-/** Whether a smoothed value has not yet landed at `time`. A set value is never settling. */
+/** Whether the value changes by itself at `time`: a smoothed one not yet landed, or a time that runs. */
 export function settling(value: ValueState, time: number): boolean {
   switch (value.kind) {
     case "set":
       return false;
     case "smooth":
       return time < smoothSegmentAt(value, time).lands;
+    case "pausable":
+      return pausableAt(value, time).running;
   }
 }
 

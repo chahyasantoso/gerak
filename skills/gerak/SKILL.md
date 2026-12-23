@@ -57,6 +57,7 @@ the export is tested and is what the checks understand.
 | A Three.js or WebGL scene: objects, cameras, shaders and uniforms, a canvas fixed under the page | [references/3d.md](references/3d.md) |
 | Many small things drawn on one canvas: particles, bursts, confetti, a field | [references/particles.md](references/particles.md) |
 | A hover, press or click reaction on top of other motion | a lane per kind of motion, so a reaction adds to what runs below it; engine.md "Lanes" and `npx gerak docs release`, then `springTo` or `easeTo` |
+| Ambient motion that should stop while nobody sees it and go on from there | `engine.pausableTime()` passed to the run, with `pauseWhenHidden`; `npx gerak docs pauseWhenHidden` |
 | A layout change that animates: cards that reorder, filter or resize | `relayout` (and `place` to read where a node sits); engine.md "Layout" |
 | Motion that must follow a layout that changes with the window | the page's containers carry the layout, the engine moves what is inside; engine.md "Layout", A layout that changes with the window |
 | Letters or words that enter one by one | `splitText`, then `stagger` over the pieces; engine.md "Text" |

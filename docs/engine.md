@@ -9,7 +9,7 @@ import { createEngine } from "gerak";
 import { composeWriters, createDomWriter, createFrameClock } from "gerak/dom";
 import { springTo, easeTo, arc, kick, throwOut, follow, ease, seeded } from "gerak/moves";
 
-const clock = createFrameClock(); // clock.now() is performance.now(), in ms
+const clock = createFrameClock(); // clock.now() is on performance.now()'s time, in ms
 const engine = createEngine({ clock, writer: createDomWriter() }); // one per page
 ```
 
@@ -22,8 +22,11 @@ project. npm links the folder, so `npx gerak` runs and a module's `gerak/moves` 
 **Without a bundler:** map `"gerak"`, `"gerak/moves"`, `"gerak/dom"` and `"gerak/rig"` to `dist/gerak.browser.js` (exported as `gerak/browser`) in a `<script type="importmap">`.
 
 - `createEngine({ clock, writer })` from `gerak` creates an engine (one per page) with `element`, `value`, `smooth`,
-  `watch`, `cross`, `time`, `draw` and `onCall`.
-- `createFrameClock()` from `gerak/dom` returns a `Clock` backed by `performance.now()` and `requestAnimationFrame`.
+  `watch`, `cross`, `time`, `pausableTime`, `draw` and `onCall`.
+- `createFrameClock()` from `gerak/dom` returns a `Clock` on `performance.now()`'s time that ticks with
+  `requestAnimationFrame`. In a tick `now()` is the frame's own time, however late the callback runs, so motion steps
+  evenly. Between two frames of a motion it stays at the last frame's time. With no frame asked for, or 100 ms after
+  the last one, it runs on by itself. It never goes back.
 
 ## Pose
 
@@ -140,7 +143,8 @@ properties it moves, the same keys at every `t`, and `start` holds every one of 
 lane below it nor the rest pose has written starts at its identity (1 for the scales and `opacity`, 0 otherwise) at
 speed 0, so a `scale` the rest pose leaves out starts at 1. In an `add` lane the pose is an offset whose neutral is
 each key's identity. It is pure; draw random numbers in the app with `seeded(seed)` and pass them in. A move that never
-returns `null` keeps the engine drawing until the run is stopped, taken over or released.
+returns `null` keeps the engine drawing until the run is stopped, taken over or released (`follow` lets it rest once it has
+caught a target that is still).
 
 ```js
 const sway = (t, start, { amp }) => ({ rotate: amp * Math.sin(t / 200) });
@@ -157,7 +161,7 @@ const nudge = (t, start, { by, ms }) => (t > ms ? null : { x: start.pose.x + by 
 - **`kick`** `{ speed, rest?, stiffness?, damping? }`. Adds `speed` to each named property's speed and springs it to `rest`: its identity in an `add` lane, where it began in a `replace` lane. A knock that rings and settles. `speed`: Units per second added to each property's speed; the spring brings it back to its rest. `rest`: Where a kicked property settles. Default: its identity in an `add` lane, where it began in a `replace` lane. Keys not in `speed` are ignored.
 - **`shift`** `{ by, stiffness?, damping? }`. Adds `by` to `x` and `y` at the start and springs each back to 0, keeping the speed it had. `by`: Offset in px added to `x` and/or `y` at the start, then sprung back to 0.
 - **`throwOut`** `{ vx, vy, ms, gravity?, spin?, fade? }`. Flies off from where it is with its own speed plus `vx`, `vy`, falling under gravity, turning by `spin` and fading out, over `ms`: an exit for `remove`. `vx`: Speed added to the element's own in x, in px per second. `vy`: Speed added to the element's own in y, in px per second; up is negative. `ms`: How long the throw lasts, in ms; above 0. `gravity`: Pull down in px per second squared; default 1200. `spin`: Turn in degrees per second, added to the element's own; default none. `fade`: Whether opacity falls to 0 over the throw; default true.
-- **`follow`** `{ target, offset?, ms?, props? }`. Joins `target`'s pose plus `offset` over `ms`, from where the element is and as fast as it moves, then stays on it through every re-aim of the target. It never ends; for a clock run, not a value. `target`: The element to follow. `offset`: Added to the target's pose, including any difference between the two elements' layout places. `ms`: How long the catch takes, in ms; 0 or more. Default 200. `props`: The properties followed; default `x` and `y`.
+- **`follow`** `{ target, offset?, ms?, props? }`. Joins `target`'s pose plus `offset` over `ms`, from where the element is and as fast as it moves, then stays on it through every re-aim of the target. It never ends, and once it has caught a still target the page rests; for a clock run, not a value. `target`: The element to follow. `offset`: Added to the target's pose, including any difference between the two elements' layout places. `ms`: How long the catch takes, in ms; 0 or more. Default 200. `props`: The properties followed; default `x` and `y`.
 - **`oscillate`** `{ by, ms, phase?, fromRest? }`. Swings each property of `by` around its start value on a sine wave of period `ms`; never ends. With a `phase`, it starts at the start pose and reaches the phase's place within a quarter period. `by`: Peak offset added to each named property's start value. `ms`: Period of one full cycle, in the run's time units; above 0. `phase`: Starting share of the period; default 0. `fromRest`: Blend `phase` in over the first quarter period, so the swing starts at the start pose; default true. false starts at `phase`'s share at once, a jump from the start pose.
 - **`keyframes`** `{ stops, smooth? }`. Eases through ordered `stops`, holding omitted properties, until `last.at + 1`, then `null`. `stops`: At least one `{ at, to, ease? }`: the pose `to` reached at `at` (run time units, never below the stop before), eased from the stop before with `ease`, default linear. `smooth`: Monotone cubic through each key's stops; `true` ends at rest, `{ end: "moving" }` keeps the last span's slope. Cannot be combined with `stop.ease`.
 - **`along`** `{ path, ms, ease?, rotate? }`. Travels `path`'s shape from the element's current pose at even speed over `ms`, optionally turning `rotate` by the heading change since the path's start. `path`: The path to travel, built with `path()`. `ms`: How long it takes, in the run's time units; above 0. `ease`: Curve applied to progress; default `ease.linear`. `rotate`: Whether to turn `rotate` by the heading change since the path's start; default false.
@@ -274,6 +278,24 @@ it throws a `TypeError`.
 engine.watch(engine.time(), (ms) => (material.uniforms.uTime.value = ms / 1000));
 ```
 
+- `pausableTime({ running? })` (on `engine`): makes a time of its own, in ms from 0, with `current`, `speed`,
+  `running`, `pause()` and `resume()`; it runs from the start unless `running` is false. A run on it
+  (`run(move, params, { time })`) takes its `t` from the ms that time has run since the run started, so it holds its
+  pose while the time is paused, lets the page rest, and goes on from there with no jump. `at` stays a clock time.
+  It is for ambient motion that nobody sees for a while. `watch` and `cross` take it; a lane's `weight` and `smooth`
+  throw a `TypeError`. A move that reads another element (`follow`) needs the clock, so do not run it on one. After a
+  pause, a `stepped` move steps between the clock's grid frames, so the motion check needs its keys in `steps`.
+- `pauseWhenHidden(time, element)` from `gerak/dom` pauses a pausable time while `element` is off screen or the tab is
+  hidden, and resumes it after; a time the page had already paused stays paused. Give it a container that stays in
+  place, not the element that moves: one that moved itself off screen would never come back. Returns a function that
+  stops it.
+
+```js
+const ambient = engine.pausableTime();
+leaf.run(oscillate, { by: { rotate: 6 }, ms: 4000 }, { time: ambient });
+pauseWhenHidden(ambient, document.querySelector("#garden"));
+```
+
 The Three.js writer renders only on a tick it wrote, so a `watch` that sets a uniform must also make the renderer
 draw: `renderOnce` in `gerak/three` gives a `mark()` for that (see 3D, `renderOnce`).
 
@@ -301,6 +323,10 @@ scroll.cross(0.5, (direction) => (direction === "forward" ? openPanel() : closeP
 - `scroll.cross(at, listener)` calls `listener("forward")` when the number reaches `at` from below and
   `listener("back")` when it falls below it again, never at creation; it returns its unsubscribe. `scroll.stop()`
   removes its listeners.
+- `scroll.onChange(listener)` calls `listener(n)` at once and then in each scroll event that changes the number, before
+  the frame is drawn, so a value it sets shows in that same frame. Use it to feed a motion module's scroll input:
+  `scroll.onChange((n) => motion.progress(n))`. `engine.watch` runs after the frame's writes, so a value set there
+  draws one frame late. A listener that throws is removed. It returns its unsubscribe.
 - `reducedMotion()` is whether the user asked for reduced motion; the page decides what to leave out.
 - `ready(promise)` makes `gerak check`, `replay` and `render` wait for `promise` before the first frame (fonts and
   the network are already waited for). Call it while the page loads; a rejected promise is a page error, and the
@@ -701,7 +727,9 @@ check is enough: write no other browser test.
   - Drawn differs: a followed node is drawn other than the pose its writer wrote, for two or more reads. A
     Three.js object with its own or an ancestor's `visible` false while in view; a DOM node whose computed opacity
     or transform is not the written one; `display: none` under a shown pose. Two owners write one pose. Let the
-    engine write it, or stop the CSS or the page code writing it.
+    engine write it, or stop the CSS or the page code writing it. When an animation on the node sets the property,
+    the finding names it: a CSS transition by its property, a CSS animation by its name, a script's by its `id`.
+    With none named, look for an `!important` rule or page code that writes the node's style.
   - Held over text: a shown followed node covers an element with visible text, for longer than `holdMs` or while
     the page scrolls more than `holdScroll` of its range. Text is an element with a non-blank text node of its own,
     shown at an opacity above 0.05 and not followed; its box is its text's range. Screen-reader-only text is not

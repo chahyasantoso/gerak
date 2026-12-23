@@ -26,6 +26,8 @@ import type {
   EngineOptions,
   LaneOptions,
   Move,
+  PausableTime,
+  PausableTimeOptions,
   Pose,
   ReleaseOptions,
   RemoveNowOptions,
@@ -42,12 +44,15 @@ import type {
   Weight,
   World,
 } from "./types.ts";
+import { restsAfter, restsFrom } from "./rests.ts";
 import { createStarts } from "./starts.ts";
 import {
+  createPausableState,
   createSmoothState,
   createValueState,
   sampling,
   settling,
+  setRunning,
   setValue,
   speedAt,
   valueAt,
@@ -126,6 +131,7 @@ interface DerivedParams<N> {
 function derived<N>(t: number, start: Start, params: DerivedParams<N>, world: World): Pose {
   return params.fn(...params.inputs.map((input) => world.poseOf(input, start.at + t)));
 }
+restsAfter<DerivedParams<unknown>>(derived, () => 0);
 
 /** `fn`, called again only when a pose it takes differs from the last call's. */
 function onNewPoses(fn: (...poses: Pose[]) => Pose): (...poses: Pose[]) => Pose {
@@ -225,6 +231,7 @@ export function createEngine<N>(options: EngineOptions<N>): Engine<N> {
     if (time === undefined) return step;
     switch (time.kind) {
       case "set":
+      case "pausable":
         return step;
       case "smooth":
         return (t, start) => {
@@ -278,8 +285,12 @@ export function createEngine<N>(options: EngineOptions<N>): Engine<N> {
     switch (typeof weight) {
       case "number":
         return { kind: "fixed", n: weight };
-      case "object":
-        return { kind: "value", value: stateOf(weight) };
+      case "object": {
+        const value = stateOf(weight);
+        if (value.kind === "pausable")
+          throw new TypeError("gerak: a pausable time cannot be a lane's weight");
+        return { kind: "value", value };
+      }
     }
   };
 
@@ -531,6 +542,7 @@ export function createEngine<N>(options: EngineOptions<N>): Engine<N> {
         };
       }
       case "smooth":
+      case "pausable":
         return crossWatched(signal, { kind: "value", state }, valueAt(state, clock.now()), entry);
     }
   };
@@ -584,6 +596,8 @@ export function createEngine<N>(options: EngineOptions<N>): Engine<N> {
       if (recover(now, () => active(element, now), onError)) again = true;
     }
     for (const element of leaving) detach(element);
+    // A run that read one of them draws once more, so it reports what it lost.
+    if (leaving.length > 0 && readers.size > 0) again = true;
     for (const element of elements) recover(now, () => prune(element, now - 1), onError);
     horizon = now - 1;
     if (runWatchers(now, onWatchError)) dirty = true;
@@ -658,7 +672,7 @@ export function createEngine<N>(options: EngineOptions<N>): Engine<N> {
       startAt: number,
       time: ValueState | undefined,
       moveName: string,
-      derives = false,
+      rests?: number,
     ): RunState<N> => {
       const run: RunState<N> = {
         id: runId,
@@ -667,7 +681,6 @@ export function createEngine<N>(options: EngineOptions<N>): Engine<N> {
         move: moveName === "" ? "anonymous" : moveName,
         startAt,
         time,
-        derives,
         segments: [],
         claimed: new Set(),
         dropped: false,
@@ -676,6 +689,7 @@ export function createEngine<N>(options: EngineOptions<N>): Engine<N> {
         kind: "move",
         from: startAt,
         step: guard(run, stepOn(time, step)),
+        restsFrom: rests,
         learned: undefined,
       });
       insertRun(lane, run);
@@ -774,7 +788,7 @@ export function createEngine<N>(options: EngineOptions<N>): Engine<N> {
             startAt,
             time,
             move.name,
-            derivedInputs(move, params) !== undefined,
+            restsFrom(move, params),
           );
           if (time !== undefined) use(state, time);
           try {
@@ -794,18 +808,31 @@ export function createEngine<N>(options: EngineOptions<N>): Engine<N> {
             if (runState === undefined || runState.dropped || !live()) return;
             const now = settleBefore();
             const saved = [...runState.segments];
+            const rests = restsFrom(move, next);
             const step: Step = guard(
               runState,
               stepOn(runState.time, (t, start) => move(t, start, next, own)),
             );
             if (now < runState.startAt) {
               runState.segments = [
-                { kind: "move", from: runState.startAt, step, learned: undefined },
+                {
+                  kind: "move",
+                  from: runState.startAt,
+                  step,
+                  restsFrom: rests,
+                  learned: undefined,
+                },
               ];
               starts.push(runState.startAt, state);
             } else if (takenOver(state, runState, now)) return;
             else {
-              runState.segments.push({ kind: "move", from: now, step, learned: undefined });
+              runState.segments.push({
+                kind: "move",
+                from: now,
+                step,
+                restsFrom: rests,
+                learned: undefined,
+              });
               starts.push(now, state);
             }
             try {
@@ -995,7 +1022,7 @@ export function createEngine<N>(options: EngineOptions<N>): Engine<N> {
   const smooth = (source: Value, smoothOptions: SmoothOptions = {}): Signal => {
     const sourceState = stateOf(source);
     if (sourceState.kind !== "set")
-      throw new TypeError("gerak: smooth source must be a value, not a smoothed value");
+      throw new TypeError("gerak: smooth source must be a value, not a smoothed value or a time");
     const stiffness = smoothOptions.stiffness ?? SPRING_STIFFNESS;
     const damping = smoothOptions.damping ?? SPRING_DAMPING;
     if (
@@ -1027,6 +1054,44 @@ export function createEngine<N>(options: EngineOptions<N>): Engine<N> {
     return handle;
   };
 
+  const pausableTime = (pausableOptions: PausableTimeOptions = {}): PausableTime => {
+    const running = pausableOptions.running ?? true;
+    const made = clock.now();
+    const state = createPausableState(ids++, made, running);
+    const turn = (on: boolean): void => {
+      failed = undefined;
+      const now = clock.now();
+      if (settling(state, now) === on) return;
+      emit({ kind: on ? "resume" : "pause", time: now, value: state.id });
+      let caught: { readonly error: unknown } | undefined;
+      const onError = (error: unknown): void => {
+        caught ??= { error };
+      };
+      recover(now, settleBefore, onError);
+      setRunning(state, now, on, now - 200);
+      const changed = new Set([...(users.get(state) ?? []), ...readers]);
+      recover(now, () => relearn(now, changed), onError);
+      schedule();
+      if (caught !== undefined) throw caught.error;
+    };
+    const handle: PausableTime = {
+      get current() {
+        return valueAt(state, clock.now());
+      },
+      get speed() {
+        return speedAt(state, clock.now());
+      },
+      get running() {
+        return settling(state, clock.now());
+      },
+      pause: () => turn(false),
+      resume: () => turn(true),
+    };
+    values.set(handle, state);
+    emit({ kind: "pausableTime", time: made, value: state.id, running });
+    return handle;
+  };
+
   return {
     element,
     derive,
@@ -1036,6 +1101,7 @@ export function createEngine<N>(options: EngineOptions<N>): Engine<N> {
     watch,
     cross,
     time: () => timeSignal,
+    pausableTime,
     onCall: (listener) => {
       listeners.add(listener);
       return () => {

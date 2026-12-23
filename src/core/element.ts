@@ -16,6 +16,8 @@ interface Learned {
   readonly held: Pose;
   /** For a run on a value, the time of the set that made the move return null. */
   endedAt: number | undefined;
+  /** What the run's clock read at the segment's start, so the move's time is counted from there. */
+  readonly from: number;
 }
 
 export type LaneWeight =
@@ -27,6 +29,8 @@ export type Segment =
       readonly kind: "move";
       readonly from: number;
       readonly step: Step;
+      /** The move's time from which its pose changes only with what it reads, when it has one. */
+      readonly restsFrom: number | undefined;
       learned: Learned | undefined;
     }
   | { readonly kind: "stop"; readonly from: number; frozen: Pose | undefined };
@@ -39,8 +43,6 @@ export interface RunState<N> {
   readonly move: string;
   readonly startAt: number;
   readonly time: ValueState | undefined;
-  /** Whether the run is a derived element's own, which moves only when an input does. */
-  readonly derives: boolean;
   segments: Segment[];
   /** Properties claimed by segments that were folded away. */
   readonly claimed: Set<string>;
@@ -193,6 +195,16 @@ export function claims<N>(
   return names;
 }
 
+/** What the run's clock reads at `time`: a pausable time's own ms, or the engine's time. */
+function clockOf<N>(run: RunState<N>, time: number): number {
+  return run.time?.kind === "pausable" ? valueAt(run.time, time) : time;
+}
+
+/** The value whose number the move takes as its time, when the run is on one rather than on a clock. */
+function numberOf<N>(run: RunState<N>): ValueState | undefined {
+  return run.time?.kind === "pausable" ? undefined : run.time;
+}
+
 function segmentAt<N>(run: RunState<N>, time: number, limit: number): number {
   for (let i = Math.min(limit, run.segments.length) - 1; i >= 0; i -= 1) {
     const segment = run.segments[i];
@@ -219,7 +231,7 @@ export function runPose<N>(
       const learned = learn(element, run, i);
       return {
         ...learned.held,
-        ...movePose(segment.step, learned, run.time, time - segment.from, time),
+        ...movePose(segment.step, learned, numberOf(run), clockOf(run, time) - learned.from, time),
       };
     }
   }
@@ -245,8 +257,8 @@ function movePose(
   return learned.rest ?? pick(learned.start.pose, learned.props);
 }
 
-/** Whether the run's segment at `time` is still moving: started, on the clock and not yet null,
- * or on a smoothed value that has not yet landed. A derived element's own run never is: its inputs are. */
+/** Whether the run's segment at `time` is still moving: started, on a clock that runs and not yet null,
+ * or on a smoothed value that has not yet landed. One that only repeats what it reads is not: that is. */
 export function moving<N>(element: ElementState<N>, run: RunState<N>, time: number): boolean {
   const i = segmentAt(run, time, run.segments.length);
   const segment = run.segments[i];
@@ -255,10 +267,13 @@ export function moving<N>(element: ElementState<N>, run: RunState<N>, time: numb
     case "stop":
       return false;
     case "move": {
-      if (run.derives) return false;
-      if (run.time !== undefined) return settling(run.time, time);
+      const value = numberOf(run);
+      if (value !== undefined) return settling(value, time);
+      if (run.time !== undefined && !settling(run.time, time)) return false;
       const learned = learn(element, run, i);
-      return segment.step(time - segment.from, learned.start) !== null;
+      const t = clockOf(run, time) - learned.from;
+      if (segment.restsFrom !== undefined && t >= segment.restsFrom) return false;
+      return segment.step(t, learned.start) !== null;
     }
   }
 }
@@ -273,8 +288,9 @@ export function runStatus<N>(element: ElementState<N>, run: RunState<N>, time: n
       return "stopped";
     case "move": {
       const learned = learn(element, run, i);
-      if (run.time !== undefined) return ended(learned, time) ? "ended" : "running";
-      return segment.step(time - segment.from, learned.start) === null ? "ended" : "running";
+      if (numberOf(run) !== undefined) return ended(learned, time) ? "ended" : "running";
+      const t = clockOf(run, time) - learned.from;
+      return segment.step(t, learned.start) === null ? "ended" : "running";
     }
   }
 }
@@ -401,7 +417,8 @@ function learnMove<N>(
       for (const [name, value] of Object.entries(runPose(element, run, at, i) ?? {}))
         if (!props.has(name)) held[name] = value;
     const begun: Start = { at, pose: pick(now, props), speed: pick(speed, props), mode };
-    const done = run.time !== undefined && segment.step(readValue(run.time, at), begun) === null;
+    const value = numberOf(run);
+    const done = value !== undefined && segment.step(readValue(value, at), begun) === null;
     const learned: Learned = {
       start: begun,
       props,
@@ -409,6 +426,7 @@ function learnMove<N>(
       rest: undefined,
       endedAt: done ? at : undefined,
       seen: 0,
+      from: clockOf(run, at),
     };
     segment.learned = learned;
     return learned;

@@ -18,6 +18,8 @@ export type {
   LaneMode,
   LaneOptions,
   Move,
+  PausableTime,
+  PausableTimeOptions,
   Pose,
   ReleaseOptions,
   RemoveNowOptions,

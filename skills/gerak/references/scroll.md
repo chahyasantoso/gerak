@@ -58,11 +58,12 @@ A motion module reads no browser global, so it cannot call `scrollValue`. The mo
 returns an input that sets it, and the page feeds that input from the scroll:
 
 ```js
-engine.watch(scroll.value, (n) => motion.progress(n));
+scroll.onChange((n) => motion.progress(n));
 ```
 
-The module's value then trails the scroll by one frame: the watch runs after the frame's writes, so its set draws on
-the next frame.
+`scroll.onChange` calls the input in the scroll event, before the frame is drawn, so the module's motion shows the scroll of
+that same frame. Do not feed it with `engine.watch`: a watch runs after the frame's writes, so what it sets draws one
+frame late.
 
 ## What scroll does not cover
 

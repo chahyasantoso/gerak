@@ -1,22 +1,8 @@
 import { HIDDEN_OPACITY } from "../core/reader.ts";
-import {
-  registerReader,
-  type Clock,
-  type Pose,
-  type ReaderEntry,
-  type Writer,
-} from "../core/index.ts";
+import { registerReader, type Pose, type ReaderEntry, type Writer } from "../core/index.ts";
 import { EULER_ORDER_3D } from "../moves/math/space3d.ts";
 
-/** The browser clock: `now` is `performance.now()` and a scheduled tick runs at the next animation frame. */
-export function createFrameClock(): Clock {
-  return {
-    now: () => performance.now(),
-    schedule: (tick) => {
-      requestAnimationFrame(() => tick());
-    },
-  };
-}
+export { createFrameClock } from "./clock.ts";
 
 const TRANSFORM = [
   "x",
@@ -113,6 +99,27 @@ function matrixDiffers(drawn: string, written: string): boolean {
   }
 }
 
+function animationName(animation: Animation): string {
+  if (typeof CSSTransition !== "undefined" && animation instanceof CSSTransition)
+    return `the CSS transition on ${animation.transitionProperty}`;
+  if (typeof CSSAnimation !== "undefined" && animation instanceof CSSAnimation)
+    return `the CSS animation "${animation.animationName}"`;
+  return animation.id === "" ? "a script's animation" : `the script animation "${animation.id}"`;
+}
+
+/** Which of the node's own animations set `property` now, as the end of a reason; empty when none does. */
+function setBy(node: Element, property: "opacity" | "transform"): string {
+  const names = node.getAnimations().flatMap((animation) => {
+    const effect = animation.effect;
+    if (!(effect instanceof KeyframeEffect) || effect.getComputedTiming().progress === null)
+      return [];
+    return effect.getKeyframes().some((frame) => property in frame)
+      ? [animationName(animation)]
+      : [];
+  });
+  return names.length === 0 ? "" : `, set by ${names.join(" and ")}`;
+}
+
 /** Reads a written DOM node: its centre, size, opacity up the chain, and why it differs from its pose. */
 function readDom(node: Element, record: DomRecord, cutCount: number): ReaderEntry {
   const box = node.getBoundingClientRect();
@@ -131,9 +138,11 @@ function readDom(node: Element, record: DomRecord, cutCount: number): ReaderEntr
   const reasons: string[] = [];
   const wrote = record.styled.opacity;
   if (wrote !== undefined && Math.abs(Number(style.opacity) - wrote) > 0.02)
-    reasons.push(`its opacity is ${style.opacity}, written ${wrote}`);
+    reasons.push(`its opacity is ${style.opacity}, written ${wrote}${setBy(node, "opacity")}`);
   if (record.transform !== "" && matrixDiffers(style.transform, record.transform))
-    reasons.push(`its transform is ${style.transform}, written ${record.transform}`);
+    reasons.push(
+      `its transform is ${style.transform}, written ${record.transform}${setBy(node, "transform")}`,
+    );
   if (undisplayed && poseShows(record.pose)) reasons.push("display is none on it or an ancestor");
   const entry = {
     x: box.x + box.width / 2,
@@ -365,6 +374,7 @@ export function routeWriters<A, B>(
 
 export { createCanvasWriter, type CanvasWriter, type CanvasWriterOptions } from "./canvas.ts";
 export { place, relayout, type PlaceOptions, type Point, type RelayoutOptions } from "./layout.ts";
+export { pauseWhenHidden } from "./hidden.ts";
 export { ready } from "./ready.ts";
 export { reducedMotion, scrollValue, type ScrollOptions, type ScrollValue } from "./scroll.ts";
 export { scrubber, type ScrubberOptions } from "./scrubber.ts";
