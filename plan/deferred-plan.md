@@ -95,6 +95,7 @@ Built items keep their row; git and the pull request hold their spec. Build-next
 | D70 | A move's read of another element throws when rounding puts its time just under the horizon | nowhere | Built (`E102`) |
 | D71 | The canvas writer measures its canvas at every draw, which makes the browser lay out the page | `engine.md` (Particles) | Built (`E103`) |
 | D72 | A `follow` whose target rests still asks for a frame each tick, since it never ends | `engine.md` (Moves, `follow`) | Built ([timing-plan.md](timing-plan.md), T2) |
+| D73 | A page cannot have a node drawn ahead, or let go of drawings that fill a phone's memory | `engine.md` (Pose, `writer.drawing`) | Built (`E111`, `E112`) |
 
 Every plan named here is built, and the items left wait on their
 trigger.
@@ -144,6 +145,31 @@ names what else animates a node. Its other changes are Flutter only: drawing a r
 browser's next animation frame comes before paint), an owner mixin for widget state, notch padding for the check, and
 a warning for a widget no element writes. The owner asked on 2026-12-17 to log D65–D68 here and leave the port for now,
 then on the same day to build D65–D67; D68 stays proposed.
+
+D73 comes from items 21, 28 and 30 of the same file. The owner asked for it on 2026-12-24.
+
+### D73: when a node is drawn
+
+A page that draws a cart and a market ahead, so that they appear with no late frame, fills the drawing memory of an
+app's own browser, and a panel that opens then is cut off. The page needs both halves: draw this now, and let it go.
+
+- **One owner.** `writer.drawing(node, how)` holds one state per node (`src/dom/drawing.ts`), so drawing ahead and
+  letting go cannot disagree.
+- **Nothing changes by default.** In Chromium a sheet at opacity 0 holds no memory unless it has
+  `will-change: opacity`, so hiding at opacity 0 frees nothing for most pages. Hiding what is off screen does free it,
+  but takes links and text out of the tab order and screen readers, and a wrapper's box does not say where its
+  content is. So the page asks for it per node (`"near"`).
+- **What covers what** stays the page's to say: the writer cannot know that a layer is opaque.
+
+| # | Invariant | Owner | Test |
+| --- | --- | --- | --- |
+| E111 | A node's drawing is what the page last set, and `auto` until then. `ahead` holds its drawing at opacity 0 and changes no pixel; `none` lets go of all a group holds; detach and dispose clear it. | `dom` (`drawing.ts`) | `drawing-browser.test.ts` |
+| E112 | A `near` node is hidden only while its own box is more than half a view off screen, also beside a clipping stage. | `dom` (`drawing.ts`) | `drawing-browser.test.ts` |
+
+Status:
+
+- [x] Built. On the gorengan site at phone size, in Chromium on a PC, the drawings held with the Bungkus panel open
+  went from 60 MB to 19 MB, and at 56 MB of drawing memory the panel is whole instead of cut off.
 
 ## Built and proposed (from the Flutter port)
 

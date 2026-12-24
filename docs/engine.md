@@ -46,6 +46,22 @@ vanishing point; back faces, `transform-style` and `transform-origin` stay the p
   `transition` on them; a layout transform goes on a wrapper. `detach(node, { keep: true })` leaves an empty comment
   node in its place; `dispose()` removes the comments and the reader, and nodes still in the page keep their last
   styles.
+- `writer.drawing(node, how)` on a `createDomWriter` sets when the browser draws `node` and holds the drawing in memory,
+  until it is set again (`Drawing`). `node` may be one the engine writes or any other, such as a section's wrapper:
+  - `"auto"` (every node's start): as the browser decides. Chromium lets go at opacity 0, unless the CSS says
+    `will-change: opacity`, and keeps what waits just off screen.
+  - `"ahead"`: drawn also at opacity 0 (written as 0.001, which changes no pixel), so its first frame on screen needs
+    no drawing. Rest it where it will appear: the browser draws nothing ahead far off screen. Set it just before the
+    node is needed, and `"auto"` when that has passed.
+  - `"near"`: hidden while its own box is more than half a view off screen. For pictures, not for links or text: what is
+    hidden leaves the tab order and screen readers. What it holds outside its own box does not count, a node with no box
+    is never hidden, and one that jumps in from further away shows a frame late.
+  - `"none"`: hidden, and so is all in it that sets no `visibility` of its own. For what an opaque panel covers: gerak
+    cannot know what covers what, so the page says it once the panel is over it.
+
+  The writer owns the inline `visibility` of a node it was told about. An app's own browser on a phone can have little
+  memory for drawings and leaves out what does not fit; start Chromium with `--force-gpu-mem-available-mb=56` to see that
+  on a computer.
 - `composeWriters(...writers)` combines writers across `write`, `detach` (forwarding `{ keep }`), optional `flush` and
   optional `dispose` (calling each distinct writer's `dispose` once; `routeWriters`, under 3D, picks one writer per
   node instead). Custom `Writer`s may implement `flush()` to run once at the end of dirty ticks after all writes and

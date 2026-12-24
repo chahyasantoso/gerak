@@ -61,6 +61,7 @@ the export is tested and is what the checks understand.
 | Many small things drawn on one canvas: particles, bursts, confetti, a field | [references/particles.md](references/particles.md) |
 | A hover, press or click reaction on top of other motion | a lane per kind of motion, so a reaction adds to what runs below it; engine.md "Lanes" and `npx gerak docs release`, then `springTo` or `easeTo` |
 | Ambient motion that should stop while nobody sees it and go on from there | `engine.pausableTime()` passed to the run, with `pauseWhenHidden`; `npx gerak docs pauseWhenHidden` |
+| Large pictures on a phone: one that must appear with no late frame, or a panel that opens cut off | `writer.drawing(node, how)`: `"ahead"` before it appears, `"none"` for what a panel covers; engine.md "Pose" (`writer.drawing`) |
 | A layout change that animates: cards that reorder, filter or resize | `relayout` (and `place` to read where a node sits); engine.md "Layout" |
 | Motion that must follow a layout that changes with the window | the page's containers carry the layout, the engine moves what is inside; engine.md "Layout", A layout that changes with the window |
 | Letters or words that enter one by one | `splitText`, then `stagger` over the pieces; engine.md "Text" |
