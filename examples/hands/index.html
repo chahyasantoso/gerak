@@ -1,0 +1,74 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Hands on gerak</title>
+    <link
+      rel="stylesheet"
+      href="https://fonts.googleapis.com/css2?family=Bowlby+One&family=Figtree:wght@500;700&display=swap"
+    />
+    <link rel="stylesheet" href="./style.css" />
+  </head>
+  <body>
+    <section id="throw" class="toy" aria-label="Throw">
+      <h1>Throw a snack</h1>
+      <div class="stage" id="stage">
+        <span class="letter" id="letter-g">G</span>
+        <span class="letter" id="letter-e">E</span>
+        <span class="letter" id="letter-r">R</span>
+        <span class="letter" id="letter-a">A</span>
+        <span class="letter" id="letter-k">K</span>
+      </div>
+      <p>The letters make way for whatever you throw. Catch it while it flies.</p>
+      <div class="buttons">
+        <button type="button" id="toss">Toss one</button>
+        <button type="button" id="more">One more snack</button>
+      </div>
+    </section>
+
+    <section id="swipe" class="toy" aria-label="Swipe">
+      <h2>Swipe the menu</h2>
+      <div class="deck" id="deck"></div>
+      <div class="buttons">
+        <button type="button" id="previous" aria-label="Previous card">Back</button>
+        <output id="which" aria-live="polite"></output>
+        <button type="button" id="next" aria-label="Next card">Next</button>
+      </div>
+    </section>
+
+    <section id="turn" class="toy" aria-label="Turn">
+      <h2>Turn up the fire</h2>
+      <div class="stove">
+        <div class="burner" id="burner"></div>
+        <div class="knob" id="knob"><i></i></div>
+      </div>
+      <div class="buttons">
+        <button type="button" data-heat="0">Off</button>
+        <button type="button" data-heat="90">Simmer</button>
+        <button type="button" data-heat="180">Fry</button>
+        <button type="button" data-heat="315">Low</button>
+      </div>
+    </section>
+
+    <section id="sort" class="toy" aria-label="Sort">
+      <h2>Who is next?</h2>
+      <ol class="queue" id="queue"></ol>
+      <p>Hold a finger on an order, then move it. The arrow keys move the one in focus.</p>
+    </section>
+
+    <aside class="sheet" id="sheet" aria-label="Switches">
+      <button type="button" class="grip" id="grip" aria-expanded="false" aria-controls="switches">
+        Switches
+      </button>
+      <div id="switches">
+        <label><input type="checkbox" id="less" /> Reduced motion</label>
+        <label><input type="checkbox" id="slow" /> Five times slower</label>
+        <label><input type="checkbox" id="frames" /> Show how the frames come</label>
+        <button type="button" id="forget">Forget the frames so far</button>
+      </div>
+    </aside>
+
+    <script type="module" src="./main.js"></script>
+  </body>
+</html>

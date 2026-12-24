@@ -1,0 +1,99 @@
+{
+  "follow": [
+    "piece-2",
+    "letter-g",
+    "letter-k",
+    "card-0",
+    "card-1",
+    "knob",
+    "flame-0",
+    "row-0",
+    "row-1"
+  ],
+  "settle": 2500,
+  "holdScroll": 1,
+  "holdMs": 1000000,
+  "bursts": [
+    [
+      {
+        "drag": "#piece-2",
+        "by": [90, 40],
+        "ms": 120
+      },
+      {
+        "drag": "#piece-2",
+        "by": [-160, -60],
+        "ms": 120,
+        "after": 200
+      }
+    ],
+    [
+      {
+        "drag": "#piece-2",
+        "by": [60, -80],
+        "ms": 120,
+        "pointer": "touch"
+      }
+    ],
+    [
+      {
+        "scroll": 0.3333,
+        "ms": 600
+      },
+      {
+        "drag": "#deck",
+        "by": [-160, 4],
+        "ms": 120,
+        "pointer": "touch",
+        "after": 100
+      },
+      {
+        "click": "#next",
+        "after": 100
+      }
+    ],
+    [
+      {
+        "scroll": 0.6667,
+        "ms": 600
+      },
+      {
+        "drag": "#knob",
+        "by": [70, 70],
+        "ms": 120,
+        "after": 100
+      },
+      {
+        "click": "[data-heat='0']",
+        "after": 900
+      }
+    ],
+    [
+      {
+        "scroll": 1,
+        "ms": 600
+      },
+      {
+        "drag": "#row-0",
+        "by": [0, 160],
+        "ms": 300,
+        "hold": 300,
+        "pointer": "touch",
+        "after": 100
+      }
+    ],
+    [
+      {
+        "click": "#row-3"
+      },
+      {
+        "key": "ArrowUp",
+        "after": 50
+      },
+      {
+        "key": "ArrowUp",
+        "after": 120
+      }
+    ]
+  ]
+}
