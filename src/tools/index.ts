@@ -1,7 +1,9 @@
 export { record, replay } from "./replay.ts";
 export type { Recording, ReplayOptions } from "./replay.ts";
-export { checkMotion, parseMotionScript } from "./motion.ts";
-export type { MotionReport, MotionScript } from "./motion.ts";
+export { checkMotion } from "./motion.ts";
+export type { MotionReport } from "./motion.ts";
+export { parseMotionScript } from "./motion-script.ts";
+export type { MotionScript } from "./motion-script.ts";
 export {
   checkPage,
   checkPageSizes,

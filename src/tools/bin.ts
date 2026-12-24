@@ -11,7 +11,8 @@ import {
   replayPageSizes,
 } from "./commands.ts";
 import { closestNames, docEntries, docEntriesFor } from "./docs.ts";
-import { checkMotion, parseMotionScript } from "./motion.ts";
+import { checkMotion } from "./motion.ts";
+import { parseMotionScript } from "./motion-script.ts";
 import type { Viewport } from "./page.ts";
 import { checkSkills, installSkills } from "./skills.ts";
 

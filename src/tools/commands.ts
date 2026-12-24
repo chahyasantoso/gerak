@@ -31,7 +31,7 @@ import { findingOf, rounded, type Finding, type Pass } from "./finding.ts";
 import { spanCosts, type SpanCost } from "./frames.ts";
 import { heldOverTextIn } from "./held.ts";
 import { jumpsIn } from "./jumps.ts";
-import { buildMotionJumpSteps, formatNumber, groupsInPoses } from "./motion.ts";
+import { buildMotionJumpSteps, formatNumber, groupsInPoses } from "./motion-findings.ts";
 import { travellingIn } from "./still.ts";
 import { serve, type Served } from "./serve.ts";
 import { StallError } from "./stall.ts";

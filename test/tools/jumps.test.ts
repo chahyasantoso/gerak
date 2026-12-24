@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { jumpsIn } from "../../src/tools/jumps.ts";
-import { buildMotionJumpSteps } from "../../src/tools/motion.ts";
+import { buildMotionJumpSteps } from "../../src/tools/motion-findings.ts";
 import { type Frame, jumps } from "../../src/tools/page.ts";
 
 const FRAME = 1000 / 60;

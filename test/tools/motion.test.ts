@@ -4,7 +4,7 @@ import { describe, expect, it } from "vitest";
 import type { Pose } from "../../src/core/index.ts";
 import { checkMotion, type MotionReport, parseMotionScript } from "../../src/tools/index.ts";
 import { jumpsIn } from "../../src/tools/jumps.ts";
-import { buildMotionJumpSteps } from "../../src/tools/motion.ts";
+import { buildMotionJumpSteps } from "../../src/tools/motion-findings.ts";
 
 const run = (name: string, script: unknown): Promise<MotionReport> =>
   checkMotion(resolve("test/tools/motion", name), parseMotionScript(JSON.stringify(script)));
