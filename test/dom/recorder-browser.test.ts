@@ -27,6 +27,7 @@ const PAGE = `<!doctype html>
         report: () => recorder.report(),
         clear: () => recorder.clear(),
         stop: () => recorder.stop(),
+        start: () => recorder.start(),
         show: () => { window.hide = showFrames(recorder); },
       };
     </script>
@@ -105,7 +106,7 @@ describe("E117: createFrameRecorder", () => {
     expect(await box.count()).toBe(0);
   });
 
-  it("leaves the clock running once it is stopped", async () => {
+  it("leaves the clock running once it is stopped, and notes again once it is started", async () => {
     await run("api.stop()");
     await run("api.move(100)");
     await page.waitForTimeout(400);
@@ -113,5 +114,9 @@ describe("E117: createFrameRecorder", () => {
       "translate(200px, 0px)",
     );
     expect(await run("api.report().parts")).toEqual([]);
+    await run("api.start()");
+    await run("api.move(300)");
+    await page.waitForTimeout(500);
+    expect(await run("api.report().parts[0].frames")).toBeGreaterThan(3);
   });
 });

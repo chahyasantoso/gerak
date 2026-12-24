@@ -21,6 +21,8 @@ export interface FrameRecorder {
   clear(): void;
   /** Stops noting; the clock goes on as the one it was made from. */
   stop(): void;
+  /** Notes again after a `stop`. A recorder notes from when it is made. */
+  start(): void;
 }
 
 const LONG_FRAME = "long-animation-frame";
@@ -78,7 +80,8 @@ export function createFrameRecorder(
   const drawn = new Map<number, number>();
   let beforeLast: number | undefined;
   let last: number | undefined;
-  let stopped = false;
+  /** What ends the noting; undefined while it is stopped. */
+  let end: (() => void) | undefined;
 
   /** What draws in a frame may run after this, so each frame looks at the one before it. */
   const look = (): void => {
@@ -90,10 +93,25 @@ export function createFrameRecorder(
     }
     beforeLast = last;
     last = frameTime();
-    frame = requestAnimationFrame(look);
   };
-  let frame = requestAnimationFrame(look);
-  const stopLong = onLongFrames((one) => long.push(one));
+
+  const start = (): void => {
+    if (end !== undefined) return;
+    const step = (): void => {
+      look();
+      frame = requestAnimationFrame(step);
+    };
+    let frame = requestAnimationFrame(step);
+    const stopLong = onLongFrames((one) => long.push(one));
+    end = () => {
+      cancelAnimationFrame(frame);
+      stopLong();
+      drawn.clear();
+      beforeLast = undefined;
+      last = undefined;
+    };
+  };
+  start();
 
   const noting = (tick: () => void) => (): void => {
     const from = performance.now();
@@ -109,7 +127,7 @@ export function createFrameRecorder(
     clock: {
       now: () => clock.now(),
       schedule: (tick) => {
-        clock.schedule(stopped ? tick : noting(tick));
+        clock.schedule(end === undefined ? tick : noting(tick));
       },
     },
     report: () => reportFrames(gaps, long),
@@ -117,11 +135,10 @@ export function createFrameRecorder(
       gaps = [];
       long = [];
     },
+    start,
     stop: () => {
-      stopped = true;
-      cancelAnimationFrame(frame);
-      stopLong();
-      drawn.clear();
+      end?.();
+      end = undefined;
     },
   };
 }
