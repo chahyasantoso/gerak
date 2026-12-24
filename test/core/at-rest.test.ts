@@ -57,7 +57,12 @@ function play(seed: number, until: number, awake: boolean): Played {
   scrubbed.run(slide, { to: { x: 100 }, ms: 100 }, { time: soft });
   const paused = engine.element({ name: "paused" }, REST);
   paused.run(slide, { to: { y: 80 }, ms: 700 }, { time });
-  const all: readonly Element<Node>[] = [...cards, shadow, tail, sum, scrubbed, paused];
+  const crowd = engine.group();
+  const word = engine.deriveAll([{ name: "a" }, { name: "b" }], [crowd, sum], (poses, at) => {
+    const width = poses.reduce((wide, pose) => wide + Math.abs(pose.x ?? 0), 0);
+    return [{ x: width }, { x: (at.x ?? 0) - width }];
+  });
+  const all: readonly Element<Node>[] = [...cards, shadow, tail, sum, scrubbed, paused, ...word];
   for (const element of all) {
     element.lane("poked", { mode: "add", weight: poke });
     element.lane("extra", { mode: "add", weight: soft });
@@ -75,6 +80,8 @@ function play(seed: number, until: number, awake: boolean): Played {
     () => (runs.length > 0 ? pick(runs).stop() : undefined),
     () => progress.set(next() * 100),
     () => (next() < 0.5 ? time.pause() : time.resume()),
+    () => crowd.join(pick([...cards, tail])),
+    () => crowd.leave(pick([...cards, tail])),
     () => pick(all).cut(),
     () => engine.reduceMotion(next() < 0.3),
     () => (next() < 0.2 ? pick(cards).remove() : undefined),

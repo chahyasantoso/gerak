@@ -27,30 +27,34 @@ import {
 import type {
   Bound,
   Call,
+  DeriveInput,
   Element,
   Engine,
   EngineOptions,
+  Group,
   LaneOptions,
   Move,
   PausableTime,
   PausableTimeOptions,
   Pose,
+  PosesOf,
   ReleaseOptions,
   RemoveNowOptions,
   RemoveOptions,
   Run,
   RunInfo,
-  Start,
   RunOptions,
   SetOptions,
   Signal,
   SmoothOptions,
+  Start,
   StopOptions,
   Value,
   Weight,
   World,
 } from "./types.ts";
-import { restsAfter, restsFrom } from "./rests.ts";
+import { derived, onNewPoses, posesOf, samePose, type InputPose } from "./derived.ts";
+import { restsFrom } from "./rests.ts";
 import { createStarts } from "./starts.ts";
 import {
   createPausableState,
@@ -129,53 +133,17 @@ function isExit<P>(
   return typeof args[0] === "function";
 }
 
-interface DerivedParams<N> {
-  readonly inputs: readonly Element<N>[];
-  readonly fn: (...poses: Pose[]) => Pose;
-}
-
-function derived<N>(t: number, start: Start, params: DerivedParams<N>, world: World): Pose {
-  return params.fn(...params.inputs.map((input) => world.poseOf(input, start.at + t)));
-}
-restsAfter<DerivedParams<unknown>>(derived, () => 0);
-
-/** `fn`, called again only when a pose it takes differs from the last call's. */
-function onNewPoses(fn: (...poses: Pose[]) => Pose): (...poses: Pose[]) => Pose {
-  let last: { readonly poses: readonly Pose[]; readonly out: Pose } | undefined;
-  return (...poses) => {
-    const known = last;
-    if (known !== undefined && poses.every((pose, i) => samePose(pose, known.poses[i] ?? {})))
-      return known.out;
-    const out = fn(...poses.map((pose) => ({ ...pose })));
-    last = { poses, out };
-    return out;
-  };
-}
-
-/** Input element ids when `move` is the engine's derived move, else `undefined`. */
-export function derivedInputs(move: unknown, params: unknown): readonly number[] | undefined {
-  if (move !== derived || typeof params !== "object" || params === null) return undefined;
-  const inputs: unknown = Reflect.get(params, "inputs");
-  if (!Array.isArray(inputs)) return undefined;
-  const ids: number[] = [];
-  for (const item of inputs) {
-    if (typeof item !== "object" || item === null) continue;
-    const id: unknown = Reflect.get(item, "id");
-    if (typeof id === "number") ids.push(id);
-  }
-  return ids;
-}
-
-function samePose(a: Pose, b: Pose): boolean {
-  const names = Object.keys(a);
-  if (names.length !== Object.keys(b).length) return false;
-  return names.every((name) => a[name] === b[name]);
+/** A group's members, by their state, in the order they joined, and the elements derived from it. */
+interface GroupState<N> {
+  readonly members: Map<ElementState<N>, Element<N>>;
+  readonly derived: Set<ElementState<N>>;
 }
 
 export function createEngine<N>(options: EngineOptions<N>): Engine<N> {
   const { clock, writer } = options;
   const elements = new Set<ElementState<N>>();
   const ownHandles = new WeakSet<Element<N>>();
+  const ownGroups = new WeakSet<Group<N>>();
   const pendingCuts = new Set<ElementState<N>>();
   /** Elements with a segment that may not have learned yet, by the time it starts. */
   const starts = createStarts<ElementState<N>>();
@@ -185,6 +153,7 @@ export function createEngine<N>(options: EngineOptions<N>): Engine<N> {
   const byId = new Map<number, ElementState<N>>();
   /** For each element, the elements derived from it. */
   const derivedFrom = new Map<ElementState<N>, Set<ElementState<N>>>();
+  const groups = new Map<number, GroupState<N>>();
   const reading = new Set<number>();
   /** The last pose `world.poseOf` composed for each element, until a run, lane or value changes. */
   const read = new Map<ElementState<N>, { readonly time: number; readonly pose: Pose }>();
@@ -212,12 +181,20 @@ export function createEngine<N>(options: EngineOptions<N>): Engine<N> {
       }
     },
   };
+  /** The elements in `group` now. Every start before a call is learned before it, so no earlier members are asked for. */
+  const membersOf = (group: { readonly id: number }): readonly Element<N>[] => {
+    const state = groups.get(group.id);
+    if (state === undefined)
+      throw new RangeError(`gerak: group ${group.id} is not in this engine's page`);
+    return [...state.members.values()];
+  };
   const listeners = new Set<(call: Call<N>) => void>();
   const values = new WeakMap<Signal, ValueState>();
   let ids = 0;
   let seq = 0;
   let scheduled = false;
   let dirty = false;
+  let disposed = false;
   let failed: RunState<N> | undefined;
   let reduced = false;
   /** The still segments and releases a draw has shown, once reduced motion has been on. */
@@ -258,7 +235,7 @@ export function createEngine<N>(options: EngineOptions<N>): Engine<N> {
   };
 
   const schedule = (): void => {
-    if (scheduled) return;
+    if (scheduled || disposed) return;
     scheduled = true;
     clock.schedule(tick);
   };
@@ -346,6 +323,8 @@ export function createEngine<N>(options: EngineOptions<N>): Engine<N> {
       if (seen.has(next)) continue;
       seen.add(next);
       waiting.push(...(derivedFrom.get(next) ?? []));
+      for (const group of groups.values())
+        if (group.members.has(next)) waiting.push(...group.derived);
     }
     return seen;
   };
@@ -366,6 +345,10 @@ export function createEngine<N>(options: EngineOptions<N>): Engine<N> {
     uses.delete(element);
     derivedFrom.delete(element);
     for (const dependents of derivedFrom.values()) dependents.delete(element);
+    for (const group of groups.values()) {
+      group.members.delete(element);
+      group.derived.delete(element);
+    }
     byId.delete(element.id);
     read.delete(element);
     writer.detach(element.node);
@@ -435,6 +418,20 @@ export function createEngine<N>(options: EngineOptions<N>): Engine<N> {
         }
       }
     }
+  };
+
+  /** Makes a call's change at now, which returns the elements it changed. A move that throws on the way loses its
+   * run, and the first such error is thrown once the change is made. */
+  const changing = (now: number, change: () => Iterable<ElementState<N>>): void => {
+    let caught: { readonly error: unknown } | undefined;
+    const onError = (error: unknown): void => {
+      caught ??= { error };
+    };
+    recover(now, settleBefore, onError);
+    const changed = recover(now, change, onError);
+    recover(now, () => relearn(now, changed), onError);
+    schedule();
+    if (caught !== undefined) throw caught.error;
   };
 
   const watchedAt = (source: Watched, now: number): number => {
@@ -581,6 +578,7 @@ export function createEngine<N>(options: EngineOptions<N>): Engine<N> {
   };
 
   function draw(): void {
+    if (disposed) return;
     failed = undefined;
     read.clear();
     const now = clock.now();
@@ -702,6 +700,10 @@ export function createEngine<N>(options: EngineOptions<N>): Engine<N> {
         }
         run.reads = true;
         return world.poseOf(other, time);
+      },
+      membersOf: (group) => {
+        run.reads = true;
+        return membersOf(group);
       },
       get reduced() {
         return reduced && !run.plays;
@@ -1000,31 +1002,110 @@ export function createEngine<N>(options: EngineOptions<N>): Engine<N> {
     return handle;
   };
 
-  const derive = (
-    node: N,
-    inputs: readonly Element<N>[],
-    fn: (...poses: Pose[]) => Pose,
-  ): Element<N> => {
+  const checkInputs = (inputs: readonly DeriveInput<N>[]): void => {
     if (inputs.length === 0)
       throw new RangeError("gerak: derive requires at least one input element");
     for (const input of inputs) {
-      if (!ownHandles.has(input))
+      const own = "join" in input ? ownGroups.has(input) : ownHandles.has(input);
+      if (!own)
         throw new RangeError(`gerak: derive input ${input.id} is not an element of this engine`);
     }
+  };
+
+  /** An element whose pose is `fn` of the inputs' poses. */
+  const deriveOne = (
+    node: N,
+    inputs: readonly DeriveInput<N>[],
+    fn: (...poses: InputPose[]) => Pose,
+  ): Element<N> => {
     const now = clock.now();
-    const initialPoses = inputs.map((input) => world.poseOf(input, now));
-    const handle = element(node, fn(...initialPoses));
-    handle.run(derived, { inputs: [...inputs], fn: onNewPoses(fn) });
+    const rest = fn(...posesOf(inputs, (input) => world.poseOf(input, now), membersOf));
+    const handle = element(node, rest);
+    handle.run(derived, { inputs: [...inputs], fn });
     const state = byId.get(handle.id);
-    if (state !== undefined) {
-      for (const input of inputs) {
-        const inputState = byId.get(input.id);
-        if (inputState === undefined) continue;
-        const dependents = derivedFrom.get(inputState) ?? new Set<ElementState<N>>();
-        dependents.add(state);
-        derivedFrom.set(inputState, dependents);
+    if (state === undefined) return handle;
+    for (const input of inputs) {
+      if ("join" in input) {
+        groups.get(input.id)?.derived.add(state);
+        continue;
       }
+      const inputState = byId.get(input.id);
+      if (inputState === undefined) continue;
+      const dependents = derivedFrom.get(inputState) ?? new Set<ElementState<N>>();
+      dependents.add(state);
+      derivedFrom.set(inputState, dependents);
     }
+    return handle;
+  };
+
+  function derive<const I extends readonly DeriveInput<N>[]>(
+    node: N,
+    inputs: I,
+    fn: (...poses: PosesOf<I>) => Pose,
+  ): Element<N>;
+  function derive(
+    node: N,
+    inputs: readonly DeriveInput<N>[],
+    fn: (...poses: InputPose[]) => Pose,
+  ): Element<N> {
+    checkInputs(inputs);
+    return deriveOne(node, inputs, onNewPoses(fn));
+  }
+
+  function deriveAll<const I extends readonly DeriveInput<N>[]>(
+    nodes: readonly N[],
+    inputs: I,
+    fn: (...poses: PosesOf<I>) => readonly Pose[],
+  ): readonly Element<N>[];
+  function deriveAll(
+    nodes: readonly N[],
+    inputs: readonly DeriveInput<N>[],
+    fn: (...poses: InputPose[]) => readonly Pose[],
+  ): readonly Element<N>[] {
+    checkInputs(inputs);
+    const all = onNewPoses(fn);
+    return nodes.map((node, i) =>
+      deriveOne(node, inputs, (...poses) => {
+        const made = all(...poses);
+        const pose = made[i];
+        if (pose === undefined || made.length !== nodes.length)
+          throw new RangeError(
+            `gerak: deriveAll must return a pose for each of its ${nodes.length} nodes, got ${made.length}`,
+          );
+        return pose;
+      }),
+    );
+  }
+
+  const group = (): Group<N> => {
+    const state: GroupState<N> = { members: new Map(), derived: new Set() };
+    const id = ids++;
+    const change = (kind: "join" | "leave", handle: Element<N>): void => {
+      if (!ownHandles.has(handle))
+        throw new RangeError(`gerak: ${handle.id} is not an element of this engine`);
+      failed = undefined;
+      const now = clock.now();
+      emit({ kind, time: now, group: id, element: handle.id });
+      const member = byId.get(handle.id);
+      if (member === undefined || state.members.has(member) === (kind === "join")) return;
+      changing(now, () => {
+        if (kind === "join") state.members.set(member, handle);
+        else state.members.delete(member);
+        return state.derived;
+      });
+    };
+    const handle: Group<N> = {
+      id,
+      join: (member) => {
+        change("join", member);
+      },
+      leave: (member) => {
+        change("leave", member);
+      },
+    };
+    groups.set(id, state);
+    ownGroups.add(handle);
+    emit({ kind: "group", time: clock.now(), group: id });
     return handle;
   };
 
@@ -1041,6 +1122,7 @@ export function createEngine<N>(options: EngineOptions<N>): Engine<N> {
         failed = undefined;
         const jump = setOptions?.jump === true;
         const now = clock.now();
+        if (disposed) return;
         emit({ kind: "set", time: now, value: state.id, n, jump });
         let caught: { readonly error: unknown } | undefined;
         const onError = (error: unknown): void => {
@@ -1122,15 +1204,10 @@ export function createEngine<N>(options: EngineOptions<N>): Engine<N> {
       const now = clock.now();
       if (settling(state, now) === on) return;
       emit({ kind: on ? "resume" : "pause", time: now, value: state.id });
-      let caught: { readonly error: unknown } | undefined;
-      const onError = (error: unknown): void => {
-        caught ??= { error };
-      };
-      recover(now, settleBefore, onError);
-      setRunning(state, now, on, now - 200);
-      recover(now, () => relearn(now, users.get(state) ?? []), onError);
-      schedule();
-      if (caught !== undefined) throw caught.error;
+      changing(now, () => {
+        setRunning(state, now, on, now - 200);
+        return users.get(state) ?? [];
+      });
     };
     const handle: PausableTime = {
       get current() {
@@ -1155,20 +1232,21 @@ export function createEngine<N>(options: EngineOptions<N>): Engine<N> {
     failed = undefined;
     const now = clock.now();
     emit({ kind: "reduceMotion", time: now, on });
-    let caught: { readonly error: unknown } | undefined;
-    const onError = (error: unknown): void => {
-      caught ??= { error };
-    };
-    recover(now, settleBefore, onError);
-    reduced = on;
-    drawnLeaps ??= new WeakSet();
-    const still = (): void => {
+    changing(now, () => {
+      reduced = on;
+      drawnLeaps ??= new WeakSet();
       for (const element of elements) reduceElement(element, on, now);
-    };
-    recover(now, still, onError);
-    recover(now, () => relearn(now), onError);
-    schedule();
-    if (caught !== undefined) throw caught.error;
+      return elements;
+    });
+  };
+
+  const dispose = (): void => {
+    disposed = true;
+    for (const element of elements) byId.delete(element.id);
+    elements.clear();
+    groups.clear();
+    watchers.clear();
+    listeners.clear();
   };
 
   return {
@@ -1176,6 +1254,9 @@ export function createEngine<N>(options: EngineOptions<N>): Engine<N> {
     reduceMotion,
     element,
     derive,
+    deriveAll,
+    group,
+    dispose,
     value,
     smooth,
     draw,

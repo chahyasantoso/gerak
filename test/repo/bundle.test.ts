@@ -1,11 +1,13 @@
-import { readFileSync } from "node:fs";
+import { readFileSync, statSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
+import { buildSync } from "esbuild";
 import ts from "typescript";
 import { describe, expect, it } from "vitest";
 
 const ROOT = fileURLToPath(new URL("../../", import.meta.url));
 const BUNDLE = join(ROOT, "dist", "gerak.browser.js");
+const SMALL = join(ROOT, "dist", "gerak.browser.min.js");
 
 function externalSpecifiers(file: string): string[] {
   const source = ts.createSourceFile(
@@ -55,5 +57,33 @@ describe("E31: dist/gerak.browser.js", () => {
     const actual = Object.keys(bundle).sort();
 
     expect(actual).toEqual(expected);
+  });
+
+  it("comes minified too, with the same exports", async () => {
+    const [full, small] = await Promise.all([
+      import(pathToFileURL(BUNDLE).href),
+      import(pathToFileURL(SMALL).href),
+    ]);
+    expect(Object.keys(small).sort()).toEqual(Object.keys(full).sort());
+    expect(statSync(SMALL).size).toBeLessThan(statSync(BUNDLE).size / 1.8);
+  });
+});
+
+describe("a page with a bundler", () => {
+  it("leaves out the modules it does not use, and keeps what a move says of itself", () => {
+    const { outputFiles } = buildSync({
+      stdin: {
+        contents: `import { createEngine } from "gerak"; import { follow } from "gerak/moves"; console.log(createEngine, follow);`,
+        resolveDir: ROOT,
+      },
+      bundle: true,
+      format: "esm",
+      write: false,
+    });
+    const text = outputFiles[0]?.text ?? "";
+    expect(text).toContain("restsAfter(follow");
+    expect(text).not.toContain("function rubberBand");
+    expect(text).not.toContain("function keyframes");
+    expect(text).not.toContain("var keyframes");
   });
 });

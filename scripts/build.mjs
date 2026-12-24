@@ -7,7 +7,7 @@ import { buildSync } from "esbuild";
 const root = fileURLToPath(new URL("..", import.meta.url));
 const tsc = createRequire(import.meta.url).resolve("typescript/bin/tsc");
 
-/** Empties dist/, compiles src/ with declarations, and bundles the browser entry. */
+/** Empties dist/, compiles src/ with declarations, and bundles the browser entry, as it is and minified. */
 export function build(log = console.log) {
   rmSync(`${root}dist`, { recursive: true, force: true });
   const run = spawnSync(process.execPath, [tsc, "-p", `${root}tsconfig.build.json`], {
@@ -20,13 +20,14 @@ export function build(log = console.log) {
     return 1;
   }
   try {
-    buildSync({
-      entryPoints: [`${root}src/browser.ts`],
-      outfile: `${root}dist/gerak.browser.js`,
-      bundle: true,
-      format: "esm",
-      minify: false,
-    });
+    for (const minify of [false, true])
+      buildSync({
+        entryPoints: [`${root}src/browser.ts`],
+        outfile: `${root}dist/gerak.browser${minify ? ".min" : ""}.js`,
+        bundle: true,
+        format: "esm",
+        minify,
+      });
   } catch (error) {
     log("FAIL build");
     log(error instanceof Error ? error.message : String(error));

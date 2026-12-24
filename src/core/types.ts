@@ -18,6 +18,8 @@ export type Move<P> = (t: number, start: Start, params: P, world: World) => Pose
 export interface World {
   /** The pose `element` shows at clock time `time`. Throws for a time older than the engine keeps. */
   poseOf(element: { readonly id: number }, time: number): Pose;
+  /** The elements in `group` now, in the order they joined. */
+  membersOf?(group: { readonly id: number }): readonly { readonly id: number }[];
   /** Whether the page shows reduced motion now. The engine stills a run by itself; only a move that reads other
    * elements, which it leaves alone, needs to ask. */
   readonly reduced?: boolean;
@@ -154,13 +156,45 @@ export interface EngineOptions<N> {
   readonly writer: Writer<N>;
 }
 
+/** A set of elements that others derive from while members join and leave. */
+export interface Group<N> {
+  readonly id: number;
+  /** Takes `element` in from now on; does nothing when it is in. */
+  join(element: Element<N>): void;
+  /** Lets `element` out from now on; does nothing when it is not in. One that is removed leaves by itself. */
+  leave(element: Element<N>): void;
+}
+
+/** What an element derives from: another element, or a group. */
+export type DeriveInput<N> = Element<N> | Group<N>;
+
+/** What a derive's function takes: for an element its pose, for a group its members' poses in the order they joined. */
+export type PosesOf<I extends readonly unknown[]> = {
+  [K in keyof I]: I[K] extends { readonly join: unknown } ? readonly Pose[] : Pose;
+};
+
 export interface Engine<N> {
   element(node: N, rest: Pose): Element<N>;
   /**
    * Makes an element whose pose in each tick is `fn` of `inputs`' poses in that same tick.
    * `fn` must return the same keys every time, as a move must.
    */
-  derive(node: N, inputs: readonly Element<N>[], fn: (...poses: Pose[]) => Pose): Element<N>;
+  derive<const I extends readonly DeriveInput<N>[]>(
+    node: N,
+    inputs: I,
+    fn: (...poses: PosesOf<I>) => Pose,
+  ): Element<N>;
+  /**
+   * Makes an element of each node, whose poses `fn` works out together, once a frame, in the order of `nodes`: for
+   * what is laid out as one, such as the letters of a word. `fn` must return a pose for each node.
+   */
+  deriveAll<const I extends readonly DeriveInput<N>[]>(
+    nodes: readonly N[],
+    inputs: I,
+    fn: (...poses: PosesOf<I>) => readonly Pose[],
+  ): readonly Element<N>[];
+  /** Makes an empty group, to `derive` from. */
+  group(): Group<N>;
   value(initial: number): Value;
   smooth(source: Value, options?: SmoothOptions): Signal;
   draw(): void;
@@ -187,6 +221,11 @@ export interface Engine<N> {
    */
   reduceMotion(on: boolean): void;
   onCall(listener: (call: Call<N>) => void): () => void;
+  /**
+   * Ends the engine for good, for a page that goes away: it asks for no frame and writes nothing more, and calls on it
+   * do nothing. The nodes stay as they are, and the writer is yours to dispose after it.
+   */
+  dispose(): void;
 }
 
 /** A move with its params, handed to a caller that works for any params type. */
@@ -288,5 +327,12 @@ export type Call<N> =
       readonly running: boolean;
     }
   | { readonly kind: "reduceMotion"; readonly time: number; readonly on: boolean }
+  | { readonly kind: "group"; readonly time: number; readonly group: number }
+  | {
+      readonly kind: "join" | "leave";
+      readonly time: number;
+      readonly group: number;
+      readonly element: number;
+    }
   | { readonly kind: "pause"; readonly time: number; readonly value: number }
   | { readonly kind: "resume"; readonly time: number; readonly value: number };

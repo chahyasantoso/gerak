@@ -3,6 +3,7 @@ import {
   type Call,
   type Element,
   type Engine,
+  type Group,
   type LaneOptions,
   type ManualClock,
   type PausableTime,
@@ -52,6 +53,7 @@ export function replay<N>(calls: readonly Call<N>[], options: ReplayOptions<N>):
   const runs = new Map<number, Run<unknown>>();
   const values = new Map<number, Value>();
   const signals = new Map<number, Signal>();
+  const groups = new Map<number, Group<N>>();
   const pausables = new Map<number, PausableTime>();
 
   const apply = (call: Call<N>): void => {
@@ -146,6 +148,15 @@ export function replay<N>(calls: readonly Call<N>[], options: ReplayOptions<N>):
       }
       case "reduceMotion":
         engine.reduceMotion(call.on);
+        break;
+      case "group":
+        groups.set(call.group, engine.group());
+        break;
+      case "join":
+        known(groups, call.group, "group").join(known(elements, call.element, "element"));
+        break;
+      case "leave":
+        known(groups, call.group, "group").leave(known(elements, call.element, "element"));
         break;
       case "pause":
         known(pausables, call.value, "pausable time").pause();

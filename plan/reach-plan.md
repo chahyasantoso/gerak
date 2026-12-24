@@ -107,8 +107,8 @@ without a browser.
 
 ## Status
 
-- [ ] R1: hands; E113, E114, E115.
-- [ ] R2: reduced motion; E116.
+- [x] R1: hands; E113, E114, E115.
+- [x] R2: reduced motion; E116.
 - [ ] R3: phones; E117, E118.
-- [ ] R4: big pages; E119, E120, E121.
-- [ ] R5: checks; E122.
+- [x] R4: big pages; E119, E120, E121.
+- [x] R5: checks; E122.

@@ -20,9 +20,15 @@ project. npm links the folder, so `npx gerak` runs and a module's `gerak/moves` 
 `"type": "module"` in the project's `package.json` (or use `.mjs`).
 
 **Without a bundler:** map `"gerak"`, `"gerak/moves"`, `"gerak/dom"` and `"gerak/rig"` to `dist/gerak.browser.js` (exported as `gerak/browser`) in a `<script type="importmap">`.
+`dist/gerak.browser.min.js` (`gerak/browser.min`) is the same file made small for a live page. With a bundler, a page
+gets only the modules it uses.
 
-- `createEngine({ clock, writer })` from `gerak` creates an engine (one per page) with `element`, `derive`, `value`,
-  `smooth`, `watch`, `cross`, `time`, `pausableTime`, `reduceMotion`, `motionReduced`, `draw` and `onCall`.
+- `createEngine({ clock, writer })` from `gerak` creates an engine (one per page) with `element`, `derive`, `deriveAll`,
+  `group`, `value`, `smooth`, `watch`, `cross`, `time`, `pausableTime`, `reduceMotion`, `motionReduced`, `draw`,
+  `onCall` and `dispose`.
+- `engine.dispose()` ends the engine for good, for a page or a part of one that goes away: it asks for no frame and
+  writes nothing more, and every call on it does nothing. The nodes stay as they are. Dispose the writer after it
+  (`writer.dispose()`), which is yours, and stop what the page itself listens to.
 - `createFrameClock()` from `gerak/dom` returns a `Clock` on `performance.now()`'s time that ticks with
   `requestAnimationFrame`. In a tick `now()` is the frame's own time, however late the callback runs, so motion steps
   evenly. Between two frames of a motion it stays at the last frame's time. With no frame asked for, or 100 ms after
@@ -314,6 +320,25 @@ rethrown. Returns a function that stops it.
   runs on the derived element go in their own lanes. Empty `inputs` or an input from another engine throws a
   `RangeError`; a loop through another run (such as an input following the derived element) throws the engine's loop
   error. Remove a derived element before its inputs.
+- `deriveAll(nodes, inputs, fn)` (on `engine`): makes an element of each node, whose poses `fn(...poses)` returns
+  together, in the order of `nodes`; it returns the elements in that order. Use it for what is laid out as one, such as
+  the letters of a word or the cards of a fan: `fn` runs once a frame for all of them, where a `derive` for each would
+  work the whole word out again for every letter. Everything said of `derive`'s `fn` holds; another number of poses
+  than nodes throws a `RangeError`.
+  ```js
+  engine.deriveAll(letters, [page, finger], (p, f) => layOut(word, p.width, f.x)); // one pose for each letter
+  ```
+- `group()` (on `engine`): makes an empty set of elements to derive from while members come and go, such as the pieces
+  a visitor has picked. It is an input like an element (`derive(node, [page, pieces], fn)`), and `fn` gets the poses of
+  its members as one array, in the order they joined, empty when there are none. `group.join(element)` and
+  `group.leave(element)` show in the next frame; a removed element leaves by itself. A member that joins changes what
+  `fn` returns in one frame, so let it count for nothing where it joins (far away, or with a weight of its own that
+  starts at 0) to keep the motion smooth.
+  ```js
+  const pieces = engine.group();
+  engine.deriveAll(letters, [pieces], (at) => letters.map((_, i) => makeWay(homes[i], at)));
+  pieces.join(engine.element(node, { x: 0, y: 0 })); // made and picked long after the letters
+  ```
 
 `engine.time()` is a read-only value of the engine clock's time in ms (`speed` 1000), the same object on every call,
 for a uniform that runs with time; a manual clock moves it. It cannot be a run's `time` or a lane's `weight`: passing

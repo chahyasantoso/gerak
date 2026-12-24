@@ -10,7 +10,7 @@ import {
   type RunInfo,
   type Start,
 } from "../core/index.ts";
-import { derivedInputs } from "../core/engine.ts";
+import { derivedInputs } from "../core/derived.ts";
 import { gridOf } from "../moves/stepped.ts";
 import { isRecord, type MotionStep } from "./motion-script.ts";
 
@@ -241,6 +241,14 @@ export async function runPass(
       ...engine,
       element: (node, rest) => kept(node, engine.element(node, rest)),
       derive: (node, inputs, fn) => kept(node, engine.derive(node, inputs, fn)),
+      deriveAll: (nodes, inputs, fn) => {
+        const made = engine.deriveAll(nodes, inputs, fn);
+        nodes.forEach((node, i) => {
+          const one = made[i];
+          if (one !== undefined) kept(node, one);
+        });
+        return made;
+      },
     },
     node: (name, props) => {
       seenBaseNames.add(name);
