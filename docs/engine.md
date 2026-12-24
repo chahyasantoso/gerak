@@ -279,9 +279,23 @@ rethrown. Returns a function that stops it.
 
 - `derive(node, inputs, fn)` (on `engine`): makes an element whose pose in each tick is `fn(...poses)` of its `inputs`'
   poses in that same tick, with rest `fn` of their poses when made. `fn` must return the same keys every time, as a
-  move must, and read nothing but the poses it is given: it is called again only when one of them changed. A number
-  from elsewhere (a size, a scroll value) comes in as an input: an element whose pose carries it. A derived element
-  asks for no frames of its own, so the page sleeps while its inputs rest. It runs in `main`; other
+  move must.
+  **`fn` reads nothing but the poses it is given.** It is called again only when one of them changed, so if it also
+  reads a variable, the window size or the scroll, the element stays where it was after that changes, until an input
+  next moves. Nothing throws. Bring such a number in as an input: an element whose pose
+  carries it.
+  ```js
+  // Wrong: after a resize the badge stays where it was until the card moves.
+  engine.derive(badge, [card], (c) => ({ x: Math.min(c.x ?? 0, stage.clientWidth - 80) }));
+  // Right: the stage's element carries the width, so a resize moves the badge.
+  const width = engine.value(stage.clientWidth);
+  addEventListener("resize", () => width.set(stage.clientWidth));
+  const size = engine.element(stage);
+  size.run((t) => ({ width: t }), {}, { time: width });
+  engine.derive(badge, [card, size], (c, s) => ({ x: Math.min(c.x ?? 0, (s.width ?? 0) - 80) }));
+  ```
+  On the DOM writer `width` is only a CSS variable (`--width`) on the stage; it does not size it.
+  A derived element asks for no frames of its own, so the page sleeps while its inputs rest. It runs in `main`; other
   runs on the derived element go in their own lanes. Empty `inputs` or an input from another engine throws a
   `RangeError`; a loop through another run (such as an input following the derived element) throws the engine's loop
   error. Remove a derived element before its inputs.
