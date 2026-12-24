@@ -61,6 +61,19 @@ const PAGE = `<!doctype html>
         },
         pose: () => card.pose(),
         flags: () => ({ held: hand.held }),
+        // Pulls the mouse that is down 60 px to the right, and lets go "rest" ms after its last move.
+        flick: (rest) => {
+          const from = performance.now();
+          const send = (type, x, at) => {
+            performance.now = () => from + at;
+            document.body.dispatchEvent(
+              new PointerEvent(type, { pointerId: 1, clientX: x, clientY: 180, bubbles: true }),
+            );
+          };
+          for (let i = 1; i <= 3; i += 1) send("pointermove", 150 + i * 20, i * 16);
+          send("pointerup", 210, 48 + rest);
+          delete performance.now;
+        },
       };
       window.__ready = true;
     </script>
@@ -154,6 +167,18 @@ describe("E114: a mouse", () => {
 
     await page.mouse.click(150, 180);
     expect(await heard("free")).toEqual(["click"]);
+  });
+
+  it("is told where it is once more only when it rested before it let go", async () => {
+    const flick = async (rest: number) => {
+      await page.mouse.move(150, 180);
+      await page.mouse.down();
+      await call("flick", rest);
+      await page.mouse.up();
+      return heard("free");
+    };
+    expect(await flick(20)).toEqual(["grab mouse", "17,0", "37,0", "57,0", "drop"]);
+    expect(await flick(60)).toEqual(["grab mouse", "17,0", "37,0", "57,0", "57,0", "drop"]);
   });
 
   it("leaves a control inside the node alone", async () => {

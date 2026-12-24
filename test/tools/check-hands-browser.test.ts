@@ -1,5 +1,11 @@
 import { describe, expect, it } from "vitest";
-import { checkPage, parseScript, serve, type CheckReport } from "../../src/tools/index.ts";
+import {
+  checkPage,
+  parseScript,
+  replayPage,
+  serve,
+  type CheckReport,
+} from "../../src/tools/index.ts";
 import { launch, realSession } from "../../src/tools/page.ts";
 import { ROOT } from "./fixtures.ts";
 
@@ -35,7 +41,8 @@ describe("E122: a drag step moves the page as a person's pointer would", () => {
     expect(report.errors).toEqual([]);
     expect(report.jumps).toEqual([]);
     expect(xAt(report, "after", "card")).toBe(xAt(report, "before", "card"));
-    expect(xAt(report, "after", "strip")).toBe(xAt(report, "before", "strip") + 200);
+    // 87 px at 750 px a second glides on to 331, and the stop nearest to that is 400.
+    expect(xAt(report, "after", "strip")).toBe(xAt(report, "before", "strip") + 400);
   });
 
   it("shows the element under the pointer while it rests, and lets go of a slow drag at the nearest stop", async () => {
@@ -49,6 +56,17 @@ describe("E122: a drag step moves the page as a person's pointer would", () => {
     ]);
     expect(xAt(report, "let go", "strip") - xAt(report, "before", "strip")).toBeCloseTo(87, 0);
     expect(xAt(report, "after", "strip")).toBe(xAt(report, "before", "strip"));
+  });
+
+  it("throws as far at every frame rate, off the frames too", async () => {
+    const script = parseScript(
+      JSON.stringify({
+        ...track,
+        bursts: [[{ drag: "#card", by: [150, 0], ms: 110, after: 5 }]],
+        settle: 600,
+      }),
+    );
+    expect(await replayPage(ROOT, PAGE, script)).toMatchObject({ same: true, differences: [] });
   });
 
   it("presses a key", async () => {

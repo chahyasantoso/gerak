@@ -452,3 +452,30 @@ describe("a pass played in a thread of its own", () => {
     expect(report.errors).toEqual(["the slow pass stopped: its thread ended with code 3"]);
   });
 });
+
+describe("a gesture in a motion script", () => {
+  const throwIt = [
+    { call: "grab" },
+    { sweep: "move", from: 0, to: 120, ms: 100, after: 20 },
+    { call: "drop" },
+  ];
+
+  it("keeps a throw's speed in every pass, and may sweep from 0 again", async () => {
+    const bursts = [[{ gesture: throwIt }], [{ gesture: throwIt, after: 60 }]];
+    expect(await run("throw.mjs", { bursts })).toMatchObject({ clean: true, notes: [] });
+  });
+
+  it("as steps of their own, the slow pass rests before the drop, which lands elsewhere", async () => {
+    const report = await run("throw.mjs", { bursts: [throwIt], settle: 6000 });
+    expect(report.settledOff).toEqual([expect.stringContaining("card settled off on x")]);
+  });
+
+  it("throws on a gesture that has no steps, holds another gesture or has a key of a step", () => {
+    const parse = (entry: unknown) => () =>
+      parseMotionScript(JSON.stringify({ bursts: [[entry]] }));
+    expect(parse({ gesture: [] })).toThrow("bursts[0][0].gesture must be a list of steps");
+    expect(parse({ gesture: [{ gesture: throwIt }] })).toThrow("bursts[0][0].gesture[0] must have");
+    expect(parse({ gesture: throwIt, call: "grab" })).toThrow('only "gesture" and "after"');
+    expect(parse({ gesture: throwIt, after: -1 })).toThrow(TypeError);
+  });
+});

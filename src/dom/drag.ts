@@ -33,6 +33,8 @@ const HOLD = 200;
 const PULL = 3;
 /** px a finger may move and still be resting. */
 const RESTING = 8;
+/** ms with no word from a moving pointer after which it has stopped. */
+const STOPPED = 40;
 const CONTROLS = "input, textarea, select, [contenteditable]";
 const BUTTON = 0;
 
@@ -46,8 +48,10 @@ interface Pull {
   readonly at: number;
   readonly downX: number;
   readonly downY: number;
+  /** Where it was last heard of, and when. */
   x: number;
   y: number;
+  heardAt: number;
   /** Where it was when it picked up, once it has. */
   held: { readonly x: number; readonly y: number } | undefined;
 }
@@ -175,6 +179,7 @@ export function drag(node: DragNode, target: DragTarget, options: DragOptions = 
     if (pull === undefined || event.pointerId !== pull.id) return undefined;
     pull.x = event.clientX;
     pull.y = event.clientY;
+    pull.heardAt = performance.now();
     return pull;
   };
 
@@ -185,10 +190,12 @@ export function drag(node: DragNode, target: DragTarget, options: DragOptions = 
     move(current);
   };
   const onUp = (event: PointerEvent): void => {
+    const last = pull && { ...pull };
     const current = follow(event);
-    if (current === undefined) return;
-    // Told once more where it is, so a pointer that rested before it let go has lost its speed.
-    move(current);
+    if (last === undefined || current === undefined) return;
+    const moved = current.x !== last.x || current.y !== last.y;
+    // Told once more where it is after a rest, which takes its speed; with none it leaves at the speed it had.
+    if (moved || current.heardAt - last.heardAt > STOPPED) move(current);
     end(current, false);
   };
   const onCancel = (event: PointerEvent): void => {
@@ -199,14 +206,16 @@ export function drag(node: DragNode, target: DragTarget, options: DragOptions = 
     dragged = false;
     if (pull !== undefined || event.button !== BUTTON) return;
     if (event.target instanceof Element && event.target.closest(CONTROLS) !== null) return;
+    const at = performance.now();
     pull = {
       id: event.pointerId,
       pointer: pointerOf(event),
-      at: performance.now(),
+      at,
       downX: event.clientX,
       downY: event.clientY,
       x: event.clientX,
       y: event.clientY,
+      heardAt: at,
       held: undefined,
     };
     window.addEventListener("pointermove", onMove);

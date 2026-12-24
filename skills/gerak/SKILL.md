@@ -13,7 +13,8 @@ the export is tested and is what the checks understand.
 ## Workflow
 
 1. **Read the reference for the task** (table below), then look up each export it names with
-   `npx gerak docs <name>`. `npx gerak docs` with no name lists every name.
+   `npx gerak docs <name>`. `npx gerak docs` with no name lists every name; a section goes by its
+   heading, as `npx gerak docs "On a phone"`.
 2. **Put the motion in one module** that takes `{ engine, node }` and returns its inputs (the `Motion` type); it
    reads the time with `engine.time().current`.
    The page imports it and calls the inputs from its events with plain numbers. Keeping the motion apart from the

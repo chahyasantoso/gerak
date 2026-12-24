@@ -29,6 +29,8 @@ only for a page whose motion is not in a module.
   poses and each element's `element.runs()`. Make it play what a visitor does, in bursts, with the gaps a visitor leaves: the check compares a pass that
   waits for rest before each step with one that overlaps them, which is how a motion that ends somewhere different
   when hurried is found.
+- **A drag or a throw is one `gesture`:** `{ "gesture": [{ "call": "grab" }, { "sweep": "move", ... }, { "call": "drop" }] }`.
+  As steps of their own the slow pass would rest before the drop, and the throw would have no speed.
 - **Reduced motion:** `"reduced": true` in the module script (`--reduced` on the page check) plays it once more as a
   visitor who asked for less motion, and names what still moves by itself.
 - **Start a sweep where the last one ended.** One that starts elsewhere throws the page there; `notes` says so and the jumps

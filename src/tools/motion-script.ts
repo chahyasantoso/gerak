@@ -1,9 +1,9 @@
 /** ms a script waits at most for rest between two slow steps and at a burst's end, unless it says. */
 const DEFAULT_SETTLE = 3000;
 
-/** One script step, `after` ms after the step before: an input called once, an input swept every 1/60 s
+/** What a script step does, `after` ms after the step before: an input called once, an input swept every 1/60 s
  * from `from` to `to` over `ms`, or a probe of every pose. */
-export type MotionStep =
+type StepAction =
   | {
       readonly kind: "call";
       readonly call: string;
@@ -20,6 +20,11 @@ export type MotionStep =
       readonly after: number;
     }
   | { readonly kind: "probe"; readonly probe: string; readonly after: number };
+
+export type MotionStep = StepAction & {
+  /** Whether it goes on from the step before in one gesture, so that no pass waits between the two. */
+  readonly joined: boolean;
+};
 
 export interface ElementLimits {
   readonly position?: number;
@@ -49,15 +54,32 @@ function isFiniteNumber(value: unknown): value is number {
   return typeof value === "number" && Number.isFinite(value);
 }
 
-function parseStep(raw: unknown, burstIndex: number, stepIndex: number): MotionStep {
-  const where = `bursts[${burstIndex}][${stepIndex}]`;
+/** The steps of one entry of a burst: one, or those of a gesture. */
+function parseEntry(raw: unknown, where: string): MotionStep[] {
+  if (!isRecord(raw) || !("gesture" in raw)) return [{ ...parseStep(raw, where), joined: false }];
+  const { gesture, after = 0, ...rest } = raw;
+  if (!Array.isArray(gesture) || gesture.length === 0)
+    throw new TypeError(`${where}.gesture must be a list of steps`);
+  if (Object.keys(rest).length > 0)
+    throw new TypeError(`${where} must have only "gesture" and "after"`);
+  if (!isNonNegativeFinite(after))
+    throw new TypeError(`${where}.after must be a non-negative finite number`);
+  return gesture.map((item: unknown, i) => {
+    const step = parseStep(item, `${where}.gesture[${i}]`);
+    return i === 0
+      ? { ...step, after: step.after + after, joined: false }
+      : { ...step, joined: true };
+  });
+}
+
+function parseStep(raw: unknown, where: string): StepAction {
   if (!isRecord(raw)) throw new TypeError(`${where} must be an object`);
   const hasCall = "call" in raw;
   const hasSweep = "sweep" in raw;
   const hasProbe = "probe" in raw;
   const kinds = Number(hasCall) + Number(hasSweep) + Number(hasProbe);
   if (kinds !== 1)
-    throw new TypeError(`${where} must have exactly one of "call", "sweep", or "probe"`);
+    throw new TypeError(`${where} must have exactly one of "call", "sweep", "probe" or "gesture"`);
   const after = raw["after"] === undefined ? 0 : raw["after"];
   if (!isNonNegativeFinite(after))
     throw new TypeError(`${where}.after must be a non-negative finite number`);
@@ -126,7 +148,9 @@ export function parseMotionScript(text: string): MotionScript {
   if (!Array.isArray(raw["bursts"])) throw new TypeError("Motion script must have a bursts array");
   const bursts: MotionStep[][] = raw["bursts"].map((burst: unknown, burstIndex: number) => {
     if (!Array.isArray(burst)) throw new TypeError(`bursts[${burstIndex}] must be an array`);
-    return burst.map((step: unknown, stepIndex: number) => parseStep(step, burstIndex, stepIndex));
+    return burst.flatMap((entry: unknown, i: number) =>
+      parseEntry(entry, `bursts[${burstIndex}][${i}]`),
+    );
   });
   const settle = raw["settle"] === undefined ? DEFAULT_SETTLE : raw["settle"];
   if (!isNonNegativeFinite(settle))

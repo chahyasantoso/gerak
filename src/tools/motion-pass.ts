@@ -363,7 +363,7 @@ export async function runPass(
       let currentTime = 0;
       for (const burst of plan.bursts) {
         burst.forEach((step, stepIndex) => {
-          if (plan.slow && stepIndex > 0) {
+          if (plan.slow && stepIndex > 0 && !step.joined) {
             waitUntilRest(plan.settle);
             currentTime = clock.now();
           } else currentTime += step.after;
@@ -375,7 +375,7 @@ export async function runPass(
             case "sweep": {
               const count = Math.max(1, Math.round(step.ms / FRAME_60));
               const left = given.get(step.sweep);
-              if (left !== undefined && !near(left, step.from))
+              if (left !== undefined && !step.joined && !near(left, step.from))
                 leaps.push({
                   time: currentTime + step.ms / count,
                   input: step.sweep,

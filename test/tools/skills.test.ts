@@ -66,6 +66,7 @@ const ALLOWED: ReadonlySet<string> = new Set([
   "call",
   "sweep",
   "probe",
+  "gesture",
   "frame",
   "custom",
   // Report fields.

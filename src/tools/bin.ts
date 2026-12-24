@@ -10,7 +10,7 @@ import {
   replayPage,
   replayPageSizes,
 } from "./commands.ts";
-import { closestNames, docEntries, docEntriesFor } from "./docs.ts";
+import { closestNames, docEntries, docEntriesFor, docSections } from "./docs.ts";
 import { checkMotion } from "./motion.ts";
 import { parseMotionScript } from "./motion-script.ts";
 import type { Viewport } from "./page.ts";
@@ -30,7 +30,7 @@ const USAGE = `usage: gerak <render | replay | check | docs | skills>
       --reduced opens it for a visitor who asked for reduced motion and names what still moves by itself
   gerak replay <folder> <page> <script.json> [--sizes WxH,WxH]   play on virtual time at 60 and 30 fps; compare
   gerak render <folder> <page> --ms <n> [--fps 30] [--out frames] [--size 1280x720] [--verify] [--loop] [--sheet sheet.png] [--stall ms]
-  gerak docs [name]    print the engine.md entry that defines name, or list the names
+  gerak docs [name]    print the engine.md entry or section called name, or list the entries
   gerak skills [--dir <path>] [--check]   install the agent skills into .claude/skills; --check lists each
       installed file that differs, is missing or is extra, and exits 1 when there is any`;
 
@@ -126,10 +126,14 @@ async function main(args: readonly string[]): Promise<number> {
         console.log(found.map((entry) => entry.text).join("\n\n"));
         return 0;
       }
-      const closest = closestNames(
-        docEntries(markdown).map((item) => item.name),
-        folder,
-      );
+      const sections = docSections(markdown);
+      const section = sections.find(({ name }) => name.toLowerCase() === folder.toLowerCase());
+      if (section !== undefined) {
+        console.log(section.text);
+        return 0;
+      }
+      const names = [...docEntries(markdown), ...sections].map((item) => item.name);
+      const closest = closestNames(names, folder);
       console.error(`gerak: no entry for ${folder}; closest: ${closest.join(", ")}`);
       return 1;
     }

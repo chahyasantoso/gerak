@@ -494,8 +494,8 @@ if (recorder !== undefined) showFrames(recorder);
   names the part of the page that shows. `recorder.report()` is a `FrameReport`: `usual`, the screen's own ms for a frame;
   `parts`, each with `frames`, `late` (the share over 1.5 times the usual), `median`, `worst` and `script` (ms the engine
   and its writers took in a frame); and `slowest`, the ten latest frames, each with the script that held it up (`cause`),
-  which only Chromium tells. `clear()` starts afresh and `stop()` ends it. It keeps the browser drawing while it records,
-  so leave it out of the page visitors get.
+  which only Chromium tells. `clear()` forgets what it saw; `stop()` ends the noting and `start()` begins
+  it again. It keeps the browser drawing while it notes, so stop it, or leave it out, on the page visitors get.
 - `showFrames(recorder)` shows the report in a corner of the page once a second, out of the way of a finger; returns a
   function that takes it away.
 
@@ -780,6 +780,9 @@ export default function motion({ engine, node }) {
   `ms` with a number going evenly from `from` to `to`, then `args` (a scroll or a drag); or
   `{ "probe": label, "after": ms }`. `after` defaults to 0 and `args` to none. After each burst the check waits for
   every motion to rest, at most `settle` ms (default 3000).
+- `{ "gesture": [step, ...], "after": ms }` is steps a visitor makes in one go, such as a throw: a call that picks up, a
+  sweep that moves, a call that lets go. No pass waits inside it, so a throw keeps its speed in all of them, and its
+  sweeps may start at 0 each time.
 - It plays three passes. The slow pass waits for rest, at most `settle` ms, before each step after a burst's first;
   the overlapping pass takes each step `after` ms after the one before; the half-rate pass makes the overlapping
   pass's calls at their exact times and draws at 30 fps instead of 60. With `"reduced": true` a fourth makes those calls
@@ -959,7 +962,8 @@ check is enough: write no other browser test.
   shared frame within 0.5 px, or within `near` px (default 8) when the script has scroll, hover or drag steps, since the
   browser delivers those events with the frames it draws. It takes `--sizes` too.
 - A custom writer makes its nodes followable with `registerReader` (3D, `registerReader`).
-- `npx gerak docs <name>` prints the entry that defines `name` again; `npx gerak docs` lists the names.
+- `npx gerak docs <name>` prints the entry that defines `name` again, or a whole section, as `npx gerak docs "On a phone"`;
+  `npx gerak docs` lists the names.
 - `npx gerak skills` installs the agent skills into `.claude/skills` (`--dir` for another folder); `--check` exits 1
   when an installed one differs.
 

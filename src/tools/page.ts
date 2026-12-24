@@ -250,6 +250,10 @@ export const VIRTUAL_TIME = `(() => {
   const cancelled = new Set();
   const realRaf = window.requestAnimationFrame.bind(window);
   window.__gerakRealRaf = realRaf;
+  for (const type of ["pointerdown", "pointermove"])
+    window.addEventListener(type, (event) => {
+      window.__gerakPointer = [event.clientX, event.clientY];
+    }, { capture: true, passive: true });
   performance.now = () => now;
   window[${JSON.stringify(VIRTUAL_TIME_FLAG)}] = true;
   window.requestAnimationFrame = (callback) => { id += 1; queue.push({ id, callback }); return id; };
@@ -964,6 +968,27 @@ async function scrollReal(
   );
 }
 
+/** Frames of the browser's own to wait for a pointer's move; one it scrolls with is never told to the page. */
+const TOLD_WITHIN = 4;
+
+/** Waits until the page heard that the pointer is at `x` and `y`: the browser holds a move back to a frame of its own. */
+async function pointerTold(page: Page, x: number, y: number): Promise<void> {
+  await page.evaluate(
+    ({ x, y, frames }) =>
+      new Promise<void>((resolve) => {
+        const realRaf: unknown = Reflect.get(window, "__gerakRealRaf");
+        const wait = (left: number): void => {
+          const at: unknown = Reflect.get(window, "__gerakPointer");
+          const told = Array.isArray(at) && Math.hypot(at[0] - x, at[1] - y) < 1.5;
+          if (told || left === 0 || typeof realRaf !== "function") resolve();
+          else Reflect.apply(realRaf, window, [() => wait(left - 1)]);
+        };
+        wait(frames);
+      }),
+    { x, y, frames: TOLD_WITHIN },
+  );
+}
+
 async function setScrollAndWait(page: Page, target: number, axis: "x" | "y" = "y"): Promise<void> {
   await page.evaluate(
     ({ target, axis }) =>
@@ -1216,19 +1241,20 @@ export async function virtualSession(
       );
       frames.push(...toDrawnFrames(raw));
     };
+    /** Sets the page's time, never to before the last frame, whose own time may be a rounding later. */
     const setTime = (time: number): Promise<unknown> =>
-      guard.call(() => callPage(page, "__gerakTime", [time, false]));
-    /** Draws each frame up to `ms` after `from`, giving `input` the share of the way that frame shows before it. */
+      guard.call(() => callPage(page, "__gerakTime", [Math.max(time, drawn * frameStep), false]));
+    /** Draws each frame up to `ms` after `from`, giving `input` the share of the way that frame shows and its time before it. */
     const drive = async (
       from: number,
       ms: number,
-      input: (share: number) => Promise<void>,
+      input: (share: number, time: number) => Promise<void>,
     ): Promise<void> => {
       while (ms > 0 && (drawn + 1) * frameStep <= from + ms + 1e-6) {
         drawn += 1;
         const t = drawn * frameStep;
         guard.mark({ ...position, time: t });
-        await guard.call(() => input(Math.min(1, Math.max(0, (t - from) / ms))));
+        await guard.call(() => input(Math.min(1, Math.max(0, (t - from) / ms)), t));
         frames.push(...(await drawOne(t)));
       }
     };
@@ -1329,10 +1355,18 @@ export async function virtualSession(
             await drive(at, step.hold, () => Promise.resolve());
             at += step.hold;
             await setTime(at);
-            await drive(at, step.ms, (u) => pointer.move(x + dx * u, y + dy * u));
+            const moveTo = async (toX: number, toY: number): Promise<void> => {
+              await pointer.move(toX, toY);
+              await pointerTold(page, toX, toY);
+            };
+            await drive(at, step.ms, async (u, time) => {
+              // The page hears of the move at the time it is made, so a throw has the same speed at any frame rate.
+              await setTime(time);
+              await moveTo(x + dx * u, y + dy * u);
+            });
             at += step.ms;
             await setTime(at);
-            await guard.call(() => pointer.move(x + dx, y + dy));
+            await guard.call(() => moveTo(x + dx, y + dy));
             await drive(at, step.rest, () => Promise.resolve());
             at += step.rest;
             await setTime(at);

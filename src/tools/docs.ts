@@ -53,6 +53,17 @@ export function docEntriesFor(markdown: string, name: string): readonly DocEntry
   );
 }
 
+/** The page's sections, each from its `## ` heading to the next one. */
+export function docSections(markdown: string): readonly DocEntry[] {
+  return markdown
+    .split(/^(?=## )/m)
+    .filter((text) => text.startsWith("## "))
+    .map((text) => ({
+      name: text.slice(3).split(/\r?\n/, 1)[0]?.trim() ?? "",
+      text: text.trimEnd(),
+    }));
+}
+
 function levenshtein(a: string, b: string): number {
   const prev = Array.from({ length: b.length + 1 }, (_, j) => j);
   const curr = new Array<number>(b.length + 1).fill(0);
