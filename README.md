@@ -5,3 +5,5 @@ keeps the motion continuous, combined, timed and repeatable.
 
 The plan is [plan/engine-plan.md](plan/engine-plan.md); what has landed is in
 [docs/SESSION-STATUS.md](docs/SESSION-STATUS.md).
+
+What each update changed is in [CHANGELOG.md](CHANGELOG.md).

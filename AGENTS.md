@@ -6,8 +6,9 @@ is one line, and a rule this file does not carry is not a rule.
 ## Read these first, in this order
 
 1. [docs/SESSION-STATUS.md](docs/SESSION-STATUS.md) is the only document allowed to claim what has
-   landed, and it states current state only. Rewrite the entry your slice makes stale rather than
-   appending one beside it, and verify a claim against the pull request or the tree before writing it.
+   landed, apart from [CHANGELOG.md](CHANGELOG.md), and it states current state only. Rewrite the entry your
+   slice makes stale rather than appending one beside it, and verify a claim against the pull request or the
+   tree before writing it.
 2. [plan/deferred-plan.md](plan/deferred-plan.md) is the backlog, each item
    with a decision, a status and its trigger ([plan/gorengan-plan.md](plan/gorengan-plan.md),
    [plan/kite-plan.md](plan/kite-plan.md),
@@ -48,6 +49,8 @@ is one line, and a rule this file does not carry is not a rule.
 - `npm run reference` rewrites the moves section of `docs/engine.md` from the source; run it after changing a
   move's types or comments.
 - Never mix a formatting pass with a behavior change.
+- `CHANGELOG.md` owns what each update changed for a user of gerak: a pull request that changes that adds its lines there,
+  in plain words, newest first, with no invariant or backlog numbers.
 - A plan holds current decisions only; git holds its revisions.
 - A plan's goal opens with who uses it and what they do with it, in one or two sentences, before what the code does.
 - Write and edit files with the file tools, not a shell heredoc.
