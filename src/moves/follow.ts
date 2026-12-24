@@ -29,7 +29,7 @@ const caught = memo((params: FollowParams) => {
 export const follow: Move<FollowParams> = (t, start, params, world) => {
   const { ms, offset } = caught(params);
   const lead = world.poseOf(params.target, start.at + t);
-  const share = smoothstep(ms === 0 ? 1 : Math.min(1, t / ms));
+  const share = smoothstep(ms === 0 || world.reduced === true ? 1 : Math.min(1, t / ms));
   const pose: Pose = {};
   for (const name of params.props ?? ["x", "y"]) {
     const goal = (lead[name] ?? identity(name)) + (offset[name] ?? 0);

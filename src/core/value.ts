@@ -231,11 +231,11 @@ function setSmooth(
   at: number,
   to: number,
   keepFrom: number,
-  jump: boolean,
+  land: boolean,
 ): void {
   const last = value.segments.at(-1);
   if (last !== undefined && last.at === at) value.segments.pop();
-  if (jump) {
+  if (land) {
     value.segments.push({ at, offset: 0, speed: 0, to, lands: at });
   } else {
     const current = smoothStateAt(value, at);
@@ -252,13 +252,15 @@ function setSmooth(
   if (first > 0) value.segments = value.segments.slice(first);
 }
 
-/** Sets the value at `at` and updates its smoothed values, forgetting history before `keepFrom`. */
+/** Sets the value at `at` and updates its smoothed values, forgetting history before `keepFrom`. With `land` the
+ * smoothed ones are there at once. */
 export function setValue(
   value: SetValueState,
   at: number,
   n: number,
   keepFrom: number,
   jump = false,
+  land = jump,
 ): void {
   const last = value.history.at(-1);
   if (last !== undefined && last.at === at) value.history.pop();
@@ -272,5 +274,5 @@ export function setValue(
     }
   }
   if (first > 0) value.history = value.history.slice(first);
-  for (const child of value.smoothed) setSmooth(child, at, n, keepFrom, jump);
+  for (const child of value.smoothed) setSmooth(child, at, n, keepFrom, land);
 }

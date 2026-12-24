@@ -7,14 +7,17 @@ import {
   forget,
   insertRun,
   lanesInOrder,
+  leaps,
   learnStarted,
   moving,
   prune,
+  reduceElement,
   runStatus,
   takenOver,
   type ElementState,
   type LaneState,
   type LaneWeight,
+  type MoveSegment,
   type RunState,
   type Step,
 } from "./element.ts";
@@ -214,6 +217,9 @@ export function createEngine<N>(options: EngineOptions<N>): Engine<N> {
   let scheduled = false;
   let dirty = false;
   let failed: RunState<N> | undefined;
+  let reduced = false;
+  /** The still segments and releases a draw has shown, once reduced motion has been on. */
+  let drawnLeaps: WeakSet<object> | undefined;
 
   const guard =
     (run: RunState<N>, step: Step): Step =>
@@ -330,16 +336,21 @@ export function createEngine<N>(options: EngineOptions<N>): Engine<N> {
     return false;
   };
 
-  /** Cuts the element and every element derived from it, transitively, at the next frame. */
-  const markCut = (element: ElementState<N>): void => {
-    const cutting = [element];
+  /** The elements and every element derived from them, transitively. */
+  const withDerived = (from: readonly ElementState<N>[]): Set<ElementState<N>> => {
+    const waiting = [...from];
     const seen = new Set<ElementState<N>>();
-    for (let cut = cutting.pop(); cut !== undefined; cut = cutting.pop()) {
-      if (seen.has(cut)) continue;
-      seen.add(cut);
-      pendingCuts.add(cut);
-      cutting.push(...(derivedFrom.get(cut) ?? []));
+    for (let next = waiting.pop(); next !== undefined; next = waiting.pop()) {
+      if (seen.has(next)) continue;
+      seen.add(next);
+      waiting.push(...(derivedFrom.get(next) ?? []));
     }
+    return seen;
+  };
+
+  /** Cuts the element and every element derived from it at the next frame. */
+  const markCut = (element: ElementState<N>): void => {
+    for (const cut of withDerived([element])) pendingCuts.add(cut);
   };
 
   const detach = (element: ElementState<N>): void => {
@@ -557,6 +568,15 @@ export function createEngine<N>(options: EngineOptions<N>): Engine<N> {
     return pose;
   };
 
+  /** The elements that a still run or release moves in one go in this draw, and those that may read one. */
+  const leaping = (now: number): ReadonlySet<ElementState<N>> => {
+    const drawn = drawnLeaps;
+    if (drawn === undefined) return new Set();
+    const found = withDerived([...elements].filter((element) => leaps(element, now, drawn)));
+    if (found.size > 0) for (const reader of readers) found.add(reader);
+    return found;
+  };
+
   function draw(): void {
     failed = undefined;
     read.clear();
@@ -571,6 +591,7 @@ export function createEngine<N>(options: EngineOptions<N>): Engine<N> {
     const onWatchError = (error: unknown): void => {
       caught ??= { error };
     };
+    const leapt = leaping(now);
     const leaving: ElementState<N>[] = [];
     for (const element of [...elements]) {
       if (removedBy(element, now) && element.exit.runs.length === 0) {
@@ -578,8 +599,9 @@ export function createEngine<N>(options: EngineOptions<N>): Engine<N> {
         continue;
       }
       const pose = recover(now, () => drawnPose(element, now), onError);
-      const cut = pendingCuts.has(element);
-      if (element.written === undefined || cut || !samePose(pose, element.written)) {
+      const changed = element.written === undefined || !samePose(pose, element.written);
+      const cut = pendingCuts.has(element) || (changed && leapt.has(element));
+      if (changed || cut) {
         if (cut) writer.cut?.(element.node);
         writer.write(element.node, pose);
         element.written = pose;
@@ -658,21 +680,42 @@ export function createEngine<N>(options: EngineOptions<N>): Engine<N> {
     elements.add(state);
     byId.set(id, state);
     const live = (): boolean => elements.has(state) && !removedBy(state, clock.now());
-    const own: World = {
+    /** What the moves of `run` may read, noting on the run that they did. */
+    const worldOf = (run: RunState<N>): World => ({
       poseOf: (other, time) => {
         readers.add(state);
+        run.reads = true;
         return world.poseOf(other, time);
       },
-    };
+      get reduced() {
+        return reduced && !run.plays;
+      },
+    });
+
+    const moveSegment = (
+      from: number,
+      step: Step,
+      run: RunState<N>,
+      rests: number | undefined,
+    ): MoveSegment => ({
+      kind: "move",
+      from,
+      step: guard(run, stepOn(run.time, step)),
+      restsFrom: rests,
+      learned: undefined,
+      still: reduced && !run.plays ? from : undefined,
+      waited: 0,
+    });
 
     const begin = (
       lane: LaneState<N>,
       runId: number,
-      step: Step,
+      stepIn: (own: World) => Step,
       startAt: number,
       time: ValueState | undefined,
       moveName: string,
       rests?: number,
+      whenReduced?: RunOptions["reduced"],
     ): RunState<N> => {
       const run: RunState<N> = {
         id: runId,
@@ -684,14 +727,10 @@ export function createEngine<N>(options: EngineOptions<N>): Engine<N> {
         segments: [],
         claimed: new Set(),
         dropped: false,
+        plays: whenReduced === "play" || (time !== undefined && time.kind !== "pausable"),
+        reads: false,
       };
-      run.segments.push({
-        kind: "move",
-        from: startAt,
-        step: guard(run, stepOn(time, step)),
-        restsFrom: rests,
-        learned: undefined,
-      });
+      run.segments.push(moveSegment(startAt, stepIn(worldOf(run)), run, rests));
       insertRun(lane, run);
       insertEvent(lane.events, { kind: "start", at: startAt, seq: run.seq });
       starts.push(startAt, state);
@@ -760,6 +799,7 @@ export function createEngine<N>(options: EngineOptions<N>): Engine<N> {
           at,
           ms: release.ms,
           ease: release.ease,
+          still: reduced,
           seq: seq++,
         });
         relearn(now, around(state));
@@ -779,6 +819,7 @@ export function createEngine<N>(options: EngineOptions<N>): Engine<N> {
           lane: laneName,
           at: runOptions.at,
           value: time?.id,
+          reduced: runOptions.reduced,
           bound,
         });
         let runState: RunState<N> | undefined;
@@ -791,11 +832,12 @@ export function createEngine<N>(options: EngineOptions<N>): Engine<N> {
           const made = begin(
             lane,
             runId,
-            (t, start) => move(t, start, params, own),
+            (own) => (t, start) => move(t, start, params, own),
             startAt,
             time,
             move.name,
             restsFrom(move, params),
+            runOptions.reduced,
           );
           if (time !== undefined) use(state, time);
           try {
@@ -816,30 +858,14 @@ export function createEngine<N>(options: EngineOptions<N>): Engine<N> {
             const now = settleBefore();
             const saved = [...runState.segments];
             const rests = restsFrom(move, next);
-            const step: Step = guard(
-              runState,
-              stepOn(runState.time, (t, start) => move(t, start, next, own)),
-            );
+            const own = worldOf(runState);
+            const step: Step = (t, start) => move(t, start, next, own);
             if (now < runState.startAt) {
-              runState.segments = [
-                {
-                  kind: "move",
-                  from: runState.startAt,
-                  step,
-                  restsFrom: rests,
-                  learned: undefined,
-                },
-              ];
+              runState.segments = [moveSegment(runState.startAt, step, runState, rests)];
               starts.push(runState.startAt, state);
             } else if (takenOver(state, runState, now)) return;
             else {
-              runState.segments.push({
-                kind: "move",
-                from: now,
-                step,
-                restsFrom: rests,
-                learned: undefined,
-              });
+              runState.segments.push(moveSegment(now, step, runState, rests));
               starts.push(now, state);
             }
             try {
@@ -904,7 +930,11 @@ export function createEngine<N>(options: EngineOptions<N>): Engine<N> {
         const exit = isExit(args) ? args : undefined;
         const removeOptions = isExit(args) ? args[2] : args[0];
         const bound: Bound | undefined = exit && ((use) => use(exit[0], exit[1]));
-        const step: Step | undefined = exit && ((t, start) => exit[0](t, start, exit[1], own));
+        const stepIn =
+          exit &&
+          ((own: World): Step =>
+            (t, start) =>
+              exit[0](t, start, exit[1], own));
         const exitName = exit?.[0].name ?? "";
         const atOption =
           removeOptions !== undefined && "at" in removeOptions ? removeOptions.at : undefined;
@@ -935,7 +965,9 @@ export function createEngine<N>(options: EngineOptions<N>): Engine<N> {
         const now = settleBefore();
         const at = Math.max(atOption ?? now, now);
         const exitRun =
-          step === undefined ? undefined : begin(state.exit, ids++, step, at, undefined, exitName);
+          stepIn === undefined
+            ? undefined
+            : begin(state.exit, ids++, stepIn, at, undefined, exitName);
         state.removeAt = at;
         try {
           relearn(now, around(state));
@@ -1000,7 +1032,7 @@ export function createEngine<N>(options: EngineOptions<N>): Engine<N> {
         };
         recover(now, settleBefore, onError);
         const previous = valueAt(state, now);
-        setValue(state, now, n, now - 200, jump);
+        setValue(state, now, n, now - 200, jump, jump || reduced);
         read.clear();
         const using = users.get(state) ?? new Set<ElementState<N>>();
         if (jump) {
@@ -1103,7 +1135,32 @@ export function createEngine<N>(options: EngineOptions<N>): Engine<N> {
     return handle;
   };
 
+  const reduceMotion = (on: boolean): void => {
+    if (on === reduced) return;
+    failed = undefined;
+    const now = clock.now();
+    emit({ kind: "reduceMotion", time: now, on });
+    let caught: { readonly error: unknown } | undefined;
+    const onError = (error: unknown): void => {
+      caught ??= { error };
+    };
+    recover(now, settleBefore, onError);
+    reduced = on;
+    drawnLeaps ??= new WeakSet();
+    const still = (): void => {
+      for (const element of elements) reduceElement(element, on, now);
+    };
+    recover(now, still, onError);
+    recover(now, () => relearn(now), onError);
+    schedule();
+    if (caught !== undefined) throw caught.error;
+  };
+
   return {
+    get reduced() {
+      return reduced;
+    },
+    reduceMotion,
     element,
     derive,
     value,

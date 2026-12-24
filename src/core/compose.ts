@@ -12,11 +12,24 @@ export function identity(name: string): number {
   return multiplies(name) ? 1 : 0;
 }
 
-/** Composes one lane's own pose over what is below it, at the lane's weight from 0 to 1. */
-export function applyLane(below: Pose, own: Pose, mode: LaneMode, weight: number): Pose {
+/** Whether changing the property moves the element, so a visitor who asked for less motion does not see it change. */
+export function travels(name: string): boolean {
+  return name !== "opacity";
+}
+
+/** Composes one lane's own pose over what is below it, at the lane's weight from 0 to 1; `travel` is the weight of
+ * the properties that move it. */
+export function applyLane(
+  below: Pose,
+  own: Pose,
+  mode: LaneMode,
+  fade: number,
+  travel: number,
+): Pose {
   const out: Pose = { ...below };
   for (const [name, value] of Object.entries(own)) {
     const under = below[name] ?? identity(name);
+    const weight = travels(name) ? travel : fade;
     switch (mode) {
       case "replace":
         out[name] = weight === 1 ? value : under + (value - under) * weight;

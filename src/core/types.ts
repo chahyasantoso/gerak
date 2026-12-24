@@ -18,6 +18,9 @@ export type Move<P> = (t: number, start: Start, params: P, world: World) => Pose
 export interface World {
   /** The pose `element` shows at clock time `time`. Throws for a time older than the engine keeps. */
   poseOf(element: { readonly id: number }, time: number): Pose;
+  /** Whether the page shows reduced motion now. The engine stills a run by itself; only a move that reads other
+   * elements, which it leaves alone, needs to ask. */
+  readonly reduced?: boolean;
 }
 
 export interface Clock {
@@ -73,6 +76,9 @@ export interface RunOptions {
   readonly lane?: string;
   readonly at?: number;
   readonly time?: Signal;
+  /** With reduced motion, `"still"` (default) shows a run's end at once; `"play"` plays it, for motion that says
+   * something words do not. */
+  readonly reduced?: "still" | "play";
 }
 
 export interface Run<P> {
@@ -173,6 +179,13 @@ export interface Engine<N> {
   /** Makes a time of its own that pauses and resumes: a run's `time` for motion that should hold for a while and go
    * on from there. Not a lane's `weight` or a smooth source. */
   pausableTime(options?: PausableTimeOptions): PausableTime;
+  /** Whether reduced motion is on. */
+  readonly reduced: boolean;
+  /**
+   * Turns reduced motion on or off for the whole page. On, a run the clock drives shows its end at once, one that
+   * never ends holds where it was, and only `opacity` still changes over time. What the visitor drives plays on.
+   */
+  reduceMotion(on: boolean): void;
   onCall(listener: (call: Call<N>) => void): () => void;
 }
 
@@ -218,6 +231,7 @@ export type Call<N> =
       readonly lane: string;
       readonly at: number | undefined;
       readonly value: number | undefined;
+      readonly reduced: RunOptions["reduced"];
       readonly bound: Bound;
     }
   | {
@@ -273,5 +287,6 @@ export type Call<N> =
       readonly value: number;
       readonly running: boolean;
     }
+  | { readonly kind: "reduceMotion"; readonly time: number; readonly on: boolean }
   | { readonly kind: "pause"; readonly time: number; readonly value: number }
   | { readonly kind: "resume"; readonly time: number; readonly value: number };

@@ -89,6 +89,7 @@ export function replay<N>(calls: readonly Call<N>[], options: ReplayOptions<N>):
           lane: call.lane,
         };
         if (call.at !== undefined) runOptions.at = call.at;
+        if (call.reduced !== undefined) runOptions.reduced = call.reduced;
         if (call.value !== undefined) runOptions.time = known(signals, call.value, "value");
         runs.set(
           call.run,
@@ -143,6 +144,9 @@ export function replay<N>(calls: readonly Call<N>[], options: ReplayOptions<N>):
         signals.set(call.value, created);
         break;
       }
+      case "reduceMotion":
+        engine.reduceMotion(call.on);
+        break;
       case "pause":
         known(pausables, call.value, "pausable time").pause();
         break;
