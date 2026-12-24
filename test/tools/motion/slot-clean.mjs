@@ -1,4 +1,4 @@
-import { easeTo, linear } from "../../../src/moves/index.ts";
+import { ease, easeTo } from "../../../src/moves/index.ts";
 
 export default function motion({ engine, node }) {
   let nextSlot = 0;
@@ -7,7 +7,7 @@ export default function motion({ engine, node }) {
       const slot = nextSlot;
       nextSlot += 1;
       const item = engine.element(node("item"), { x: 0 });
-      item.run(easeTo, { to: { x: (slot + 1) * 100 }, ms, ease: linear });
+      item.run(easeTo, { to: { x: (slot + 1) * 100 }, ms, ease: ease.linear });
     },
   };
 }

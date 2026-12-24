@@ -4,7 +4,7 @@ import { describe, expect, it } from "vitest";
 import type { Pose } from "../../src/core/index.ts";
 import { checkMotion, type MotionReport, parseMotionScript } from "../../src/tools/index.ts";
 import { jumpsIn } from "../../src/tools/jumps.ts";
-import { buildMotionJumpSteps } from "../../src/tools/motion.ts";
+import { buildMotionJumpSteps } from "../../src/tools/motion-findings.ts";
 
 const run = (name: string, script: unknown): Promise<MotionReport> =>
   checkMotion(resolve("test/tools/motion", name), parseMotionScript(JSON.stringify(script)));
@@ -185,6 +185,8 @@ describe("the cookie motion: the reference is clean and each scorer fault is fou
       frameRate: [],
       errors: [],
       stillMoving: [],
+      reduced: [],
+      notes: [],
     });
     expect(Object.keys(probes)).toEqual(["hand-off", "flavours", "filled", "sealed"]);
     expect(Object.keys(runs)).toEqual(Object.keys(probes));
@@ -374,5 +376,106 @@ describe("E88: two taps on a kick in an add lane", () => {
     expect(report.settledOff).toEqual([]);
     expect(report.jumps).toEqual([]);
     expect(report.clean).toBe(true);
+  });
+});
+
+describe("E116: the reduced pass of the motion check", () => {
+  const bursts = [[{ call: "go" }, { sweep: "scroll", from: 0, to: 1, ms: 300, after: 200 }]];
+
+  it("is clean for what the engine stills, what the visitor drives and a run that asked to play", async () => {
+    const report = await run("reduced.mjs", { bursts, reduced: true });
+    expect(report.reduced).toEqual([]);
+    expect(report.clean).toBe(true);
+  });
+
+  it("names what the module moves by itself, only when the script asks", async () => {
+    const script = { bursts: [[{ call: "drift" }]], settle: 200 };
+    expect((await run("reduced.mjs", script)).reduced).toEqual([]);
+    const report = await run("reduced.mjs", { ...script, reduced: true });
+    expect(report.reduced).toEqual([
+      expect.stringMatching(/^drifter still moves on x with reduced motion \(\d+ frames, first at/),
+    ]);
+    expect(report.clean).toBe(false);
+  });
+});
+
+describe("E122: a sweep that starts elsewhere than its input stands", () => {
+  const sweep = (from: number, to: number) => ({ sweep: "scroll", from, to, ms: 1500 });
+
+  it("names the jump as the script's and does not count it", async () => {
+    const report = await run("reduced.mjs", { bursts: [[sweep(0, 0.2)], [sweep(0.9, 1)]] });
+    expect(report.jumps).toEqual([]);
+    expect(report.notes).toEqual([
+      expect.stringMatching(
+        /^a sweep of "scroll" starts at 0.9 where the script had left it at 0.2/,
+      ),
+    ]);
+  });
+
+  it("does not count the frames in which a smoothed input lands either", async () => {
+    const report = await run("soft-scroll.mjs", { bursts: [[sweep(0, 0.2)], [sweep(0.9, 1)]] });
+    expect(report.jumps).toEqual([]);
+    expect(report.notes).toHaveLength(1);
+  });
+
+  it("still counts a jump the module makes elsewhere in that sweep", async () => {
+    const report = await run("reduced.mjs", { bursts: [[sweep(0, 0.2)], [sweep(0.9, 1.5)]] });
+    const jump = expect.stringContaining("leaper position jumps 1 time");
+    expect(report.jumps).toEqual([jump, jump]);
+  });
+
+  it("says nothing of a sweep that goes on from the last one", async () => {
+    const report = await run("reduced.mjs", { bursts: [[sweep(0, 0.2)], [sweep(0.2, 1)]] });
+    expect(report).toMatchObject({ clean: true, notes: [] });
+  });
+});
+
+describe("a turn that settles whole turns apart", () => {
+  it("is the same place", async () => {
+    const report = await run("reduced.mjs", {
+      bursts: [
+        [
+          { call: "face", args: [350] },
+          { call: "face", args: [170], after: 40 },
+          { call: "face", args: [10], after: 40 },
+        ],
+      ],
+    });
+    expect(report.settledOff).toEqual([]);
+  });
+});
+
+describe("a pass played in a thread of its own", () => {
+  it("is an error of the check when its thread ends with no answer", async () => {
+    const report = await run("stops-apart.mjs", { bursts: [[]] });
+    expect(report.clean).toBe(false);
+    expect(report.errors).toEqual(["the slow pass stopped: its thread ended with code 3"]);
+  });
+});
+
+describe("a gesture in a motion script", () => {
+  const throwIt = [
+    { call: "grab" },
+    { sweep: "move", from: 0, to: 120, ms: 100, after: 20 },
+    { call: "drop" },
+  ];
+
+  it("keeps a throw's speed in every pass, and may sweep from 0 again", async () => {
+    const bursts = [[{ gesture: throwIt }], [{ gesture: throwIt, after: 60 }]];
+    expect(await run("throw.mjs", { bursts })).toMatchObject({ clean: true, notes: [] });
+  });
+
+  it("as steps of their own, the slow pass rests before the drop, which lands elsewhere", async () => {
+    const report = await run("throw.mjs", { bursts: [throwIt], settle: 6000 });
+    expect(report.settledOff).toEqual([expect.stringContaining("card settled off on x")]);
+  });
+
+  it("throws on a gesture that has no steps, holds another gesture or has a key of a step", () => {
+    const parse = (entry: unknown) => () =>
+      parseMotionScript(JSON.stringify({ bursts: [[entry]] }));
+    expect(parse({ gesture: [] })).toThrow("bursts[0][0].gesture must be a list of steps");
+    expect(parse({ gesture: [{ gesture: throwIt }] })).toThrow("bursts[0][0].gesture[0] must have");
+    expect(parse({ gesture: throwIt, call: "grab" })).toThrow('only "gesture" and "after"');
+    expect(parse({ gesture: throwIt, after: -1 })).toThrow(TypeError);
   });
 });

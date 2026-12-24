@@ -3,6 +3,7 @@ import {
   type Call,
   type Element,
   type Engine,
+  type Group,
   type LaneOptions,
   type ManualClock,
   type PausableTime,
@@ -52,6 +53,7 @@ export function replay<N>(calls: readonly Call<N>[], options: ReplayOptions<N>):
   const runs = new Map<number, Run<unknown>>();
   const values = new Map<number, Value>();
   const signals = new Map<number, Signal>();
+  const groups = new Map<number, Group<N>>();
   const pausables = new Map<number, PausableTime>();
 
   const apply = (call: Call<N>): void => {
@@ -79,6 +81,7 @@ export function replay<N>(calls: readonly Call<N>[], options: ReplayOptions<N>):
           ms: call.ms,
         };
         if (call.at !== undefined) releaseOptions.at = call.at;
+        if (call.ease !== undefined) releaseOptions.ease = call.ease;
         known(elements, call.element, "element").release(call.name, releaseOptions);
         break;
       }
@@ -88,6 +91,7 @@ export function replay<N>(calls: readonly Call<N>[], options: ReplayOptions<N>):
           lane: call.lane,
         };
         if (call.at !== undefined) runOptions.at = call.at;
+        if (call.reduced !== undefined) runOptions.reduced = call.reduced;
         if (call.value !== undefined) runOptions.time = known(signals, call.value, "value");
         runs.set(
           call.run,
@@ -142,6 +146,18 @@ export function replay<N>(calls: readonly Call<N>[], options: ReplayOptions<N>):
         signals.set(call.value, created);
         break;
       }
+      case "reduceMotion":
+        engine.reduceMotion(call.on);
+        break;
+      case "group":
+        groups.set(call.group, engine.group());
+        break;
+      case "join":
+        known(groups, call.group, "group").join(known(elements, call.element, "element"));
+        break;
+      case "leave":
+        known(groups, call.group, "group").leave(known(elements, call.element, "element"));
+        break;
       case "pause":
         known(pausables, call.value, "pausable time").pause();
         break;

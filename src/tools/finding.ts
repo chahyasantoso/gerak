@@ -1,7 +1,7 @@
 export type Pass = "slow" | "overlapping" | "real";
 
 export interface Finding {
-  readonly kind: "jump" | "drawnDiffers" | "heldOverText";
+  readonly kind: "jump" | "drawnDiffers" | "heldOverText" | "travels";
   readonly pass: Pass;
   readonly node: string;
   /** The node's drawn box, top-left and size, in viewport CSS px. */
@@ -31,6 +31,11 @@ export function rounded(value: number, step: number): number {
   const result = Math.round(value / step) * step;
   const fixed = Number(result.toFixed(2));
   return Object.is(fixed, -0) ? 0 : fixed;
+}
+
+/** A length for a finding's words, to 0.1 px. */
+export function formatPx(px: number): string {
+  return `${rounded(px, 0.1)} px`;
 }
 
 /** The one place a finding is built: a centred box becomes top-left, box to 0.1 px, time and scroll whole. */

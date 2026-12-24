@@ -155,12 +155,39 @@ describe("E111: a node's drawing is what the page last set, and auto until then"
     await call("write", "sheet", { opacity: 0.5 });
     expect(await call("style", "sheet")).toContain("opacity: 0.5;");
     await call("write", "sheet", { opacity: 0 });
-    expect(await call("style", "sheet")).toContain("opacity: 0.001;");
+    await expect.poll(() => call("style", "sheet")).toContain("opacity: 0;");
+    await sheetIsHeld();
 
     await call("drawing", "sheet", "none");
     expect(await call("style", "sheet")).toContain("opacity: 0;");
     await sheetIsLetGo();
   }, 60_000);
+
+  it("E118: ahead writes 0.001 while it is drawn, then the pose's own 0 with no call, and keeps the drawing", async () => {
+    await call("tick");
+    await call("write", "sheet", { opacity: 0 });
+    await call("drawing", "sheet", "ahead");
+    expect(await call("style", "sheet")).toContain("opacity: 0.001;");
+    expect(await call("style", "sheet")).toContain("will-change: transform, opacity;");
+    await expect.poll(() => call("style", "sheet")).toContain("opacity: 0;");
+    await page.waitForTimeout(1500);
+    await sheetIsHeld();
+    await call("write", "sheet", { opacity: 1 });
+    expect(await call("style", "sheet")).toContain("opacity: 1;");
+    await call("drawing", "sheet", "auto");
+    expect(await call("style", "sheet")).not.toContain("will-change");
+  }, 60_000);
+
+  it("ahead: ended before it was drawn, writes the pose's opacity and nothing later", async () => {
+    await call("write", "sheet", { opacity: 0 });
+    await call("drawing", "sheet", "ahead");
+    await call("drawing", "sheet", "auto");
+    expect(await call("style", "sheet")).toContain("opacity: 0;");
+    await call("drawing", "sheet", "ahead");
+    await call("dispose");
+    await page.waitForTimeout(400);
+    expect(await call("style", "sheet")).not.toContain("will-change");
+  });
 
   it("none: lets go of all a group holds, a node the engine never wrote, and auto brings it back", async () => {
     await call("tick");

@@ -139,6 +139,8 @@ describe("E23: a throwing move in a tick or value.set drops only its run and kee
     leader.run(failsWhenArmed, null, { time: v });
     reader.run(armsThenReads, { target: leader }, { at: 20 });
     b.clock.to(50);
+    // Setting its value has the tick work the idle leader out.
+    v.set(50);
     expect(() => b.clock.to(100)).toThrow("leader failed");
 
     // The idle leader was drawn at x 50 this tick before its run was dropped; the next tick draws its rest.

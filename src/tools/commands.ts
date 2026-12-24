@@ -23,6 +23,7 @@ import {
   type Step,
   type TimelineRead,
   type Viewport,
+  type Visitor,
 } from "./page.ts";
 import { coverageOf } from "./coverage.ts";
 import { drawnDiffersIn } from "./drawn.ts";
@@ -30,7 +31,8 @@ import { findingOf, rounded, type Finding, type Pass } from "./finding.ts";
 import { spanCosts, type SpanCost } from "./frames.ts";
 import { heldOverTextIn } from "./held.ts";
 import { jumpsIn } from "./jumps.ts";
-import { buildMotionJumpSteps, formatNumber, groupsInPoses } from "./motion.ts";
+import { buildMotionJumpSteps, formatNumber, groupsInPoses } from "./motion-findings.ts";
+import { travellingIn } from "./still.ts";
 import { serve, type Served } from "./serve.ts";
 import { StallError } from "./stall.ts";
 import type { Pose } from "../core/types.ts";
@@ -76,6 +78,20 @@ function scrollShare(scroll: unknown, of: unknown): number {
   return scroll / of;
 }
 
+/** A drag step's `by`: px to the right and px down. */
+function distance(by: unknown): readonly [number, number] {
+  const [dx, dy, ...rest]: readonly unknown[] = Array.isArray(by) ? by : [];
+  if (
+    typeof dx !== "number" ||
+    typeof dy !== "number" ||
+    !Number.isFinite(dx) ||
+    !Number.isFinite(dy) ||
+    rest.length > 0
+  )
+    throw new TypeError("gerak: a drag step's by is [dx, dy] in px");
+  return [dx, dy];
+}
+
 function parseStep(step: unknown): Step {
   if (Array.isArray(step)) {
     const [selector, wait] = step;
@@ -89,13 +105,13 @@ function parseStep(step: unknown): Step {
     return { kind: "click", selector, after: wait };
   }
   if (!isRecord(step)) throw new TypeError("gerak: a step is [selector, ms] or a step object");
-  const kinds = (["click", "hover", "scroll", "probe", "frame"] as const).filter(
+  const kinds = (["click", "hover", "scroll", "drag", "key", "probe", "frame"] as const).filter(
     (k) => step[k] !== undefined,
   );
   const [kind] = kinds;
   if (kind === undefined || kinds.length !== 1)
     throw new TypeError(
-      "gerak: a step object must name exactly one of click, hover, scroll, probe, or frame",
+      "gerak: a step object must name exactly one of click, hover, scroll, drag, key, probe, or frame",
     );
   const after = nonNegative(step.after, "after", 0);
   switch (kind) {
@@ -113,6 +129,30 @@ function parseStep(step: unknown): Step {
       if (axis !== undefined && axis !== "x" && axis !== "y")
         throw new TypeError('gerak: a scroll step\'s axis must be "x" or "y"');
       return axis === undefined ? { kind, to, after, ms } : { kind, to, after, ms, axis };
+    }
+    case "drag": {
+      const selector = step.drag;
+      if (typeof selector !== "string")
+        throw new TypeError("gerak: a drag step's selector must be a string");
+      const pointer = step.pointer ?? "mouse";
+      if (pointer !== "mouse" && pointer !== "touch")
+        throw new TypeError('gerak: a drag step\'s pointer must be "mouse" or "touch"');
+      return {
+        kind,
+        selector,
+        by: distance(step.by),
+        ms: nonNegative(step.ms, "ms", 300),
+        hold: nonNegative(step.hold, "hold", 0),
+        rest: nonNegative(step.rest, "rest", 0),
+        pointer,
+        after,
+      };
+    }
+    case "key": {
+      const key = step.key;
+      if (typeof key !== "string" || key.length === 0)
+        throw new TypeError('gerak: a key step names a key, as "ArrowRight" or "Enter"');
+      return { kind, key, after };
     }
     case "probe":
     case "frame": {
@@ -241,6 +281,8 @@ export interface CheckOptions {
   readonly real?: boolean;
   /** Adds frame counts and `idleFrames` per pass, and with `real` its frame time per span. */
   readonly diagnostics?: boolean;
+  /** Opens the page as a visitor who asked for reduced motion, and finds what still moves by itself. */
+  readonly reduced?: boolean;
 }
 
 export interface SizedReport<R> {
@@ -411,6 +453,10 @@ async function runCheck(
   }
 }
 
+function visitorAt(viewport: Viewport | undefined): Visitor {
+  return viewport === undefined ? {} : { viewport };
+}
+
 /** The virtual passes decide `clean`; `real` adds an info-only session. */
 async function playCheck(
   browser: Browser,
@@ -419,16 +465,18 @@ async function playCheck(
   viewport?: Viewport,
   options?: CheckOptions,
 ): Promise<{ readonly report: CheckReport; readonly shots: readonly Shot[] }> {
+  const reduced = options?.reduced === true;
+  const visitor: Visitor = { ...visitorAt(viewport), reduced };
   const [overlapping, slow] = await Promise.all([
-    virtualSession(browser, url, script, 60, viewport),
-    needsSlow(script) ? virtualSession(browser, url, script, 60, viewport, true) : undefined,
+    virtualSession(browser, url, script, 60, visitor),
+    needsSlow(script) ? virtualSession(browser, url, script, 60, visitor, true) : undefined,
   ]);
   // The real session plays alone, after the virtual passes, so its frame times are its own.
   let real: Session | undefined;
   let realStopped: string | undefined;
   if (options?.real === true)
     try {
-      real = await realSession(browser, url, script, false, viewport);
+      real = await realSession(browser, url, script, false, visitor);
     } catch (error) {
       realStopped = `the real session stopped: ${error instanceof Error ? error.message : String(error)}`;
     }
@@ -448,6 +496,7 @@ async function playCheck(
     const held = heldOverTextIn(session.frames, pass, script);
     findings.push(...held.findings);
     info.push(...held.info);
+    if (reduced) findings.push(...travellingIn(session.frames, pass));
     for (const jump of jumps(session.frames, limit))
       if (jump.leaving) info.push(jumpFinding(jump, pass));
       else staying.push({ jump, pass });
@@ -568,7 +617,9 @@ function isLiveInput(step: Step): boolean {
   switch (step.kind) {
     case "scroll":
     case "hover":
+    case "drag":
       return true;
+    case "key":
     case "click":
     case "probe":
     case "frame":
@@ -596,10 +647,11 @@ async function playReplay(
   script: Script,
   viewport?: Viewport,
 ): Promise<ReplayReport> {
+  const visitor = visitorAt(viewport);
   const [first, again, half] = await Promise.all([
-    virtualSession(browser, url, script, 60, viewport),
-    virtualSession(browser, url, script, 60, viewport),
-    virtualSession(browser, url, script, 30, viewport),
+    virtualSession(browser, url, script, 60, visitor),
+    virtualSession(browser, url, script, 60, visitor),
+    virtualSession(browser, url, script, 30, visitor),
   ]);
   const tolerance = frameRateTolerance(script);
   const found: string[] = [];

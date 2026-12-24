@@ -8,6 +8,7 @@ import {
   type SpringOptions,
 } from "./math/spring.ts";
 import { memo } from "./memo.ts";
+import { shortWay } from "./turns.ts";
 
 /** A unit-mass spring. It rings when damping is below `2 * sqrt(stiffness)`; the defaults, 170 and
  * 26, sit just under that: no visible ring, settled to the eye in about half a second. */
@@ -21,6 +22,8 @@ export interface SpringParams {
 export interface SpringToParams extends SpringParams {
   /** Where each named property goes. */
   readonly to: Pose;
+  /** Keys that come round, each with its full turn (`{ rotate: 360 }`): they go to `to` the short way. */
+  readonly wrap?: Pose;
 }
 
 export interface KickParams extends SpringParams {
@@ -39,12 +42,12 @@ export interface ShiftParams extends SpringParams {
 const SHIFTED = ["x", "y"] as const;
 
 /** A spring's options, checked, and when a property that moves lands: the same time for every one. */
-interface Prepared {
+export interface Prepared {
   readonly options: SpringOptions;
   readonly landing: number;
 }
 
-function preparedOf(name: string, params: SpringParams, targets: Pose): Prepared {
+export function prepared(name: string, params: SpringParams, targets: Pose): Prepared {
   const options = {
     stiffness: params.stiffness ?? SPRING_STIFFNESS,
     damping: params.damping ?? SPRING_DAMPING,
@@ -57,7 +60,13 @@ function preparedOf(name: string, params: SpringParams, targets: Pose): Prepared
 
 /** Each property springs from `from` at `speed` to `to`; it lands on `to` exactly once its motion
  * is below a ten-thousandth of its size, holds there 1 ms, and then returns null. */
-function settle(t: number, from: Pose, speed: Pose, to: Pose, spring: Prepared): Pose | null {
+export function settle(
+  t: number,
+  from: Pose,
+  speed: Pose,
+  to: Pose,
+  spring: Prepared,
+): Pose | null {
   let end = 0;
   for (const [name, target] of Object.entries(to))
     if ((from[name] ?? identity(name)) !== target || (speed[name] ?? 0) !== 0) end = spring.landing;
@@ -81,17 +90,20 @@ function kickRest(mode: LaneMode, name: string, began: number): number {
   }
 }
 
-const springToPrepared = memo((params: SpringToParams) =>
-  preparedOf("springTo", params, params.to),
-);
+const springToPrepared = memo((params: SpringToParams) => ({
+  spring: prepared("springTo", params, params.to),
+  targets: shortWay("springTo", params),
+}));
 
 /** Springs each property of `to` there, from where it is and as fast as it is moving. */
-export const springTo: Move<SpringToParams> = (t, start, params) =>
-  settle(t, start.pose, start.speed, params.to, springToPrepared(params));
+export const springTo: Move<SpringToParams> = (t, start, params) => {
+  const { spring, targets } = springToPrepared(params);
+  return settle(t, start.pose, start.speed, targets(start), spring);
+};
 
 /** A kick's spring, and per start where each kicked property begins, how fast, and where it settles. */
 const kicked = memo((params: KickParams) => {
-  const spring = preparedOf("kick", params, params.speed);
+  const spring = prepared("kick", params, params.speed);
   const legs = memo((start: Start) => {
     const speed: Pose = {};
     const from: Pose = {};
@@ -122,7 +134,7 @@ const shiftPrepared = memo((params: ShiftParams) => {
     const by = params.by[name];
     if (by !== undefined) targets[name] = by;
   }
-  return preparedOf("shift", params, targets);
+  return prepared("shift", params, targets);
 });
 
 /** Adds `by` to `x` and `y` at the start and springs each back to 0, keeping the speed it had. */

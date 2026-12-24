@@ -14,6 +14,14 @@ describe("gerak replay: the clicks played on virtual time at 60 and 30 fps", () 
     expect(report.same).toBe(true);
   });
 
+  it("lets a loading screen play to its end, and starts at 0 after it", async () => {
+    const script = parseScript('{ "follow": ["cover", "card"], "bursts": [[["#go", 50]]] }');
+    const report = await replayPage(ROOT, "test/tools/pages/loading.html", script);
+
+    expect(report.differences).toEqual([]);
+    expect(report.same).toBe(true);
+  });
+
   it("finds a page that draws a random number different", async () => {
     const report = await replayPage(ROOT, "test/tools/pages/jumpy.html", SCRIPT);
 

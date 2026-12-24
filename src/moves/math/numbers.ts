@@ -18,6 +18,11 @@ export function wrap(t: number, ms: number): number {
   return ((t % ms) + ms) % ms;
 }
 
+/** `target`, or the number whole turns away from it that is nearest to `from`: `nearestTurn(350, 10, 360)` is 370. */
+export function nearestTurn(from: number, target: number, turn: number): number {
+  return target + Math.round((from - target) / turn) * turn;
+}
+
 /** Repeatable random numbers from 0 up to 1 for a seed, so a scattered scene is the same each run; use
  * it, never `Math.random()`. */
 export function seeded(seed: number): () => number {

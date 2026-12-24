@@ -6,6 +6,62 @@ the details. How to use anything named here: `npx gerak docs <name>`.
 
 **Change your code** marks an update that can break or alter a page that already works.
 
+## 24 December 2026: hands, reduced motion, phones and big pages
+
+Everything here came with [#55](https://github.com/chahyasantoso/gerak/pull/55). No page has to change for it.
+
+**New: things to pick up and throw**
+
+- `drag(node, target)` lets a mouse, a finger or a pen pull something. A press that does not move stays a click, and a
+  finger that swipes past still scrolls the page.
+- `createHand(engine, element)` holds an element while it is dragged and lets it go at the speed it was thrown.
+  It can be caught again while it flies.
+- After the throw: `glide` slides to a stop and springs back from the edges, and `snapTo` lands on the nearest stop, for
+  cards, sheets and dials. `springFeel(ms, bounce)` sets a spring by how long and how bouncy it looks.
+- `wrap` on `springTo` and `easeTo` turns the short way round, such as from 350 to 10 degrees.
+
+**New: one line for visitors who asked for less motion**
+
+- `obeyReducedMotion(engine)` makes every move obey the visitor's own setting: things are in place at once, and fades still
+  fade. `{ reduced: "play" }` on a run keeps one that carries meaning. `gerak check --reduced` names what still moves.
+
+**New: phones**
+
+- `createFrameRecorder` and `showFrames` show on the phone itself which part of the page draws late frames, how late, and
+  whether the page's script or the browser's drawing is the cause.
+- `npx gerak docs` prints a whole section too. The new one, `npx gerak docs "On a phone"`, holds what the gorengan site
+  taught about phones.
+
+**New: big pages**
+
+- `engine.deriveAll` works out many elements at once, such as every letter of a word, and `engine.group()` is a crowd that
+  elements join and leave.
+- `engine.dispose()` ends an engine for good, for a page that comes and goes.
+- `gerak/browser.min` is the one-file build at half the size.
+
+**New: checks**
+
+- Page scripts can drag with a mouse or a finger and press keys. Motion scripts can play a whole throw as one `gesture`.
+- `examples/hands` is a page with a throw, a swipe, a turn, a sort and a sheet, all of it checked.
+
+**New: skills with code to copy**
+
+- The `gerak` skill has whole small pages, each with its checks: a first page to start from, a photo to throw and a carousel,
+  letters that make way, and motion for visitors who asked for less. gerak's own tests run every one, so they stay right.
+- It has a page on phones too, and `gerak-check` says how to check a throw, a swipe, a key and a loading screen. Run
+  `npx gerak skills` in a project once more to get them.
+
+**Better**
+
+- A frame skips every element that is at rest, so what stands still on a busy page costs nothing.
+- The motion check plays its passes at the same time: about 18 seconds instead of 62 on the gorengan site. It no longer blames the
+  page for jumps that only the script made, and says in `notes` where the script made them.
+- `writer.drawing(node, "ahead")` costs nothing once the picture is drawn. Before, a large picture that waited long made
+  every frame late.
+- Pages with an animated loading screen can be checked, replayed and rendered: the tools let it play to its end first. The
+  gorengan site's page check had not got past its loading screen since that was added.
+- A page check whose browser stops half way keeps what it had seen and says where it stopped.
+
 ## 24 December 2026: room for drawings on a phone
 
 From a panel on the gorengan site that opened cut off in an app's own browser.

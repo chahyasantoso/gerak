@@ -1,0 +1,50 @@
+{
+  "reduced": true,
+  "settle": 4000,
+  "bursts": [
+    [
+      { "call": "addPiece", "args": [-120, 90] },
+      { "call": "addPiece", "args": [60, -150], "after": 80 }
+    ],
+    [
+      {
+        "gesture": [
+          { "call": "grabPiece", "args": [0] },
+          { "sweep": "movePiece", "from": 0, "to": 90, "ms": 160, "args": [0, 0] },
+          { "call": "dropPiece", "args": [0] }
+        ]
+      },
+      { "probe": "thrown", "after": 1500 }
+    ],
+    [
+      {
+        "gesture": [
+          { "call": "grabStrip" },
+          { "sweep": "moveStrip", "from": 0, "to": -140, "ms": 160 },
+          { "call": "dropStrip" }
+        ]
+      },
+      { "probe": "swiped", "after": 1500 },
+      { "call": "stepCard", "args": [1] },
+      { "call": "stepCard", "args": [1], "after": 120 }
+    ],
+    [
+      { "call": "setKnob", "args": [180] },
+      { "call": "setKnob", "args": [315], "after": 200 },
+      { "probe": "hot", "after": 2000 },
+      { "call": "setKnob", "args": [0], "after": 200 }
+    ],
+    [
+      {
+        "gesture": [
+          { "call": "grabRow", "args": [0] },
+          { "sweep": "moveRow", "from": 0, "to": 160, "ms": 400, "args": [0] },
+          { "call": "dropRow", "args": [0] }
+        ]
+      },
+      { "probe": "sorted", "after": 1200 },
+      { "call": "stepRow", "args": [4, -1] }
+    ],
+    [{ "call": "toggleSheet" }, { "call": "toggleSheet", "after": 150 }]
+  ]
+}

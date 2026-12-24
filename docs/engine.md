@@ -20,9 +20,15 @@ project. npm links the folder, so `npx gerak` runs and a module's `gerak/moves` 
 `"type": "module"` in the project's `package.json` (or use `.mjs`).
 
 **Without a bundler:** map `"gerak"`, `"gerak/moves"`, `"gerak/dom"` and `"gerak/rig"` to `dist/gerak.browser.js` (exported as `gerak/browser`) in a `<script type="importmap">`.
+`dist/gerak.browser.min.js` (`gerak/browser.min`) is the same file made small for a live page. With a bundler, a page
+gets only the modules it uses.
 
-- `createEngine({ clock, writer })` from `gerak` creates an engine (one per page) with `element`, `value`, `smooth`,
-  `watch`, `cross`, `time`, `pausableTime`, `draw` and `onCall`.
+- `createEngine({ clock, writer })` from `gerak` creates an engine (one per page) with `element`, `derive`, `deriveAll`,
+  `group`, `value`, `smooth`, `watch`, `cross`, `time`, `pausableTime`, `reduceMotion`, `motionReduced`, `draw`,
+  `onCall` and `dispose`.
+- `engine.dispose()` ends the engine for good, for a page or a part of one that goes away: it asks for no frame and
+  writes nothing more, and every call on it does nothing. The nodes stay as they are. Dispose the writer after it
+  (`writer.dispose()`), which is yours, and stop what the page itself listens to.
 - `createFrameClock()` from `gerak/dom` returns a `Clock` on `performance.now()`'s time that ticks with
   `requestAnimationFrame`. In a tick `now()` is the frame's own time, however late the callback runs, so motion steps
   evenly. Between two frames of a motion it stays at the last frame's time. With no frame asked for, or 100 ms after
@@ -50,16 +56,19 @@ vanishing point; back faces, `transform-style` and `transform-origin` stay the p
   until it is set again (`Drawing`). `node` may be one the engine writes or any other, such as a section's wrapper:
   - `"auto"` (every node's start): as the browser decides. Chromium lets go at opacity 0, unless the CSS says
     `will-change: opacity`, and keeps what waits just off screen.
-  - `"ahead"`: drawn also at opacity 0 (written as 0.001, which changes no pixel), so its first frame on screen needs
-    no drawing. Rest it where it will appear: the browser draws nothing ahead far off screen. Set it just before the
-    node is needed, and `"auto"` when that has passed.
+  - `"ahead"`: drawn at once, also at opacity 0, and then kept, so its first frame on screen needs no drawing. For 250 ms
+    the writer writes 0.001 for an opacity of 0, which changes no pixel; from then on it writes the 0, which costs a frame
+    nothing, and `will-change: opacity` has the browser keep the drawing. Rest the node where it will appear: the browser
+    draws nothing ahead far off screen. Set it shortly before the node is needed, once its pictures have loaded, and
+    `"auto"` or `"none"` when that has passed. To draw changed content again, set `"auto"` and then `"ahead"`.
   - `"near"`: hidden while its own box is more than half a view off screen. For pictures, not for links or text: what is
     hidden leaves the tab order and screen readers. What it holds outside its own box does not count, a node with no box
     is never hidden, and one that jumps in from further away shows a frame late.
   - `"none"`: hidden, and so is all in it that sets no `visibility` of its own. For what an opaque panel covers: gerak
     cannot know what covers what, so the page says it once the panel is over it.
 
-  The writer owns the inline `visibility` of a node it was told about. An app's own browser on a phone can have little
+  The writer owns the inline `visibility` of a node it was told about, and its inline `will-change` while it is drawn
+  ahead. An app's own browser on a phone can have little
   memory for drawings and leaves out what does not fit; start Chromium with `--force-gpu-mem-available-mb=56` to see that
   on a computer.
 - `composeWriters(...writers)` combines writers across `write`, `detach` (forwarding `{ keep }`), optional `flush` and
@@ -83,7 +92,9 @@ card.remove(throwOut, { vx: 200, vy: -500, ms: 600 });        // exit, then node
 ```
 
 - `engine.element(node, rest)` makes the element that writes `node`, and writes `rest` (an offset pose) at once. It
-  returns the element: `run`, `lane`, `release`, `cut`, `stop` and `remove`.
+  returns the element: `run`, `lane`, `release`, `pose`, `runs`, `cut`, `stop` and `remove`.
+- An element at rest costs a frame nothing: the engine leaves it out until a call, a value or an element it reads touches
+  it. A page can hold thousands; what counts is how many move at once.
 - Every run starts from where the element is and how fast it moves. Starting a new run on a property mid-motion is
   how to re-aim it; three clicks 80 ms apart that each start a `springTo` give one continuous path.
 - A run takes over only the properties it returns, for good: a cookie still dropping in `y` keeps dropping while a
@@ -95,12 +106,15 @@ card.remove(throwOut, { vx: 200, vy: -500, ms: 600 });        // exit, then node
 - `element.stop({ lane })` does what `run.stop()` does for every run on `lane` (default the main lane), for runs whose
   handles were not kept: each keeps the pose it reached, and a waiting one never starts. A lane the element does not
   have changes nothing.
+- `element.pose()` is the pose the element has at the clock's now, in the middle of its motion too; after it is removed,
+  the last one drawn. For a page that must know where something shows, such as a target to land on.
 - `element.runs()` lists the runs the element holds at the clock's now, oldest first, as
   `{ lane, move, at, state }`: `move` is the move function's name (`"anonymous"` without one), and `state` is
   `"waiting"` (before `at`), `"running"`, `"ended"` (the move returned `null`) or `"stopped"`. A run a later run has
   fully taken over, or a release has emptied, leaves the list. Reading it changes no pose; it is not a callback.
 - When a move returns `null`, its pose at the last whole ms it returned one stays. The moves below land exactly on
   their end pose, so a finished `springTo` sits exactly on `to`.
+- `run(move, params, { reduced: "play" })` plays the run also with reduced motion on (Reduced motion).
 - `run(move, params, { at })` starts at clock time `at` (an `at` in the past starts now). Before it starts, `change`
   replaces its params and `stop` cancels it. Time motions against each other with times the app computes:
   `card.run(arc, params, { at: engine.time().current + i * 80 })`. There are no end callbacks. An element made now for a run
@@ -145,8 +159,9 @@ card.run(sway, { amp: 4 }, { lane: "wobble" });                 // an undeclared
   weight unless given.
 - A run starts from its own lane's pose and speed; a property its lane has not written starts from what is below in
   a `replace` lane and from 0 (1 where it multiplies) in an `add` lane.
-- `release(lane, { ms, at? })` fades the lane out starting at `at` (an `at` in the past starts now) and then empties
-  it, with no jump. A run started in it during the fade brings it back at the same rate.
+- `release(lane, { ms, at?, ease? })` fades the lane out starting at `at` (an `at` in the past starts now) and then
+  empties it, with no jump. A run started in it during the fade brings it back at the same rate. `ease` is a curve from
+  `ease`, `springEase` or your own; without one it fades evenly.
 
 ## Moves
 
@@ -154,7 +169,8 @@ A move is `(t, start, params, world) => pose | null`: `t` is ms since the run st
 `{ at, pose, speed, mode }` (speed in units per second, `mode` the run's lane mode), and it returns `null` once
 finished and for every later `t`. `world.poseOf(element, time)` returns `element`'s composed offset pose at clock time
 `time`; a clock run reads another element at `start.at + t` (a value run has no clock time and does not follow), and
-it throws for times older than the last frame minus 1 ms or for follow loops. The keys it returns at `t = 0` are the
+it throws for times older than the last frame minus 1 ms or for follow loops. `world.reduced` is whether reduced motion
+is on (Reduced motion). The keys it returns at `t = 0` are the
 properties it moves, the same keys at every `t`, and `start` holds every one of them: a key that neither the lane, a
 lane below it nor the rest pose has written starts at its identity (1 for the scales and `opacity`, 0 otherwise) at
 speed 0, so a `scale` the rest pose leaves out starts at 1. In an `add` lane the pose is an offset whose neutral is
@@ -167,16 +183,23 @@ const sway = (t, start, { amp }) => ({ rotate: amp * Math.sin(t / 200) });
 const nudge = (t, start, { by, ms }) => (t > ms ? null : { x: start.pose.x + by * Math.min(1, t / ms) });
 ```
 
-`springTo`, `kick`, `arc`, `throwOut` and `follow` carry the speed the element already had; `easeTo` sets its own.
+`springTo`, `kick`, `arc`, `throwOut`, `glide`, `snapTo` and `follow` carry the speed the element already had; `easeTo`
+sets its own.
+
+**A turn** (`rotate`, or any key that comes round) goes to its number the long way unless told: from 350 to 10 is 340
+degrees back. `wrap: { rotate: 360 }` on `springTo` and `easeTo` takes the short way, and lands on 370.
 
 <!-- moves: written from the source by npm run reference -->
 
-- **`springTo`** `{ to, stiffness?, damping? }`. Springs each property of `to` there, from where it is and as fast as it is moving. `to`: Where each named property goes. `stiffness`: Pull towards the target per second squared, per unit away; above 0. Default 170. `damping`: Drag on the speed per second; above 0. Default 26.
-- **`easeTo`** `{ to, ms, ease? }`. Eases each property of `to` there over `ms`, from where it is; it sets its own speed. `ms`: How long it takes, in ms; above 0. `ease`: A curve from `ease`, `backEase`, `springEase` or `cubicBezier`, or any (u) => number; default `ease.cubicInOut`.
+- **`springTo`** `{ to, wrap?, stiffness?, damping? }`. Springs each property of `to` there, from where it is and as fast as it is moving. `to`: Where each named property goes. `wrap`: Keys that come round, each with its full turn (`{ rotate: 360 }`): they go to `to` the short way. `stiffness`: Pull towards the target per second squared, per unit away; above 0. Default 170. `damping`: Drag on the speed per second; above 0. Default 26.
+- **`easeTo`** `{ to, ms, ease?, wrap? }`. Eases each property of `to` there over `ms`, from where it is; it sets its own speed. `ms`: How long it takes, in ms; above 0. `ease`: A curve from `ease`, `backEase`, `springEase` or `cubicBezier`, or any (u) => number; default `ease.cubicInOut`.
 - **`arc`** `{ to, ms, height }`. Travels to `to` over `ms` along a path lifted by `height`, leaving at the speed it had and arriving at rest. It always moves `y`, so it takes `y` over even when `to` has none. `to`: Where each named property goes; a `y` left out stays where it is, but the path still lifts. `height`: How far the path's middle sits off the straight line toward negative `y`, in `y`'s units: up on the DOM; a Three.js lift, `y` up, is a negative height.
 - **`kick`** `{ speed, rest?, stiffness?, damping? }`. Adds `speed` to each named property's speed and springs it to `rest`: its identity in an `add` lane, where it began in a `replace` lane. A knock that rings and settles. `speed`: Units per second added to each property's speed; the spring brings it back to its rest. `rest`: Where a kicked property settles. Default: its identity in an `add` lane, where it began in a `replace` lane. Keys not in `speed` are ignored.
 - **`shift`** `{ by, stiffness?, damping? }`. Adds `by` to `x` and `y` at the start and springs each back to 0, keeping the speed it had. `by`: Offset in px added to `x` and/or `y` at the start, then sprung back to 0.
 - **`throwOut`** `{ vx, vy, ms, gravity?, spin?, fade? }`. Flies off from where it is with its own speed plus `vx`, `vy`, falling under gravity, turning by `spin` and fading out, over `ms`: an exit for `remove`. `vx`: Speed added to the element's own in x, in px per second. `vy`: Speed added to the element's own in y, in px per second; up is negative. `ms`: How long the throw lasts, in ms; above 0. `gravity`: Pull down in px per second squared; default 1200. `spin`: Turn in degrees per second, added to the element's own; default none. `fade`: Whether opacity falls to 0 over the throw; default true.
+- **`glide`** `{ props?, slowing?, min?, max?, stiffness?, damping? }`. Slides on at the speed each key had and slows to a stop, as a thrown thing on a table. Past `min` or `max` it springs back to that edge. `props`: The keys that glide; default `["x", "y"]`. `slowing`: ms in which it loses about two thirds of its speed; above 0. More goes further. Default 325. `min`: The lowest each named key may end at. A glide that runs past it springs back to it. `max`: The highest each named key may end at. A glide that runs past it springs back to it.
+- **`snapTo`** `{ stops, slowing?, stiffness?, damping? }`. Springs each key of `stops` to the stop nearest to where a glide would end, at the speed it had: a flick goes to the next one, a slow drop to the closest. `stops`: For each key, the places it may land on, in any order. `slowing`: ms in which the glide that picks the stop loses about two thirds of its speed; more lets a throw skip more stops. Default 325.
+- **`carry`** `{ prop, from?, scale?, band? }`. Moves `prop` by the value it runs on, from where it was: the run of a drag, a wheel or a key press. Give it `time: value`. `prop`: The key the value moves. `from`: Where the key is while the value reads 0; default where it was when the run started. `scale`: Units of the key for each unit of the value; default 1. `band`: Edges it stretches past instead of stopping at. Default none.
 - **`follow`** `{ target, offset?, ms?, props? }`. Joins `target`'s pose plus `offset` over `ms`, from where the element is and as fast as it moves, then stays on it through every re-aim of the target. It never ends, and once it has caught a still target the page rests; for a clock run, not a value. `target`: The element to follow. `offset`: Added to the target's pose, including any difference between the two elements' layout places. `ms`: How long the catch takes, in ms; 0 or more. Default 200. `props`: The properties followed; default `x` and `y`.
 - **`oscillate`** `{ by, ms, phase?, fromRest? }`. Swings each property of `by` around its start value on a sine wave of period `ms`; never ends. With a `phase`, it starts at the start pose and reaches the phase's place within a quarter period. `by`: Peak offset added to each named property's start value. `ms`: Period of one full cycle, in the run's time units; above 0. `phase`: Starting share of the period; default 0. `fromRest`: Blend `phase` in over the first quarter period, so the swing starts at the start pose; default true. false starts at `phase`'s share at once, a jump from the start pose.
 - **`keyframes`** `{ stops, smooth? }`. Eases through ordered `stops`, holding omitted properties, until `last.at + 1`, then `null`. `stops`: At least one `{ at, to, ease? }`: the pose `to` reached at `at` (run time units, never below the stop before), eased from the stop before with `ease`, default linear. `smooth`: Monotone cubic through each key's stops; `true` ends at rest, `{ end: "moving" }` keeps the last span's slope. Cannot be combined with `stop.ease`.
@@ -193,6 +216,10 @@ Spring moves: A unit-mass spring. It rings when damping is below `2 * sqrt(stiff
 - `backEase(options)`: A back curve that pulls back by `amount` before it goes (`"in"`), overshoots by it as it ends (`"out"`), or both (`"inOut"`); `amount: 0` is the cubic.
 - `cubicBezier(x1, y1, x2, y2)`: A CSS `cubic-bezier(x1, y1, x2, y2)` curve from (0, 0) to (1, 1): `x1` and `x2` in [0, 1], `y1` and `y2` may overshoot.
 - `springEase(options)`: A spring from 0 settling on 1, fitted to the span; lower `damping` rings more. As `easeTo`'s `ease` it overshoots and settles within `ms`.
+- `springFeel(ms, bounce)`: `stiffness` and `damping` for a spring that looks done after about `ms`. `bounce` 0 goes straight there, up to 1 rings more, and below 0, down to -1, creeps in.
+- `landing(from, speed, options)`: Where a glide from `from` at `speed` (units per second) comes to rest: the nearest of `stops`, when given.
+- `rubberBand(value, band)`: `value`, held back past `band`'s `min` and `max`: the further it is pulled, the less it follows, and it never gets more than `give` past the edge.
+- `unband(shown, band)`: The value that `rubberBand` shows at `shown`, so a stretch can be caught and pulled on from there.
 - `seeded(seed)`: Repeatable random numbers from 0 up to 1 for a seed, so a scattered scene is the same each run; use it, never `Math.random()`.
 - `mix(from, to, share)`: The number `share` of the way from `from` to `to`.
 - `clamp(value, min, max)`: `value` in `[min, max]`; `NaN` propagates.
@@ -295,10 +322,32 @@ rethrown. Returns a function that stops it.
   engine.derive(badge, [card, size], (c, s) => ({ x: Math.min(c.x ?? 0, (s.width ?? 0) - 80) }));
   ```
   On the DOM writer `width` is only a CSS variable (`--width`) on the stage; it does not size it.
+  A window that slides over content that stands still is a derived element too: the content takes the opposite pose in the
+  same frame, `engine.derive(content, [frame], (f) => ({ x: -(f.x ?? 0), y: -(f.y ?? 0) }))`.
   A derived element asks for no frames of its own, so the page sleeps while its inputs rest. It runs in `main`; other
   runs on the derived element go in their own lanes. Empty `inputs` or an input from another engine throws a
   `RangeError`; a loop through another run (such as an input following the derived element) throws the engine's loop
   error. Remove a derived element before its inputs.
+- `deriveAll(nodes, inputs, fn)` (on `engine`): makes an element of each node, whose poses `fn(...poses)` returns
+  together, in the order of `nodes`; it returns the elements in that order. Use it for what is laid out as one, such as
+  the letters of a word or the cards of a fan: `fn` runs once a frame for all of them, where a `derive` for each would
+  work the whole word out again for every letter. Everything said of `derive`'s `fn` holds; another number of poses
+  than nodes throws a `RangeError`.
+  ```js
+  engine.deriveAll(letters, [page, finger], (p, f) => layOut(word, p.width, f.x)); // one pose for each letter
+  ```
+- `group()` (on `engine`): makes an empty set of elements to derive from while members come and go, such as the pieces
+  a visitor has picked. It is an input like an element (`derive(node, [page, pieces], fn)`), and `fn` gets the poses of
+  its members as one array, in the order they joined, empty when there are none. `group.join(element)` and
+  `group.leave(element)` show in the next frame; a removed element leaves by itself. A member that joins changes what
+  `fn` returns in one frame, so let it count for nothing where it joins (far away, or with a weight of its own that
+  starts at 0) to keep the motion smooth. The same when it goes: bring the weight to 0 with a run and
+  `remove({ at })` after it, since an exit holds still with reduced motion and then goes all at once.
+  ```js
+  const pieces = engine.group();
+  engine.deriveAll(letters, [pieces], (at) => letters.map((_, i) => makeWay(homes[i], at)));
+  pieces.join(engine.element(node, { x: 0, y: 0 })); // made and picked long after the letters
+  ```
 
 `engine.time()` is a read-only value of the engine clock's time in ms (`speed` 1000), the same object on every call,
 for a uniform that runs with time; a manual clock moves it. It cannot be a run's `time` or a lane's `weight`: passing
@@ -357,11 +406,123 @@ scroll.cross(0.5, (direction) => (direction === "forward" ? openPanel() : closeP
   the frame is drawn, so a value it sets shows in that same frame. Use it to feed a motion module's scroll input:
   `scroll.onChange((n) => motion.progress(n))`. `engine.watch` runs after the frame's writes, so a value set there
   draws one frame late. A listener that throws is removed. It returns its unsubscribe.
-- `reducedMotion()` is whether the user asked for reduced motion; the page decides what to leave out.
 - `ready(promise)` makes `gerak check`, `replay` and `render` wait for `promise` before the first frame (fonts and
   the network are already waited for). Call it while the page loads; a rejected promise is a page error, and the
-  tools give up after 15 s. Under the tools' virtual time animation frames only run when a frame is drawn, so a
-  promise that waits on `requestAnimationFrame` never settles.
+  tools give up after 15 s. A page that is not ready after half a second gets animation frames while the
+  tools wait, so its loading screen plays to its end. How many depends on the machine: motion that goes on from the
+  loading screen may be at another point in each pass, so start the page's own motion when it is ready.
+
+## Reduced motion
+
+Some visitors ask their device for less motion, because movement makes them ill. One line honours it for the whole page:
+
+```js
+import { obeyReducedMotion } from "gerak/dom";
+obeyReducedMotion(engine); // before the first run
+```
+
+- `obeyReducedMotion(engine)` from `gerak/dom` follows the visitor's setting (`prefers-reduced-motion`), also when they
+  change it with the page open. It returns a function that stops following it.
+- `engine.reduceMotion(on)` turns it on or off by hand, for a switch on the page.
+- `engine.motionReduced()` is whether it is on now.
+- While it is on, a run on the clock shows its end at once, at its own `at`; one that never ends holds where it was; an
+  exit leaves from where it stands; and a `release` is done at once. `opacity` still changes over time, so things fade in
+  and out. No move needs to know: a page is written once, for everybody.
+- What the visitor moves goes on: a run on a value (scroll, a drag) plays, `engine.smooth` lands at once, and `follow`
+  sits on its target. A throw lands where it would have ended.
+- `run(move, params, { reduced: "play" })` plays one run all the same. Keep it for motion that says something words do
+  not, and keep it small.
+- A move that reads another element (`world.poseOf`) is left alone, since what it reads is still already. If it also moves
+  by itself, let it ask `world.reduced`.
+- `reducedMotion()` from `gerak/dom` is whether the visitor asks for it now, for what is not the engine's: a video that
+  plays by itself, a smooth scroll.
+- **Checking it:** `"reduced": true` in a motion script, and `npx gerak check . index.html script.json --reduced` for a
+  page, name what still moves by itself.
+
+## Dragging
+
+```js
+import { createHand, snapTo } from "gerak/moves";
+import { drag } from "gerak/dom";
+
+const hand = createHand(engine, card);
+drag(cardNode, hand);                                  // picked up, moved, let go: it goes back to what it was doing
+
+const sheetHand = createHand(engine, sheet, { axis: "y", band: { y: { min: 0, give: 80 } } });
+drag(sheetNode, {
+  ...sheetHand,
+  drop: () => sheetHand.drop(snapTo, { stops: { y: [0, 300, 600] } }), // lands on the stop it was thrown at
+}, { axis: "y" });
+```
+
+- `drag(node, target, { axis?, hold? })` from `gerak/dom` lets a mouse, a finger or a pen drag `node`. It calls
+  `target.grab(at)`, `target.move(dx, dy, at)` with the px gone since the grab, and `target.drop(at)`; `at` is a `DragPoint`
+  (`x` and `y` in the view, `pointer`, `cancelled`). It returns a function that stops it. A hand is a target, and so are a
+  page's own functions (a slider that sets a value).
+  - A press that does not move stays a click, and a drag makes none. A mouse picks up after 3 px.
+  - A finger picks up after it rests for `hold` ms (default 200); before that a swipe scrolls the page. With `axis`, a
+    swipe along it also picks up at once, and one across it scrolls: `"x"` for a carousel, `"y"` for a sheet. `hold: 0`
+    without an `axis` picks up at once and never scrolls, for a small thing on a page.
+  - Letting go while it moves throws, at the speed it had, also when the browser was late with a frame. A pointer that
+    rested for 40 ms before it let go puts down.
+  - It sets `touch-action` and turns text selection off on `node`, and puts both back when it stops. An `input` inside
+    `node` works as before.
+  - Dragging is no use to a keyboard: give every drag a button or a key that does the same.
+- `createHand(engine, element, { lane?, axis?, band?, back? })` from `gerak/moves` picks `element` up and moves it on top of
+  whatever else moves it, so what floats can be caught and thrown while it floats. It touches no DOM, so a motion module
+  can use it.
+  - `hand.grab()` takes the element from where it shows, mid-flight too. `hand.move(dx, dy)` puts it that far from there, in
+    the element's own units (in Three.js, `hand.move(dx * unit, -dy * unit)`). `hand.held` says whether it holds it.
+  - `hand.drop()` lets go at the speed it has, and gives the element back to its other motion over `back`
+    (`{ ms, ease? }`, 600 ms with a small bounce).
+  - `hand.drop(move, params)` lets go into a move: `glide` slides on, `snapTo` lands on a stop, `springTo` goes to a place.
+    The element then stays in the hand's lane (`hand.lane`, `"hand"`), above its other motion. Move it on with
+    `element.run(move, params, { lane: hand.lane })`, or give it back with `element.release(hand.lane, { ms })`.
+  - `band: { x: { min, max, give } }` stretches past an edge like a list on a phone, at most `give`. `axis` moves one key
+    only.
+- **Knowing where it will land** (to mark the slot or load the next page): `landing(from, speed, { slowing?, stops? })`
+  gives the number `glide` and `snapTo` end at. Before the drop, `landing(card.pose().x, hand.speed.x, { stops })`.
+
+## On a phone
+
+Motion that is right on numbers can still stutter on a phone, and no tool on a computer shows it. Have the page tell:
+
+```js
+import { createDomWriter, createFrameClock, createFrameRecorder, showFrames } from "gerak/dom";
+
+const looking = new URLSearchParams(location.search).has("frames");      // open the page with ?frames
+const recorder = looking ? createFrameRecorder(createFrameClock(), { part: () => sectionInView() }) : undefined;
+const engine = createEngine({ clock: recorder?.clock ?? createFrameClock(), writer: createDomWriter() });
+if (recorder !== undefined) showFrames(recorder);
+```
+
+- `createFrameRecorder(clock, { part? })` from `gerak/dom` wraps the page's clock (`recorder.clock` goes to `createEngine`)
+  and notes the time between every two frames in a row that the engine drew, so a page at rest counts for nothing. `part`
+  names the part of the page that shows. `recorder.report()` is a `FrameReport`: `usual`, the screen's own ms for a frame;
+  `parts`, each with `frames`, `late` (the share over 1.5 times the usual), `median`, `worst` and `script` (ms the engine
+  and its writers took in a frame); and `slowest`, the ten latest frames, each with the script that held it up (`cause`),
+  which only Chromium tells. `clear()` forgets what it saw; `stop()` ends the noting and `start()` begins
+  it again. It keeps the browser drawing while it notes, so stop it, or leave it out, on the page visitors get.
+- `showFrames(recorder)` shows the report in a corner of the page once a second, out of the way of a finger; returns a
+  function that takes it away.
+
+**Reading it:** late frames with a large `script` are the page's own work: fewer elements, `deriveAll` for what is laid out
+together, less in a `derive`. Late frames with a small `script` are the browser drawing, which this helps:
+
+- **Moving, turning, scaling and fading are cheap** when the node has a layer of its own (`will-change: transform` in the
+  CSS); a new size, a filter, a shadow or a `clip-path` that changes is drawn again in every frame. Bake shadows and masks
+  into the picture. A picture squeezed or turned over a long stretch may be drawn again all the same: put it on a canvas
+  once and move the canvas.
+- **What fades over the page needs its own layer** (`will-change: opacity` in the CSS), or all below it is drawn again.
+- **What appears all at once** is drawn in that frame: `writer.drawing(node, "ahead")` a moment before. Waiting just off
+  screen does not draw it.
+- **What an opaque panel covers** still takes memory: `writer.drawing(node, "none")` once the panel is over it. Too little
+  memory shows as parts that are missing.
+- **The address bar comes and goes in the middle of a scroll,** and the height with it. Lay the page out for the height
+  with the bar (`100svh`), let what fills the screen or waits below reach the height without it (`100lvh`), and do not lay
+  out again on such a `resize`.
+- **A swipe is never straight.** `touch-action: pan-y` on something to pick up gives a slanted swipe to it, and the page does
+  not scroll. `drag` picks up after a rest instead.
 
 ## Layout
 
@@ -548,6 +709,8 @@ const removeBar = scrubber(timeline);
   that engine after `build` returns are lost at the next build.
 - `remove(..., { at })` in `build` takes the node out at scene time `at`; the timeline detaches with `{ keep: true }`,
   so seeking back before `at` puts the node back in its place showing the same frame. A live engine never keeps.
+- Each build has an engine of its own, so `obeyReducedMotion` on the page's engine does not reach it: begin `build` with
+  `engine.reduceMotion(reducedMotion())` on a page visitors get.
 - `createTimeline` builds and shows `0`, paused. With `loop: true` the scene wraps at `ms` and rebuilds on wrap or
   backward seek.
 - `timeline.play()` plays from `time` (at `ms` without `loop`, it first shows `0`).
@@ -564,8 +727,8 @@ const removeBar = scrubber(timeline);
 A pose depends only on the calls and the times they were made, never on which frames were drawn: a page draws the
 same motion at 60 Hz, 144 Hz or on a slow machine.
 
-- `engine.onCall(fn)` calls `fn` with every call made on the engine (element, lane, run, change, stop, release, cut,
-  remove, value, set, smooth) and its clock time; it returns its removal. `record` is built on it.
+- `engine.onCall(fn)` calls `fn` with every call made on the engine (`kind` is `"element"`, `"run"`, `"set"`, `"join"` and
+  so on, one for each call that changes something) and its clock time; it returns its removal. `record` is built on it.
 
 - **Live input is the limit.** A page that sets a value from scroll or pointer events sets it when the browser
   delivers the event, which follows the frames it draws. At 60 and 30 fps the sets land at different times, so
@@ -584,9 +747,11 @@ same motion at 60 Hz, 144 Hz or on a slow machine.
 - `engine.onCall(fn)` shows each call as the page makes it, with its clock time: what was asked for, and when.
 - `element.runs()` shows what the engine holds for an element at the clock's now: each run's lane, move, `at` and
   whether it waits, runs, has ended or was stopped.
+- `element.pose()` is where an element is now, in all its lanes together.
 - In the motion check, a `probe` step reports the poses and the `runs` at that moment, with no browser.
 - `npx gerak check . index.html script.json --real --diagnostics` reports the frame cost per span of the scroll.
-  Motion that looks late on the page while `runs()` shows it running on time is late frames, not the motion.
+  Motion that looks late on the page while `runs()` shows it running on time is late frames, not the motion. On a phone,
+  `createFrameRecorder` names them (On a phone).
 
 ## Checking the motion
 
@@ -619,26 +784,33 @@ export default function motion({ engine, node }) {
   timeline's scene clock), as in `run(move, params, { at: engine.time().current + 200 })`. The check's scene throws
   on any other key, so a module that asks for `clock` fails the check as it would fail in the page.
 - The module reads no browser global; reading one is an error in the report. It is imported again for each pass,
-  so its top-level state starts fresh, but a module it imports is shared between passes.
-- The script is `{ "bursts": [[step, ...], ...], "settle": 3000, "limits": {...} }`. A step is
+  so its top-level state starts fresh. A module it imports may be shared between passes, so keep no state in one.
+- The script is `{ "bursts": [[step, ...], ...], "settle": 3000, "limits": {...}, "reduced": true }`. A step is
   `{ "call": input, "args": [...], "after": ms }`, which calls the input once;
   `{ "sweep": input, "from": n, "to": n, "ms": ms, "args": [...], "after": ms }`, which calls it every 1/60 s over
   `ms` with a number going evenly from `from` to `to`, then `args` (a scroll or a drag); or
   `{ "probe": label, "after": ms }`. `after` defaults to 0 and `args` to none. After each burst the check waits for
   every motion to rest, at most `settle` ms (default 3000).
+- `{ "gesture": [step, ...], "after": ms }` is steps a visitor makes in one go, such as a throw: a call that picks up, a
+  sweep that moves, a call that lets go. No pass waits inside it, so a throw keeps its speed in all of them, and its
+  sweeps may start at 0 each time.
 - It plays three passes. The slow pass waits for rest, at most `settle` ms, before each step after a burst's first;
   the overlapping pass takes each step `after` ms after the one before; the half-rate pass makes the overlapping
-  pass's calls at their exact times and draws at 30 fps instead of 60.
+  pass's calls at their exact times and draws at 30 fps instead of 60. With `"reduced": true` a fourth makes those calls
+  with reduced motion on. Passes run side by side where the computer has the cores for it.
 - The report: `jumps`, steps in the slow or overlapping pass that jump (below), one line for each element and key
   group with the count, the largest and the time of the first; `settledOff`, elements whose pose at the end of a
   burst differs between the slow and the overlapping pass, or that are missing in one (an element still moving
   when `settle` runs out is not compared); `frameRate`, elements whose pose differs between 60 and 30 fps at a
   shared frame time (`Math.random()`, `performance.now()` or counting frames in a move); `errors`, from loading
   the module, an input that throws, an input the module does not return, or a `limits` name that matches no
-  element; `stillMoving`, the elements moving when the last wait ran out, which does not decide `clean`; and
-  `probes`, the overlapping pass's poses at each probe, by label and element name; and `runs`, keyed the same way,
-  each element's `element.runs()` at that probe. `clean` is true when `jumps`, `settledOff`, `frameRate` and
-  `errors` are empty.
+  element; `reduced`, elements that change by themselves with reduced motion on, other than on `opacity` and in a run
+  that asked to `"play"`; `stillMoving`, the elements moving when the last wait ran out, and `notes`, neither of which
+  decides `clean`; `probes`, the overlapping pass's poses at each probe, by label and element name; and `runs`, keyed the
+  same way, each element's `element.runs()` at that probe. `clean` is true when `jumps`, `settledOff`, `frameRate`,
+  `errors` and `reduced` are empty.
+- A sweep that starts at another number than the script last gave its input moves the input there in one frame. The check
+  counts no jump in the 500 ms after it, and says so in `notes`. Turns that end whole turns apart are the same place.
 - Keys are judged in groups: `x`, `y`, `z` and `depth` as one distance; `rotate`, `rotateX` and `rotateY` as the
   angle of the one rotation between two poses, the short way round; `scale`, `scaleX`, `scaleY` and `scaleZ` as
   one distance; every other key alone. A step of a group is a jump when it is over the group's limit and over 3
@@ -676,7 +848,7 @@ check is enough: write no other browser test.
 - **A page:** `npx gerak check . index.html script.json` plays the script on virtual time at 60 fps and reads every
   followed node after each frame. A `cut` (from `element.cut()` or `value.set(n, { jump: true })`) splits that element's
   frames there so the step is not reported as a jump. Two passes play. The `overlapping` pass takes each step `after` ms after the one
-  before. The `slow` pass plays only when a click, hover or scroll step has `after` above 0, and takes each step
+  before. The `slow` pass plays only when a step that acts on the page has `after` above 0, and takes each step
   `settle` ms after the one before. Probes and frames come from the overlapping pass. Chromium launches on the GPU
   where one is present and falls back to SwiftShader; `renderer` in the report is what WebGL reports. `render` and
   `replay` always draw on SwiftShader. The page tools draw a 2D canvas in software too, so canvas work at load costs
@@ -700,13 +872,17 @@ check is enough: write no other browser test.
     non-empty `follow`.
   - `bursts` is a list of bursts, each a list of steps, then `settle` ms (default 2500). A step is `[selector, ms]`
     (a click `ms` after the step before), `{ "click": selector, "after": ms }`, `{ "hover": selector, "after": ms }`,
-    `{ "scroll": share, "axis": "y", "after": ms, "ms": ms }` (`axis` is `"y"` by default, or `"x"` for sideways scroll), `{ "probe": label, "after": ms }` or
-    `{ "frame": label, "after": ms }`. `after` defaults to 0. A scroll step scrolls the page to `share` (0 to 1) of
-    its range by the same distance every frame over `ms` (default 1000). With `of`, `scroll` is in the page's own
-    unit: `{ "scroll": 1350, "of": 1660 }` (a timeline 1660 vh long) is the share 1350 / 1660, with `scroll` from 0
-    to `of`. A probe records the followed nodes at that
-    moment; a frame is a viewport screenshot. Each clicked or hovered element must be inside the page when its step
-    runs. A scrolled page is checked by scrolling it down and back:
+    `{ "scroll": share, "axis": "y", "after": ms, "ms": ms }` (`axis` is `"y"` by default, or `"x"` for sideways scroll),
+    `{ "drag": selector, "by": [dx, dy], "ms": ms, "after": ms }`, `{ "key": "ArrowRight", "after": ms }` (any key name of
+    the DOM), `{ "probe": label, "after": ms }` or `{ "frame": label, "after": ms }`. `after` defaults to 0. A scroll step
+    scrolls the page to `share` (0 to 1) of its range by the same distance every frame over `ms` (default 1000). With
+    `of`, `scroll` is in the page's own unit: `{ "scroll": 1350, "of": 1660 }` (a timeline 1660 vh long) is the share
+    1350 / 1660, with `scroll` from 0 to `of`. A drag presses the centre of `selector`, goes `by` px over `ms` (default 300) and lets go. `"hold"` is the ms it
+    rests before it moves and `"rest"` before it lets go (both 0 by default): `hold` is how a finger picks up what may also
+    scroll, and `rest` takes the speed out of the throw. `"pointer"` is `"mouse"` (default) or `"touch"`. A finger that
+    scrolls the page scrolls it in real time, so scroll with a scroll step. A probe records the followed nodes at that
+    moment; a frame is a viewport screenshot. Each clicked, hovered or dragged element must be inside the page when its
+    step runs. A scrolled page is checked by scrolling it down and back:
     `[[{ "scroll": 1, "ms": 1500 }], [{ "scroll": 0, "ms": 1500 }]]`.
   - `jump` (default 40) is the px a node may move between frames, plus however far the page scrolled between them;
     a move is a jump when it is also over 3 times the node's moves just before and after it. `near` (default 8)
@@ -732,7 +908,7 @@ check is enough: write no other browser test.
     (top-left and size in viewport CSS px), `at` (ms), `scrollY` and `detail`.
   - `settledOff` lists the nodes whose settled place at the end of a burst differs by more than `near` between the
     slow and the overlapping pass. It is empty when only the overlapping pass plays.
-  - `findings` are "drawn differs" and "held over text" findings, in the same shape.
+  - `findings` are "drawn differs" and "held over text" findings, and with `--reduced` "travels", in the same shape.
   - `info` holds leaving jumps, the jumps of the `--real` session, and states too short to be findings.
   - `errors` hold page errors, probe and frame errors, each prefixed by its pass, and the coverage errors below.
   - `probes` is each probe's label with, per followed node, `x`, `y`, `width`, `height` (CSS px), `opacity`
@@ -770,8 +946,12 @@ check is enough: write no other browser test.
     `data-gerak-allow-overlap` on either element.
   - A state seen at one read only (a drawn-differs read, a hold within `holdMs` and `holdScroll`) is `info`, not a
     finding.
+- **`--reduced`** opens the page as a visitor who asked for reduced motion. A followed node that moves while the script
+  neither scrolls nor drags, and with no cut, is a "travels" finding: the engine was not told (`obeyReducedMotion`), or
+  something other than the engine moves it. A drag or scroll step's own frames are the visitor's.
 - **`--real`** adds one real-time session at the overlapping timing. Its jumps are `info`, its page
-  errors, or the error that stopped it, `realErrors`; it plays after the virtual passes and never decides `clean`.
+  errors, or the error that stopped it, `realErrors`; it plays after the virtual passes and never decides `clean`. One that
+  stops half way keeps its frames from before, and the error names the burst.
 - **`--diagnostics`** adds `diagnostics`. With `--real` it also reports the frame cost per span of the scroll, in
   `diagnostics.real.spans`: each tenth of the scroll range, or the element each `spans` selector names (the span
   its box holds at the viewport's middle). A span has `span`, `frames`, `medianMs`, `p95Ms` and `over33` (frames
@@ -790,10 +970,11 @@ check is enough: write no other browser test.
 - **WebGL:** `render` and `replay` draw WebGL (a Three.js canvas) in software (SwiftShader), with or without a GPU;
   `check` draws on the GPU when one is present.
 - `npx gerak replay . index.html script.json` plays the script on virtual time at 60 and 30 fps and compares every
-  shared frame within 0.5 px, or within `near` px (default 8) when the script has scroll or hover steps, since the
+  shared frame within 0.5 px, or within `near` px (default 8) when the script has scroll, hover or drag steps, since the
   browser delivers those events with the frames it draws. It takes `--sizes` too.
 - A custom writer makes its nodes followable with `registerReader` (3D, `registerReader`).
-- `npx gerak docs <name>` prints the entry that defines `name` again; `npx gerak docs` lists the names.
+- `npx gerak docs <name>` prints the entry that defines `name` again, or a whole section, as `npx gerak docs "On a phone"`;
+  `npx gerak docs` lists the names.
 - `npx gerak skills` installs the agent skills into `.claude/skills` (`--dir` for another folder); `--check` exits 1
   when an installed one differs.
 

@@ -1,4 +1,4 @@
-import { applyLane, identity } from "./compose.ts";
+import { applyLane, identity, travels } from "./compose.ts";
 import { envelopeAt, type FadeEvent } from "./envelope.ts";
 import type { LaneMode, Pose, RunStatus, Start } from "./types.ts";
 import { readValue, sampleTime, settling, valueAt, withSample, type ValueState } from "./value.ts";
@@ -18,6 +18,8 @@ interface Learned {
   endedAt: number | undefined;
   /** What the run's clock read at the segment's start, so the move's time is counted from there. */
   readonly from: number;
+  /** The pose the move ends at, null when it never ends; undefined until a still segment asks. */
+  end: Pose | null | undefined;
 }
 
 export type LaneWeight =
@@ -32,6 +34,10 @@ export type Segment =
       /** The move's time from which its pose changes only with what it reads, when it has one. */
       readonly restsFrom: number | undefined;
       learned: Learned | undefined;
+      /** The clock time from which the visitor sees no travel, for a page with reduced motion. */
+      still: number | undefined;
+      /** ms that ended stills have held a move that never ends, so it goes on from where it was. */
+      waited: number;
     }
   | { readonly kind: "stop"; readonly from: number; frozen: Pose | undefined };
 
@@ -47,7 +53,13 @@ export interface RunState<N> {
   /** Properties claimed by segments that were folded away. */
   readonly claimed: Set<string>;
   dropped: boolean;
+  /** Whether it plays as it is with reduced motion: the page asked, or the visitor's own value drives it. */
+  readonly plays: boolean;
+  /** Whether its move has read another element, and so follows one that is still already. */
+  reads: boolean;
 }
+
+export type MoveSegment = Extract<Segment, { readonly kind: "move" }>;
 
 export interface LaneState<N> {
   readonly name: string;
@@ -70,6 +82,38 @@ export interface ElementState<N> {
   ordered: readonly LaneState<N>[] | undefined;
   removeAt: number | undefined;
   written: Pose | undefined;
+  /** The elements its moves have read, and those whose moves have read it. */
+  readonly reads: Set<ElementState<N>>;
+  readonly readBy: Set<ElementState<N>>;
+  /** The time of the first draw since which nothing moves it; undefined while something may. */
+  restedAt: number | undefined;
+  /** Whether it, and all it reads, is at rest: until a call wakes it, its pose is the one written. */
+  asleep: boolean;
+}
+
+/** The elements, and every one that reads one of them, directly or through others. */
+export function withReaders<N>(from: Iterable<ElementState<N>>): Set<ElementState<N>> {
+  const found = new Set(from);
+  // A set goes on with what is added while it is walked.
+  for (const element of found) for (const reader of element.readBy) found.add(reader);
+  return found;
+}
+
+/** Notes what a draw at `now` saw. An element sleeps a draw after its last motion, once its old runs are pruned. */
+export function settle<N>(element: ElementState<N>, now: number, active: boolean): void {
+  if (active) {
+    element.restedAt = undefined;
+    return;
+  }
+  element.restedAt ??= now;
+  if (now - 1 < element.restedAt) return;
+  for (const read of element.reads) if (!read.asleep) return;
+  element.asleep = true;
+}
+
+export function wake<N>(element: ElementState<N>): void {
+  element.asleep = false;
+  element.restedAt = undefined;
 }
 
 export function createLane<N>(
@@ -129,8 +173,10 @@ export function compose<N>(element: ElementState<N>, time: number, stop?: LaneSt
     if (lane.runs.length === 0) continue;
     const envelope = envelopeAt(lane.events, time, lane.epoch);
     const own = lanePose(element, lane, time, undefined, envelope.epoch);
-    if (Object.keys(own).length > 0)
-      pose = applyLane(pose, own, lane.mode, weightAt(lane, time) * envelope.weight);
+    if (Object.keys(own).length > 0) {
+      const weight = weightAt(lane, time);
+      pose = applyLane(pose, own, lane.mode, weight * envelope.weight, weight * envelope.travel);
+    }
   }
   return pose;
 }
@@ -138,6 +184,16 @@ export function compose<N>(element: ElementState<N>, time: number, stop?: LaneSt
 interface Cut<N> {
   readonly run: RunState<N>;
   readonly before: number;
+}
+
+/** `time`, or while a start is learned the start itself for a still segment: it was already where it is, so the
+ * jump that put it there is no speed. */
+function seenAt(segment: Segment | undefined, time: number): number {
+  return segment?.kind === "move" && segment.still !== undefined ? sampleTime(time) : time;
+}
+
+function started<N>(run: RunState<N>, time: number): boolean {
+  return run.startAt <= seenAt(run.segments[0], time);
 }
 
 /** A lane's own pose at `time`: for each property, the latest run that has claimed it. With a cut,
@@ -151,14 +207,14 @@ export function lanePose<N>(
 ): Pose {
   const [only] = lane.runs;
   if (only !== undefined && lane.runs.length === 1 && cut === undefined)
-    return only.startAt > time || only.startAt < epoch ? {} : (runPose(element, only, time) ?? {});
+    return !started(only, time) || only.startAt < epoch ? {} : (runPose(element, only, time) ?? {});
   const counted: { run: RunState<N>; limit: number }[] = [];
   for (const run of lane.runs) {
     if (cut !== undefined && run === cut.run) {
-      if (run.startAt <= time && run.startAt >= epoch) counted.push({ run, limit: cut.before });
+      if (started(run, time) && run.startAt >= epoch) counted.push({ run, limit: cut.before });
       break;
     }
-    if (run.startAt > time || run.startAt < epoch) continue;
+    if (!started(run, time) || run.startAt < epoch) continue;
     counted.push({ run, limit: run.segments.length });
   }
   const claimed = new Set<string>();
@@ -183,7 +239,7 @@ export function claims<N>(
 ): Set<string> {
   const names = new Set(run.claimed);
   run.segments.forEach((segment, i) => {
-    if (i >= limit || segment.from > time) return;
+    if (i >= limit || segment.from > seenAt(segment, time)) return;
     switch (segment.kind) {
       case "move":
         for (const name of learn(element, run, i).props) names.add(name);
@@ -208,7 +264,7 @@ function numberOf<N>(run: RunState<N>): ValueState | undefined {
 function segmentAt<N>(run: RunState<N>, time: number, limit: number): number {
   for (let i = Math.min(limit, run.segments.length) - 1; i >= 0; i -= 1) {
     const segment = run.segments[i];
-    if (segment !== undefined && segment.from <= time) return i;
+    if (segment !== undefined && segment.from <= seenAt(segment, time)) return i;
   }
   return -1;
 }
@@ -229,12 +285,56 @@ export function runPose<N>(
       return segment.frozen;
     case "move": {
       const learned = learn(element, run, i);
-      return {
-        ...learned.held,
-        ...movePose(segment.step, learned, numberOf(run), clockOf(run, time) - learned.from, time),
-      };
+      const at = seenAt(segment, time);
+      const pose = movePose(segment.step, learned, numberOf(run), timeIn(run, segment, time), time);
+      if (!isStill(run, segment, at)) return { ...learned.held, ...pose };
+      const shown = { ...learned.held, ...stillPose(element, run, segment, learned) };
+      for (const [name, value] of Object.entries(pose)) if (!travels(name)) shown[name] = value;
+      return shown;
     }
   }
+}
+
+/** Whether the move changes a property that a still segment goes on changing. */
+function fades(learned: Learned): boolean {
+  return [...learned.props].some((name) => !travels(name));
+}
+
+/** The move's own time at clock `time`: ms of the run's clock since the segment began, less what it was held. */
+function timeIn<N>(run: RunState<N>, segment: MoveSegment, time: number): number {
+  const from = segment.learned?.from ?? clockOf(run, segment.from);
+  const t = clockOf(run, time) - from - segment.waited;
+  return segment.still === undefined ? t : Math.max(0, t);
+}
+
+/** Whether the segment's travel is still at `time`. A run that reads another element moves only as that one does. */
+function isStill<N>(run: RunState<N>, segment: MoveSegment, time: number): boolean {
+  return segment.still !== undefined && time >= segment.still && !run.reads;
+}
+
+/** Where a still segment stands: at its end, or where it was when it has none or takes its element away. */
+function stillPose<N>(
+  element: ElementState<N>,
+  run: RunState<N>,
+  segment: MoveSegment,
+  learned: Learned,
+): Pose {
+  const end = run.lane === element.exit ? null : endOf(segment.step, learned);
+  if (end !== null) return end;
+  const held = timeIn(run, segment, segment.still ?? segment.from);
+  return movePose(segment.step, learned, undefined, held, segment.from);
+}
+
+/** How long, in ms, a move may take and still have an end. */
+const LONGEST = 2 ** 22;
+
+/** The pose the move ends at, or null when it gives one for as long as it is asked. */
+function endOf(step: Step, learned: Learned): Pose | null {
+  if (learned.end !== undefined) return learned.end;
+  let t = 1;
+  while (t < LONGEST && step(t, learned.start) !== null) t *= 2;
+  learned.end = t < LONGEST ? restOf(step, learned, t) : null;
+  return learned.end;
 }
 
 function movePose(
@@ -271,7 +371,8 @@ export function moving<N>(element: ElementState<N>, run: RunState<N>, time: numb
       if (value !== undefined) return settling(value, time);
       if (run.time !== undefined && !settling(run.time, time)) return false;
       const learned = learn(element, run, i);
-      const t = clockOf(run, time) - learned.from;
+      if (isStill(run, segment, time) && !fades(learned)) return false;
+      const t = timeIn(run, segment, time);
       if (segment.restsFrom !== undefined && t >= segment.restsFrom) return false;
       return segment.step(t, learned.start) !== null;
     }
@@ -289,8 +390,9 @@ export function runStatus<N>(element: ElementState<N>, run: RunState<N>, time: n
     case "move": {
       const learned = learn(element, run, i);
       if (numberOf(run) !== undefined) return ended(learned, time) ? "ended" : "running";
-      const t = clockOf(run, time) - learned.from;
-      return segment.step(t, learned.start) === null ? "ended" : "running";
+      if (isStill(run, segment, time) && !fades(learned))
+        return endOf(segment.step, learned) === null ? "running" : "ended";
+      return segment.step(timeIn(run, segment, time), learned.start) === null ? "ended" : "running";
     }
   }
 }
@@ -380,7 +482,7 @@ function learnMove<N>(
   element: ElementState<N>,
   run: RunState<N>,
   i: number,
-  segment: { readonly from: number; readonly step: Step; learned: Learned | undefined },
+  segment: MoveSegment,
 ): Learned {
   const lane = run.lane;
   const at = segment.from;
@@ -427,6 +529,7 @@ function learnMove<N>(
       endedAt: done ? at : undefined,
       seen: 0,
       from: clockOf(run, at),
+      end: undefined,
     };
     segment.learned = learned;
     return learned;
@@ -474,6 +577,47 @@ export function learnStarted<N>(element: ElementState<N>, now: number): void {
             break;
         }
       });
+}
+
+/** Stills what the clock moves from `now` on, or sets it going again: a move that has an end stays there, one that
+ * never ends goes on from where it was held. */
+export function reduceElement<N>(element: ElementState<N>, on: boolean, now: number): void {
+  for (const lane of lanesInOrder(element))
+    for (const run of lane.runs) {
+      if (run.plays) continue;
+      run.segments.forEach((segment, i) => {
+        if (segment.kind !== "move") return;
+        if (on) segment.still ??= Math.max(now, segment.from);
+        else if (segment.still !== undefined && segment.from > now) segment.still = undefined;
+        else if (segment.still !== undefined) {
+          const learned = learn(element, run, i);
+          // A run that reads another element was never held, and has no end to look for.
+          if (!run.reads) {
+            if (endOf(segment.step, learned) !== null) return;
+            segment.waited += clockOf(run, now) - clockOf(run, segment.still);
+          }
+          segment.still = undefined;
+        }
+      });
+    }
+}
+
+/** Whether a still segment or release has begun by `now` that is not in `drawn` yet; it is after. The element goes
+ * there in one frame, on purpose. */
+export function leaps<N>(element: ElementState<N>, now: number, drawn: WeakSet<object>): boolean {
+  let any = false;
+  const take = (leap: object, at: number | undefined): void => {
+    if (at === undefined || at > now || drawn.has(leap)) return;
+    drawn.add(leap);
+    any = true;
+  };
+  for (const lane of lanesInOrder(element)) {
+    for (const run of lane.runs)
+      for (const segment of run.segments) if (segment.kind === "move") take(segment, segment.still);
+    for (const event of lane.events)
+      if (event.kind === "release" && event.still === true) take(event, event.at);
+  }
+  return any;
 }
 
 /** Whether every property the run has claimed by `time` has been claimed by a later run in its lane. */

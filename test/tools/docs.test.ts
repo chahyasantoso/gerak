@@ -88,10 +88,16 @@ describe("E48: gerak docs and engine.md entries", () => {
     expect(duplicates).toEqual([]);
   });
 
-  it("prints an entry, lists names, and reports closest names on unknown input", async () => {
+  it("prints an entry or a section, lists names, and reports closest names on unknown input", async () => {
     const spring = await runCli(["docs", "springTo"]);
     expect(spring.code).toBe(0);
     expect(spring.stdout.trim()).toBe(docEntry(ENGINE_MD, "springTo"));
+
+    const section = await runCli(["docs", "on a phone"]);
+    expect(section.code).toBe(0);
+    expect(section.stdout).toMatch(/^## On a phone\n/);
+    expect(section.stdout).toContain("createFrameRecorder");
+    expect(section.stdout.match(/^## /gm)).toHaveLength(1);
 
     const missing = await runCli(["docs", "noSuchMove"]);
     expect(missing.code).toBe(1);

@@ -3,6 +3,7 @@
   "version": "0.0.0",
   "private": true,
   "type": "module",
+  "sideEffects": false,
   "description": "A motion engine: the app moves its elements, gerak keeps the motion smooth.",
   "license": "MIT",
   "engines": {
@@ -38,6 +39,10 @@
     "./browser": {
       "types": "./dist/browser.d.ts",
       "default": "./dist/gerak.browser.js"
+    },
+    "./browser.min": {
+      "types": "./dist/browser.d.ts",
+      "default": "./dist/gerak.browser.min.js"
     }
   },
   "bin": {

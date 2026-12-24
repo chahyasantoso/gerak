@@ -18,7 +18,8 @@ request to one reference file, and keeps its human docs as a separate lookup. Bu
 - **`gerak`, the core skill** ("read first to make anything move with gerak"), at most 100 lines: the workflow
   (motion in a module, the motion check, the browser check for looks and wiring), the rules (one engine; never write
   `transform` or `opacity` on a node the engine moves), and a "what to read" table.
-- **References by task**, beside the core skill: `scroll.md`, `3d.md`, `particles.md`, `timeline-reel.md`. Each row
+- **References by task**, beside the core skill: `scroll.md`, `3d.md`, `particles.md`, `timeline-reel.md`, and those of
+  [reach-plan.md](reach-plan.md) (R6), which also show whole files that tests run. Each row
   names a need and its export ("a full-viewport quad: `viewSize3d`"). A reference says how pieces go together and
   sends the agent to `gerak docs <name>` for each entry; it never restates one. Their content starts from:
   - D16's list and D30's six facts: a page-wide progress is `scrollValue` with no `section`; smooth a source once and

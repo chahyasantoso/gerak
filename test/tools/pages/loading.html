@@ -1,0 +1,49 @@
+<!doctype html>
+<html>
+  <head>
+    <style>
+      body {
+        margin: 0;
+      }
+      div {
+        position: absolute;
+        width: 60px;
+        height: 60px;
+        background: #258;
+      }
+    </style>
+    <script type="importmap">
+      {
+        "imports": {
+          "gerak": "/dist/core/index.js",
+          "gerak/moves": "/dist/moves/index.js",
+          "gerak/dom": "/dist/dom/index.js"
+        }
+      }
+    </script>
+  </head>
+  <body>
+    <div id="cover" style="top: 100px"></div>
+    <div id="card" style="top: 200px"></div>
+    <button id="go" style="position: absolute; top: 300px">Go</button>
+    <script type="module">
+      import { createEngine } from "gerak";
+      import { easeTo, springTo } from "gerak/moves";
+      import { createDomWriter, createFrameClock, ready } from "gerak/dom";
+
+      const engine = createEngine({ clock: createFrameClock(), writer: createDomWriter() });
+      const cover = engine.element(document.getElementById("cover"), { x: 0 });
+      const card = engine.element(document.getElementById("card"), { x: 0 });
+      // A loading screen that leaves before the page can be used.
+      cover.run(easeTo, { to: { x: 300 }, ms: 400 });
+      const played = (resolve) => {
+        if (performance.now() < 400) requestAnimationFrame(() => played(resolve));
+        else resolve();
+      };
+      ready(new Promise(played));
+      document
+        .getElementById("go")
+        .addEventListener("click", () => card.run(springTo, { to: { x: 200 } }));
+    </script>
+  </body>
+</html>

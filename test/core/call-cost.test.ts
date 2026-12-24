@@ -74,18 +74,27 @@ function beside(settled: number): { readonly make: number; readonly remove: numb
   return { make, remove };
 }
 
-/** The ms the fastest of three rounds took to make `count` elements with a run each at one time,
- * each run starting at once or `later` ms apart. */
+/** The ms it takes to make `count` elements with a run each at one time, each run starting at once or `later` ms
+ * apart. */
 function burst(count: number, later: number): number {
-  let best = Number.POSITIVE_INFINITY;
-  for (let round = 0; round < 3; round += 1) {
-    const engine = quiet();
-    const start = performance.now();
-    for (let i = 0; i < count; i += 1)
-      engine.element({ i }, { x: 0 }).run(easeTo, { to: { x: 10 }, ms: 16 }, { at: i * later });
-    best = Math.min(best, performance.now() - start);
+  const engine = quiet();
+  const start = performance.now();
+  for (let i = 0; i < count; i += 1)
+    engine.element({ i }, { x: 0 }).run(easeTo, { to: { x: 10 }, ms: 16 }, { at: i * later });
+  return performance.now() - start;
+}
+
+/** How many times as long 4000 elements take in one burst as in eight bursts of 500, by the fastest of eight rounds
+ * of each. Both make as many and take turns, so a busy machine slows both alike. */
+function growth(later: number): number {
+  const best = { apart: Number.POSITIVE_INFINITY, together: Number.POSITIVE_INFINITY };
+  for (let round = 0; round < 8; round += 1) {
+    let apart = 0;
+    for (let i = 0; i < 8; i += 1) apart += burst(500, later);
+    best.apart = Math.min(best.apart, apart);
+    best.together = Math.min(best.together, burst(4000, later));
   }
-  return best;
+  return best.together / best.apart;
 }
 
 describe("E40: a call costs what it can change", () => {
@@ -97,10 +106,9 @@ describe("E40: a call costs what it can change", () => {
     expect(many.remove).toBeLessThan(few.remove * 4);
   });
 
-  it("makes 4000 elements at one time, or scheduled later, in well under the 64 times a cost per pair would take", () => {
-    burst(500, 0);
-    expect(burst(4000, 0)).toBeLessThan(burst(500, 0) * 32);
-    expect(burst(4000, 1)).toBeLessThan(burst(500, 1) * 32);
+  it("makes 4000 elements at one time, or scheduled later, in well under the 8 times eight bursts of 500 that a cost per pair would take", () => {
+    expect(growth(0)).toBeLessThan(4);
+    expect(growth(1)).toBeLessThan(4);
   });
 
   it("a follower's takeover and its leader's change at one time, among a burst, draw the same in either order", () => {
