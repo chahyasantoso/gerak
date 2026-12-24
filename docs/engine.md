@@ -725,7 +725,7 @@ export default function motion({ engine, node }) {
   same way, each element's `element.runs()` at that probe. `clean` is true when `jumps`, `settledOff`, `frameRate`,
   `errors` and `reduced` are empty.
 - A sweep that starts at another number than the script last gave its input moves the input there in one frame. The check
-  counts no jump in that frame, and says so in `notes`. Turns that end whole turns apart are the same place.
+  counts no jump in the 500 ms after it, and says so in `notes`. Turns that end whole turns apart are the same place.
 - Keys are judged in groups: `x`, `y`, `z` and `depth` as one distance; `rotate`, `rotateX` and `rotateY` as the
   angle of the one rotation between two poses, the short way round; `scale`, `scaleX`, `scaleY` and `scaleZ` as
   one distance; every other key alone. A step of a group is a jump when it is over the group's limit and over 3

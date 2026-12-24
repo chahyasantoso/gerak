@@ -400,7 +400,7 @@ describe("E116: the reduced pass of the motion check", () => {
 });
 
 describe("E122: a sweep that starts elsewhere than its input stands", () => {
-  const sweep = (from: number, to: number) => ({ sweep: "scroll", from, to, ms: 400 });
+  const sweep = (from: number, to: number) => ({ sweep: "scroll", from, to, ms: 1500 });
 
   it("names the jump as the script's and does not count it", async () => {
     const report = await run("reduced.mjs", { bursts: [[sweep(0, 0.2)], [sweep(0.9, 1)]] });
@@ -410,6 +410,12 @@ describe("E122: a sweep that starts elsewhere than its input stands", () => {
         /^a sweep of "scroll" starts at 0.9 where the script had left it at 0.2/,
       ),
     ]);
+  });
+
+  it("does not count the frames in which a smoothed input lands either", async () => {
+    const report = await run("soft-scroll.mjs", { bursts: [[sweep(0, 0.2)], [sweep(0.9, 1)]] });
+    expect(report.jumps).toEqual([]);
+    expect(report.notes).toHaveLength(1);
   });
 
   it("still counts a jump the module makes elsewhere in that sweep", async () => {
@@ -436,5 +442,13 @@ describe("a turn that settles whole turns apart", () => {
       ],
     });
     expect(report.settledOff).toEqual([]);
+  });
+});
+
+describe("a pass played in a thread of its own", () => {
+  it("is an error of the check when its thread ends with no answer", async () => {
+    const report = await run("stops-apart.mjs", { bursts: [[]] });
+    expect(report.clean).toBe(false);
+    expect(report.errors).toEqual(["the slow pass stopped: its thread ended with code 3"]);
   });
 });

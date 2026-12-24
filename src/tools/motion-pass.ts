@@ -64,7 +64,7 @@ interface Action {
 }
 
 /** A sweep that began elsewhere than the script had left its input, which moves there in one frame. */
-interface Leap {
+export interface Leap {
   readonly time: number;
   readonly input: string;
   readonly left: number;
@@ -85,7 +85,7 @@ export type PassPlan =
       readonly burstEndTimes: readonly number[];
     };
 
-interface BurstEnd {
+export interface BurstEnd {
   readonly poses: ReadonlyMap<string, Pose>;
   /** Elements written in the burst's last frame: still moving, so not compared. */
   readonly moving: ReadonlySet<string>;
@@ -103,6 +103,7 @@ export interface PassResult {
   readonly runs: Readonly<Record<string, Readonly<Record<string, readonly RunInfo[]>>>>;
   readonly steppedKeys: ReadonlyMap<string, ReadonlyMap<string, ReadonlySet<number>>>;
   readonly derivedFrom: ReadonlyMap<string, readonly string[]>;
+  /** The times of the frames each element was cut in. */
   readonly cuts: ReadonlyMap<string, readonly number[]>;
   readonly leaps: readonly Leap[];
   /** Elements with a run that asked to play with reduced motion. */
@@ -287,7 +288,7 @@ export async function runPass(
       const entry = writer.writes[writeCursor];
       writeCursor += 1;
       if (entry === undefined) continue;
-      live.set(entry.node, { ...entry.pose });
+      live.set(entry.node, entry.pose);
       writtenNow.add(entry.node.name);
     }
     while (detachCursor < writer.detached.length) {
@@ -299,11 +300,10 @@ export async function runPass(
     return writtenNow;
   };
 
+  /** Each element's pose. One that has not moved since an earlier call has the same object as then. */
   const posesNow = (): Map<string, Pose> => {
     syncLive();
-    const copy = new Map<string, Pose>();
-    for (const [token, pose] of live) copy.set(token.name, { ...pose });
-    return copy;
+    return new Map([...live].map(([token, pose]) => [token.name, pose]));
   };
 
   let nextFrame = 0;
@@ -311,9 +311,7 @@ export async function runPass(
     const t = frameTime(nextFrame, options.fps);
     clock.to(t);
     lastFrameWritten = syncLive();
-    const poses = new Map<string, Pose>();
-    for (const [token, pose] of live) poses.set(token.name, { ...pose });
-    frames.push({ index: nextFrame, time: t, poses });
+    frames.push({ index: nextFrame, time: t, poses: posesNow() });
     nextFrame += 1;
   };
 

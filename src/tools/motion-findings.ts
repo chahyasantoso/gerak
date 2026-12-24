@@ -6,7 +6,9 @@ import { jumpsIn, type JumpStep } from "./jumps.ts";
 import {
   NEAR_TOLERANCE,
   TIME_TOLERANCE,
+  type BurstEnd,
   type FrameSnapshot,
+  type Leap,
   type PassResult,
 } from "./motion-pass.ts";
 import type { ElementLimits } from "./motion-script.ts";
@@ -26,6 +28,14 @@ function baseNameOf(name: string): string {
 
 export function formatNumber(n: number): string {
   return Number(n.toFixed(2)).toString();
+}
+
+/** ms after a leap in which a smoothed input is still on its way there. */
+const LEAP_LASTS = 500;
+
+/** Whether `time` is in or shortly after a leap of the script, whose jumps say nothing of the motion. */
+function leapt(leaps: readonly Leap[], time: number): boolean {
+  return leaps.some((leap) => time > leap.time && time <= leap.time + LEAP_LASTS);
 }
 
 /** The time of each frame that is the first to show one of `times`: a call at a frame's time comes after it. */
@@ -110,9 +120,11 @@ function groupDistance(group: KeyGroup, a: Pose, b: Pose, stepKeys: ReadonlySet<
 
 export function groupsInPoses(poses: readonly Pose[], stepKeys: ReadonlySet<string>): string[] {
   const groups = new Set<string>();
-  for (const pose of poses)
+  poses.forEach((pose, i) => {
+    if (pose === poses[i - 1]) return;
     for (const key of Object.keys(pose))
       if (!stepKeys.has(key)) groups.add(groupName(groupOf(key)));
+  });
   return [...groups];
 }
 
@@ -143,13 +155,15 @@ export function buildMotionJumpSteps(
   if (first === undefined || poses.length < 2) return [];
   const group = groupOf(groupNameIn);
   const stepKeys = options.stepKeys ?? new Set<string>();
-  const measure = options.distance ?? ((a: Pose, b: Pose) => groupDistance(group, a, b, stepKeys));
+  const distance = options.distance ?? ((a: Pose, b: Pose) => groupDistance(group, a, b, stepKeys));
+  // An element at rest keeps its pose object from frame to frame.
+  const measure = (a: Pose, b: Pose): number => (a === b ? 0 : distance(a, b));
   let allowed = options.limit;
   if (allowed === undefined) {
     let span = 0;
     for (let i = 1; i < poses.length; i += 1) {
       const pose = poses[i];
-      if (pose === undefined) continue;
+      if (pose === undefined || pose === poses[i - 1]) continue;
       span = Math.max(span, measure(first, pose));
     }
     allowed = Math.max(0.05 * span, jumpFloor(group));
@@ -294,10 +308,6 @@ export function collectJumps(
   const findings: string[] = [];
 
   const derivedSplits = splitsOfDerived(pass, limits);
-  const leapFrames = framesShowing(
-    pass.frames,
-    pass.leaps.map((leap) => leap.time),
-  );
 
   for (const name of elementNames) {
     const base = baseNameOf(name);
@@ -305,17 +315,14 @@ export function collectJumps(
     const declaredSteps = new Set<string>(elementLimits?.steps ?? []);
 
     // Unbroken runs of frames where this element exists, split at its cuts.
-    const elementCuts = pass.cuts.get(name) ?? [];
-    const dropped = new Set([...(derivedSplits.get(name) ?? []), ...leapFrames]);
+    const cutFrames = new Set(pass.cuts.get(name));
+    const dropped = derivedSplits.get(name) ?? new Set<number>();
     const runs: { poses: Pose[]; times: number[] }[] = [];
     let current: { poses: Pose[]; times: number[] } | undefined;
     for (const frame of pass.frames) {
       const pose = frame.poses.get(name);
       if (pose !== undefined) {
-        const lastTime = current?.times.at(-1);
-        const cutBetween =
-          lastTime !== undefined && elementCuts.some((c) => c > lastTime && c <= frame.time);
-        if (current === undefined || cutBetween) {
+        if (current === undefined || cutFrames.has(frame.time)) {
           current = { poses: [], times: [] };
           runs.push(current);
         }
@@ -358,7 +365,7 @@ export function collectJumps(
         for (const k of indices) {
           const step = steps[k];
           const time = times[k];
-          if (step === undefined || time === undefined) continue;
+          if (step === undefined || time === undefined || leapt(pass.leaps, time)) continue;
           if (count === 0) firstTime = time;
           count += 1;
           if (step.size > largest) largest = step.size;
@@ -433,7 +440,7 @@ export function collectJumps(
           for (const k of jumpsIn(gridSteps)) {
             const step = gridSteps[k];
             const time = gridTimes[k];
-            if (step === undefined || time === undefined) continue;
+            if (step === undefined || time === undefined || leapt(pass.leaps, time)) continue;
             if (gridCount === 0) gridFirstTime = time;
             gridCount += 1;
             if (step.size > gridLargest) gridLargest = step.size;
@@ -441,7 +448,7 @@ export function collectJumps(
           for (const k of jumpsIn(otherSteps)) {
             const step = otherSteps[k];
             const time = otherTimes[k];
-            if (step === undefined || time === undefined) continue;
+            if (step === undefined || time === undefined || leapt(pass.leaps, time)) continue;
             if (otherCount === 0) otherFirstTime = time;
             otherCount += 1;
             if (step.size > otherLargest) otherLargest = step.size;
@@ -492,12 +499,10 @@ export function collectReduced(pass: PassResult): string[] {
   );
 }
 
-export function leapNotes(passes: readonly PassResult[]): string[] {
-  const notes = passes.flatMap((pass) =>
-    pass.leaps.map(
-      ({ input, left, from }) =>
-        `a sweep of "${input}" starts at ${formatNumber(from)} where the script had left it at ${formatNumber(left)}: that frame's jump is the script's and is not counted`,
-    ),
+export function leapNotes(leaps: readonly Leap[]): string[] {
+  const notes = leaps.map(
+    ({ input, left, from }) =>
+      `a sweep of "${input}" starts at ${formatNumber(from)} where the script had left it at ${formatNumber(left)}: jumps in the ${LEAP_LASTS} ms after it are the script's and are not counted`,
   );
   return [...new Set(notes)];
 }
@@ -521,16 +526,19 @@ function poseDiff(a: Pose, b: Pose): { key: string; diff: number } | undefined {
   return worst;
 }
 
-export function collectSettledOff(slow: PassResult, overlapping: PassResult): string[] {
+export function collectSettledOff(
+  slow: readonly BurstEnd[],
+  overlapping: readonly BurstEnd[],
+): string[] {
   const byElement = new Map<
     string,
     { count: number; largest: number; key: string; missingIn?: string }
   >();
-  const bursts = Math.max(slow.burstEnds.length, overlapping.burstEnds.length);
+  const bursts = Math.max(slow.length, overlapping.length);
 
   for (let b = 0; b < bursts; b += 1) {
-    const sEnd = slow.burstEnds[b];
-    const oEnd = overlapping.burstEnds[b];
+    const sEnd = slow[b];
+    const oEnd = overlapping[b];
     const sMap = sEnd?.poses ?? new Map<string, Pose>();
     const oMap = oEnd?.poses ?? new Map<string, Pose>();
     const names = new Set<string>([...sMap.keys(), ...oMap.keys()]);

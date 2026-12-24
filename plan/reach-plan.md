@@ -75,9 +75,12 @@ without a browser.
 ### R5: checks
 
 - **Page script steps:** `{ "drag": selector, "by": [dx, dy] }` with a mouse or a finger, and `{ "key": name }`.
-- **A sweep that starts elsewhere than its input stands** moves it in one frame. Jumps in that frame are the script's: they
-  are named in `notes` and do not count.
-- **The motion check plays its passes at the same time,** each in a worker.
+- **A sweep that starts elsewhere than its input stands** moves it in one frame. Jumps in the 500 ms after it, in which a
+  smoothed input lands, are the script's: `notes` names the sweep and they do not count. On the gorengan site this takes
+  410 findings to 22.
+- **The motion check plays its passes at the same time:** the slow and the reduced pass each in a worker that judges its
+  own frames, the overlapping and half-rate ones beside each other here, since those are compared frame by frame. On the
+  gorengan site: 62 s to 18 s.
 - **A real session that crashes** keeps the frames it had and names the burst.
 
 ### Left out

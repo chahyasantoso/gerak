@@ -1,4 +1,4 @@
-import { easeTo, linear, oscillate, stepped } from "../../../src/moves/index.ts";
+import { ease, easeTo, oscillate, stepped } from "../../../src/moves/index.ts";
 
 export default function motion({ engine, node }) {
   const base8 = engine.element(node("base8"), { x: 0, y: 0 });
@@ -32,19 +32,19 @@ export default function motion({ engine, node }) {
       base12.run(stepped(oscillate, { fps: 12 }), { by: { x: 40 }, ms: 1000 });
     },
     flipSmooth: () => {
-      smooth.run(easeTo, { to: { x: 100 }, ms: 1000, ease: linear });
+      smooth.run(easeTo, { to: { x: 100 }, ms: 1000, ease: ease.linear });
     },
     switchInput: () => {
-      switcher.run(easeTo, { to: { x: 100 }, ms: 1, ease: linear });
+      switcher.run(easeTo, { to: { x: 100 }, ms: 1, ease: ease.linear });
     },
     pairRun: () => {
       base8.run(stepped(oscillate, { fps: 8 }), { by: { y: 40 }, ms: 1000 });
       base12.run(stepped(oscillate, { fps: 12 }), { by: { x: 40 }, ms: 1000 });
-      smooth.run(easeTo, { to: { x: 100 }, ms: 1000, ease: linear });
+      smooth.run(easeTo, { to: { x: 100 }, ms: 1000, ease: ease.linear });
     },
     offGridJumpChild: () => {
       child.lane("jolt", { mode: "replace", order: 2 });
-      child.run(easeTo, { to: { y: 200 }, ms: 1, ease: linear }, { lane: "jolt" });
+      child.run(easeTo, { to: { y: 200 }, ms: 1, ease: ease.linear }, { lane: "jolt" });
     },
   };
 }

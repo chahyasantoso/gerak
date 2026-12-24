@@ -1,11 +1,6 @@
 import type { Pose, RunInfo } from "../core/index.ts";
-import {
-  collectFrameRate,
-  collectJumps,
-  collectReduced,
-  collectSettledOff,
-  leapNotes,
-} from "./motion-findings.ts";
+import { collectFrameRate, collectJumps, collectSettledOff, leapNotes } from "./motion-findings.ts";
+import { workApart } from "./motion-jobs.ts";
 import { runPass, type PassPlan } from "./motion-pass.ts";
 import type { MotionScript } from "./motion-script.ts";
 
@@ -25,14 +20,10 @@ export interface MotionReport {
   readonly runs: Readonly<Record<string, Readonly<Record<string, readonly RunInfo[]>>>>;
 }
 
-/** Runs a motion module through slow, overlapping and half-rate passes and reports findings. */
+/** Runs a motion module through slow, overlapping, half-rate and reduced passes and reports findings. */
 export async function checkMotion(modulePath: string, script: MotionScript): Promise<MotionReport> {
-  const { bursts, settle } = script;
-  const slow = await runPass(
-    modulePath,
-    { kind: "script", bursts, slow: true, settle },
-    { fps: 60, recordProbes: false },
-  );
+  const { bursts, settle, limits } = script;
+  const slowDone = workApart({ kind: "slow", modulePath, script });
   const overlapping = await runPass(
     modulePath,
     { kind: "script", bursts, slow: false, settle },
@@ -43,55 +34,41 @@ export async function checkMotion(modulePath: string, script: MotionScript): Pro
     actions: overlapping.actions,
     burstEndTimes: overlapping.burstEndTimes,
   };
-  const halfRate = await runPass(modulePath, replayed, { fps: 30, recordProbes: false });
-  const still =
+  const reducedDone =
     script.reduced === true
-      ? await runPass(modulePath, replayed, { fps: 60, recordProbes: false, reduced: true })
+      ? workApart({ kind: "reduced", modulePath, plan: replayed })
       : undefined;
+  const halfRate = await runPass(modulePath, replayed, { fps: 30, recordProbes: false });
+  const frameRate = collectFrameRate(overlapping, halfRate);
+  const overlappingJumps = collectJumps(overlapping, "overlapping", limits);
+  const slow = await slowDone;
+  const reduced = await reducedDone;
 
-  const errorSet = new Set<string>([
+  const errors = new Set<string>([
     ...slow.errors,
     ...overlapping.errors,
     ...halfRate.errors,
-    ...(still?.errors ?? []),
+    ...(reduced?.errors ?? []),
   ]);
-
-  if (script.limits !== undefined && errorSet.size === 0) {
-    for (const limitName of Object.keys(script.limits)) {
-      if (
-        !slow.seenBaseNames.has(limitName) &&
-        !overlapping.seenBaseNames.has(limitName) &&
-        !halfRate.seenBaseNames.has(limitName)
-      ) {
-        errorSet.add(`limits names "${limitName}", which matched no element in any pass`);
-      }
-    }
+  if (limits !== undefined && errors.size === 0) {
+    const passes = [slow, overlapping, halfRate];
+    for (const name of Object.keys(limits))
+      if (!passes.some((pass) => pass.seenBaseNames.has(name)))
+        errors.add(`limits names "${name}", which matched no element in any pass`);
   }
 
-  const errors = [...errorSet];
-  const jumps = [
-    ...collectJumps(slow, "slow", script.limits),
-    ...collectJumps(overlapping, "overlapping", script.limits),
-  ];
-  const settledOff = collectSettledOff(slow, overlapping);
-  const frameRate = collectFrameRate(overlapping, halfRate);
-  const stillMoving = [...new Set([...slow.stillMoving, ...overlapping.stillMoving])];
-  const reduced = still === undefined ? [] : collectReduced(still);
-
-  return {
-    clean:
-      errors.length === 0 &&
-      jumps.length === 0 &&
-      settledOff.length === 0 &&
-      frameRate.length === 0 &&
-      reduced.length === 0,
-    jumps,
-    settledOff,
+  const found = {
+    jumps: [...slow.findings, ...overlappingJumps],
+    settledOff: collectSettledOff(slow.burstEnds, overlapping.burstEnds),
     frameRate,
-    errors,
-    stillMoving,
-    reduced,
-    notes: leapNotes([slow, overlapping]),
+    errors: [...errors],
+    reduced: reduced?.findings ?? [],
+  };
+  return {
+    clean: Object.values(found).every((findings) => findings.length === 0),
+    ...found,
+    stillMoving: [...new Set([...slow.stillMoving, ...overlapping.stillMoving])],
+    notes: leapNotes([...slow.leaps, ...overlapping.leaps]),
     probes: overlapping.probes,
     runs: overlapping.runs,
   };
