@@ -35,6 +35,8 @@ without a browser.
   `landing` is that end as a number, for a page that must know the stop.
 - **`rubberBand` and `unband`** stretch a number past an edge and undo it, so a finger can catch a stretch midway.
 - **`springFeel(ms, bounce?)`** gives `stiffness` and `damping` from how long a spring takes to look at and how much it bounces.
+- **A throw keeps its speed when frames come late.** `drag` tells the target where the pointer is once more at the drop only
+  when it had rested for 40 ms, or that last word halves the speed of a throw drawn at 20 fps.
 - **`wrap`** on `springTo` and `easeTo` names keys that come round (`{ rotate: 360 }`), so they take the short way.
 - **`element.pose()`** is the pose the element shows at the clock's now.
 - **`release`** takes an `ease`, so a lane can fade out other than evenly. It may overshoot.
@@ -74,10 +76,13 @@ without a browser.
 
 ### R5: checks
 
-- **Page script steps:** `{ "drag": selector, "by": [dx, dy] }` with a mouse or a finger, and `{ "key": name }`.
+- **Page script steps:** `{ "drag": selector, "by": [dx, dy] }` with a mouse or a finger, and `{ "key": name }`. The page hears each
+  move at the time of the frame it shows in, so a throw goes as far at 30 fps as at 60.
+- **Motion script steps:** `{ "gesture": [steps] }`, inside which no pass waits for rest, so a throw keeps its speed.
 - **A sweep that starts elsewhere than its input stands** moves it in one frame. Jumps in the 500 ms after it, in which a
   smoothed input lands, are the script's: `notes` names the sweep and they do not count. On the gorengan site this takes
   410 findings to 22.
+- **`gerak docs` prints a section** by its heading, so an agent reads "On a phone" without opening the whole page.
 - **The motion check plays its passes at the same time:** the slow and the reduced pass each in a worker that judges its
   own frames, the overlapping and half-rate ones beside each other here, since those are compared frame by frame. On the
   gorengan site: 62 s to 18 s.

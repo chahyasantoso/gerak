@@ -34,7 +34,7 @@ Built items keep their row; git and the pull request hold their spec. Build-next
 | D9 | Rigs and IK | `engine.md` (Rigs) | Built ([PR #32](https://github.com/chahyasantoso/gerak/pull/32), `E82`) |
 | D10 | Compositor hand-off (`ScrollTimeline`) | `engine.md` (Scroll) | Out |
 | D11 | Built-in MP4 and audio export | `engine.md` (`ffmpeg` command) | Out |
-| D12 | Ticks compose every live element, settled ones too | nowhere | Measure first |
+| D12 | Ticks compose every live element, settled ones too | nowhere | Built ([reach-plan.md](reach-plan.md), `E119`) |
 | D13 | A removed element's entry waits in the start-time queue | nowhere | Built ([PR #34](https://github.com/chahyasantoso/gerak/pull/34), `E85`) |
 | D14 | `createTimeline` and `replay` sit in `core` and `tools`, not a player layer | nowhere | Out |
 | D15 | `gerak check` cannot follow Three.js objects | `engine.md` (3D, Checking a page) | Built ([PR #15](https://github.com/chahyasantoso/gerak/pull/15), `E46`) |
@@ -96,6 +96,15 @@ Built items keep their row; git and the pull request hold their spec. Build-next
 | D71 | The canvas writer measures its canvas at every draw, which makes the browser lay out the page | `engine.md` (Particles) | Built (`E103`) |
 | D72 | A `follow` whose target rests still asks for a frame each tick, since it never ends | `engine.md` (Moves, `follow`) | Built ([timing-plan.md](timing-plan.md), T2) |
 | D73 | A page cannot have a node drawn ahead, or let go of drawings that fill a phone's memory | `engine.md` (Pose, `writer.drawing`) | Built (`E111`, `E112`) |
+| D74 | Dragging and throwing are built by hand on every page | `engine.md` (Dragging) | Built ([reach-plan.md](reach-plan.md), `E113`, `E114`, `E115`) |
+| D75 | Each part of a page honours reduced motion by itself, or does not | `engine.md` (Reduced motion) | Built ([reach-plan.md](reach-plan.md), `E116`) |
+| D76 | No tool shows late frames on a phone in the hand | `engine.md` (On a phone) | Built ([reach-plan.md](reach-plan.md), `E117`) |
+| D77 | A node left `"ahead"` is drawn in every frame | `engine.md` (Pose, `writer.drawing`) | Built ([reach-plan.md](reach-plan.md), `E118`) |
+| D78 | A crowd or a word is one `derive` per element, and its members are fixed | `engine.md` (Values, `deriveAll`) | Built ([reach-plan.md](reach-plan.md), `E120`) |
+| D79 | An engine cannot be ended | `engine.md` (Elements and runs) | Built ([reach-plan.md](reach-plan.md), `E121`) |
+| D80 | A page script cannot drag or press a key | `engine.md` (Checking a page) | Built ([reach-plan.md](reach-plan.md), `E122`) |
+| D81 | A camera for a set of elements: one move for many nodes, by depth | plan only | On a brief |
+| D82 | An element that changes size keeps its corners and text unstretched | plan only | On a brief |
 
 Every plan named here is built, and the items left wait on their
 trigger.
@@ -702,19 +711,6 @@ Status:
 - [x] Decided: left where they are.
 
 ## Measure first
-
-### D12: ticks compose every live element
-
-A call costs what it can change (Batch G), but each tick still composes every live element, settled ones too.
-
-- **Case for.** A page with ten thousand mostly idle elements would spend its frame composing poses that do not move.
-- **Case against.** It is linear: 2000 moving particles take about 4 ms a tick in Node with a writer that does
-  nothing. An awake set must stay exact for value runs, lane weights and followers.
-- **Trigger.** A measure where idle elements cost a visible share of the frame.
-
-Status:
-
-- [ ] Measured on a page with many idle elements.
 
 ### D13: a removed element's entry waits in the start-time queue
 
