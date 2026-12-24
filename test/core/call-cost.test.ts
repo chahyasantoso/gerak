@@ -74,18 +74,25 @@ function beside(settled: number): { readonly make: number; readonly remove: numb
   return { make, remove };
 }
 
-/** The ms the fastest of three rounds took to make `count` elements with a run each at one time,
- * each run starting at once or `later` ms apart. */
+/** The ms it takes to make `count` elements with a run each at one time, each run starting at once or `later` ms
+ * apart. */
 function burst(count: number, later: number): number {
-  let best = Number.POSITIVE_INFINITY;
-  for (let round = 0; round < 3; round += 1) {
-    const engine = quiet();
-    const start = performance.now();
-    for (let i = 0; i < count; i += 1)
-      engine.element({ i }, { x: 0 }).run(easeTo, { to: { x: 10 }, ms: 16 }, { at: i * later });
-    best = Math.min(best, performance.now() - start);
+  const engine = quiet();
+  const start = performance.now();
+  for (let i = 0; i < count; i += 1)
+    engine.element({ i }, { x: 0 }).run(easeTo, { to: { x: 10 }, ms: 16 }, { at: i * later });
+  return performance.now() - start;
+}
+
+/** How many times as long 4000 elements take as 500, by the fastest of eight rounds of each. They take turns, so a
+ * machine that is busy for a while slows both. */
+function growth(later: number): number {
+  const best = { few: Number.POSITIVE_INFINITY, many: Number.POSITIVE_INFINITY };
+  for (let round = 0; round < 8; round += 1) {
+    best.few = Math.min(best.few, burst(500, later));
+    best.many = Math.min(best.many, burst(4000, later));
   }
-  return best;
+  return best.many / best.few;
 }
 
 describe("E40: a call costs what it can change", () => {
@@ -98,9 +105,8 @@ describe("E40: a call costs what it can change", () => {
   });
 
   it("makes 4000 elements at one time, or scheduled later, in well under the 64 times a cost per pair would take", () => {
-    burst(500, 0);
-    expect(burst(4000, 0)).toBeLessThan(burst(500, 0) * 32);
-    expect(burst(4000, 1)).toBeLessThan(burst(500, 1) * 32);
+    expect(growth(0)).toBeLessThan(32);
+    expect(growth(1)).toBeLessThan(32);
   });
 
   it("a follower's takeover and its leader's change at one time, among a burst, draw the same in either order", () => {
