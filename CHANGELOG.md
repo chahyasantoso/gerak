@@ -6,6 +6,17 @@ the details. How to use anything named here: `npx gerak docs <name>`.
 
 **Change your code** marks an update that can break or alter a page that already works.
 
+## 24 December 2026: room for drawings on a phone
+
+From a panel on the gorengan site that opened cut off in an app's own browser.
+
+**New**
+
+- `writer.drawing(node, how)` says when the browser draws a picture and holds it in memory: `"ahead"` while it is still
+  invisible, so it appears with no late frame; `"near"` only close to the screen; `"none"` while something covers it;
+  `"auto"` as before. A page that does not call it stays as it is.
+  ([#54](https://github.com/chahyasantoso/gerak/pull/54))
+
 ## 23 December 2026: steadier motion, and pages that rest
 
 From building the gorengan site.
