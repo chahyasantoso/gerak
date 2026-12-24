@@ -84,15 +84,17 @@ function burst(count: number, later: number): number {
   return performance.now() - start;
 }
 
-/** How many times as long 4000 elements take as 500, by the fastest of eight rounds of each. They take turns, so a
- * machine that is busy for a while slows both. */
+/** How many times as long 4000 elements take in one burst as in eight bursts of 500, by the fastest of eight rounds
+ * of each. Both make as many and take turns, so a busy machine slows both alike. */
 function growth(later: number): number {
-  const best = { few: Number.POSITIVE_INFINITY, many: Number.POSITIVE_INFINITY };
+  const best = { apart: Number.POSITIVE_INFINITY, together: Number.POSITIVE_INFINITY };
   for (let round = 0; round < 8; round += 1) {
-    best.few = Math.min(best.few, burst(500, later));
-    best.many = Math.min(best.many, burst(4000, later));
+    let apart = 0;
+    for (let i = 0; i < 8; i += 1) apart += burst(500, later);
+    best.apart = Math.min(best.apart, apart);
+    best.together = Math.min(best.together, burst(4000, later));
   }
-  return best.many / best.few;
+  return best.together / best.apart;
 }
 
 describe("E40: a call costs what it can change", () => {
@@ -104,9 +106,9 @@ describe("E40: a call costs what it can change", () => {
     expect(many.remove).toBeLessThan(few.remove * 4);
   });
 
-  it("makes 4000 elements at one time, or scheduled later, in well under the 64 times a cost per pair would take", () => {
-    expect(growth(0)).toBeLessThan(32);
-    expect(growth(1)).toBeLessThan(32);
+  it("makes 4000 elements at one time, or scheduled later, in well under the 8 times eight bursts of 500 that a cost per pair would take", () => {
+    expect(growth(0)).toBeLessThan(4);
+    expect(growth(1)).toBeLessThan(4);
   });
 
   it("a follower's takeover and its leader's change at one time, among a burst, draw the same in either order", () => {

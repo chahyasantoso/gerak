@@ -85,6 +85,9 @@ export function createFrameRecorder(
 
   /** What draws in a frame may run after this, so each frame looks at the one before it. */
   const look = (): void => {
+    const now = frameTime();
+    // A page that loads can run two frames at one time: no time passed between them.
+    if (now === last) return;
     if (beforeLast !== undefined && last !== undefined) {
       const script = drawn.get(beforeLast);
       if (script !== undefined && drawn.has(last))
@@ -92,7 +95,7 @@ export function createFrameRecorder(
       drawn.delete(beforeLast);
     }
     beforeLast = last;
-    last = frameTime();
+    last = now;
   };
 
   const start = (): void => {

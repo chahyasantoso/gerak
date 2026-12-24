@@ -95,6 +95,13 @@ describe("E117: createFrameRecorder", () => {
     expect(await run("api.report().slowest")).toEqual([]);
   });
 
+  it("counts no gap between two frames at one time, as a page that loads can draw", async () => {
+    await run("Object.defineProperty(document.timeline, 'currentTime', { value: 5 })");
+    await run("api.clear(); api.move(200)");
+    await page.waitForTimeout(400);
+    expect(await run("api.report().parts")).toEqual([]);
+  });
+
   it("shows its report on the page, out of the way of a finger", async () => {
     await run("api.show()");
     const box = page.locator("pre");
