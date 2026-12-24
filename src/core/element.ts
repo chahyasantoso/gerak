@@ -82,6 +82,38 @@ export interface ElementState<N> {
   ordered: readonly LaneState<N>[] | undefined;
   removeAt: number | undefined;
   written: Pose | undefined;
+  /** The elements its moves have read, and those whose moves have read it. */
+  readonly reads: Set<ElementState<N>>;
+  readonly readBy: Set<ElementState<N>>;
+  /** The time of the first draw since which nothing moves it; undefined while something may. */
+  restedAt: number | undefined;
+  /** Whether it, and all it reads, is at rest: until a call wakes it, its pose is the one written. */
+  asleep: boolean;
+}
+
+/** The elements, and every one that reads one of them, directly or through others. */
+export function withReaders<N>(from: Iterable<ElementState<N>>): Set<ElementState<N>> {
+  const found = new Set(from);
+  // A set goes on with what is added while it is walked.
+  for (const element of found) for (const reader of element.readBy) found.add(reader);
+  return found;
+}
+
+/** Notes what a draw at `now` saw. An element sleeps a draw after its last motion, once its old runs are pruned. */
+export function settle<N>(element: ElementState<N>, now: number, active: boolean): void {
+  if (active) {
+    element.restedAt = undefined;
+    return;
+  }
+  element.restedAt ??= now;
+  if (now - 1 < element.restedAt) return;
+  for (const read of element.reads) if (!read.asleep) return;
+  element.asleep = true;
+}
+
+export function wake<N>(element: ElementState<N>): void {
+  element.asleep = false;
+  element.restedAt = undefined;
 }
 
 export function createLane<N>(
@@ -558,9 +590,12 @@ export function reduceElement<N>(element: ElementState<N>, on: boolean, now: num
         if (on) segment.still ??= Math.max(now, segment.from);
         else if (segment.still !== undefined && segment.from > now) segment.still = undefined;
         else if (segment.still !== undefined) {
-          const ends = endOf(segment.step, learn(element, run, i)) !== null;
-          if (ends && !run.reads) return;
-          if (!run.reads) segment.waited += clockOf(run, now) - clockOf(run, segment.still);
+          const learned = learn(element, run, i);
+          // A run that reads another element was never held, and has no end to look for.
+          if (!run.reads) {
+            if (endOf(segment.step, learned) !== null) return;
+            segment.waited += clockOf(run, now) - clockOf(run, segment.still);
+          }
           segment.still = undefined;
         }
       });

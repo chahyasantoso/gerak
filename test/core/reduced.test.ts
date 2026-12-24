@@ -155,6 +155,21 @@ describe("E116: with reduced motion only opacity changes over time", () => {
     expect(card.pose().x).toBe(100);
   });
 
+  it("lets go of a follower when it is turned off long after the follow began", () => {
+    const made = bench();
+    const card = made.engine.element(CARD, REST);
+    const chip = made.engine.element(CHIP, REST);
+    chip.run(follow, { target: card, offset: { x: 5 } });
+    step(made, 1000);
+    made.engine.reduceMotion(true);
+    step(made, 2000);
+    made.engine.reduceMotion(false);
+    card.run(springTo, { to: { x: 100 } });
+    step(made, 2050);
+    expect(chip.pose().x).toBeCloseTo((card.pose().x ?? 0) + 5, 9);
+    expect(card.pose().x).toBeLessThan(90);
+  });
+
   it("puts a follower on its target at once, wherever that goes", () => {
     const made = reducedBench();
     const card = made.engine.element(CARD, REST);

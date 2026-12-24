@@ -13,7 +13,10 @@ import {
   prune,
   reduceElement,
   runStatus,
+  settle,
   takenOver,
+  wake,
+  withReaders,
   type ElementState,
   type LaneState,
   type LaneWeight,
@@ -174,8 +177,6 @@ export function createEngine<N>(options: EngineOptions<N>): Engine<N> {
   const elements = new Set<ElementState<N>>();
   const ownHandles = new WeakSet<Element<N>>();
   const pendingCuts = new Set<ElementState<N>>();
-  /** Elements one of whose moves has read another element through `world.poseOf`. */
-  const readers = new Set<ElementState<N>>();
   /** Elements with a segment that may not have learned yet, by the time it starts. */
   const starts = createStarts<ElementState<N>>();
   /** For each value, the elements that run on it or weight a lane by it, and the other way round. */
@@ -195,6 +196,7 @@ export function createEngine<N>(options: EngineOptions<N>): Engine<N> {
         throw new RangeError(`gerak: element ${element.id} is not in this engine's page`);
       if (asked < horizon - ROUNDING)
         throw new RangeError(`gerak: ${asked} is older than the engine keeps (${horizon})`);
+      if (state.asleep && state.written !== undefined) return { ...state.written };
       const time = Math.max(asked, horizon);
       const known = read.get(state);
       if (known !== undefined && known.time === time && !sampling()) return { ...known.pose };
@@ -354,9 +356,12 @@ export function createEngine<N>(options: EngineOptions<N>): Engine<N> {
   };
 
   const detach = (element: ElementState<N>): void => {
+    // A run that read it draws once more, so it reports what it lost.
+    for (const reader of withReaders(element.readBy)) wake(reader);
+    for (const reader of element.readBy) reader.reads.delete(element);
+    for (const read of element.reads) read.readBy.delete(element);
     elements.delete(element);
     starts.forget(element);
-    readers.delete(element);
     for (const used of uses.get(element) ?? []) users.get(used)?.delete(element);
     uses.delete(element);
     derivedFrom.delete(element);
@@ -387,17 +392,17 @@ export function createEngine<N>(options: EngineOptions<N>): Engine<N> {
     return now;
   };
 
-  /** After a call at now: the elements it can have changed forget and relearn what started at or
-   * after it. Every other element neither changed nor reads one that did. */
-  const relearn = (now: number, changed: ReadonlySet<ElementState<N>> = elements): void => {
+  /** After a call at now that changed `changed`: they and all that read them wake, and forget and relearn what
+   * started at or after it. */
+  const relearn = (now: number, changed: Iterable<ElementState<N>> = elements): void => {
     read.clear();
-    for (const element of changed) forget(element, now);
-    for (const element of changed) learnStarted(element, now);
+    const woken = withReaders(changed);
+    for (const element of woken) {
+      wake(element);
+      forget(element, now);
+    }
+    for (const element of woken) learnStarted(element, now);
   };
-
-  /** The element a call changed, and every element that may read it. */
-  const around = (element: ElementState<N>): ReadonlySet<ElementState<N>> =>
-    new Set([element, ...readers]);
 
   /** The run the last throw was blamed on, clearing the mark. */
   const takeFailed = (): RunState<N> | undefined => {
@@ -572,9 +577,7 @@ export function createEngine<N>(options: EngineOptions<N>): Engine<N> {
   const leaping = (now: number): ReadonlySet<ElementState<N>> => {
     const drawn = drawnLeaps;
     if (drawn === undefined) return new Set();
-    const found = withDerived([...elements].filter((element) => leaps(element, now, drawn)));
-    if (found.size > 0) for (const reader of readers) found.add(reader);
-    return found;
+    return withReaders([...elements].filter((element) => leaps(element, now, drawn)));
   };
 
   function draw(): void {
@@ -593,7 +596,8 @@ export function createEngine<N>(options: EngineOptions<N>): Engine<N> {
     };
     const leapt = leaping(now);
     const leaving: ElementState<N>[] = [];
-    for (const element of [...elements]) {
+    const awake = [...elements].filter((element) => !element.asleep || pendingCuts.has(element));
+    for (const element of awake) {
       if (removedBy(element, now) && element.exit.runs.length === 0) {
         leaving.push(element);
         continue;
@@ -615,12 +619,16 @@ export function createEngine<N>(options: EngineOptions<N>): Engine<N> {
         leaving.push(element);
         continue;
       }
-      if (recover(now, () => active(element, now), onError)) again = true;
+      const moves = recover(now, () => active(element, now), onError);
+      if (moves) again = true;
+      settle(element, now, moves);
     }
-    for (const element of leaving) detach(element);
-    // A run that read one of them draws once more, so it reports what it lost.
-    if (leaving.length > 0 && readers.size > 0) again = true;
-    for (const element of elements) recover(now, () => prune(element, now - 1), onError);
+    for (const element of leaving) {
+      if (element.readBy.size > 0) again = true;
+      detach(element);
+    }
+    for (const element of awake)
+      if (elements.has(element)) recover(now, () => prune(element, now - 1), onError);
     horizon = now - 1;
     if (runWatchers(now, onWatchError)) dirty = true;
     for (const watcher of watchers) if (watchedMoving(watcher.source, now)) again = true;
@@ -676,6 +684,10 @@ export function createEngine<N>(options: EngineOptions<N>): Engine<N> {
       ordered: undefined,
       removeAt: undefined,
       written: undefined,
+      reads: new Set(),
+      readBy: new Set(),
+      restedAt: undefined,
+      asleep: false,
     };
     elements.add(state);
     byId.set(id, state);
@@ -683,7 +695,11 @@ export function createEngine<N>(options: EngineOptions<N>): Engine<N> {
     /** What the moves of `run` may read, noting on the run that they did. */
     const worldOf = (run: RunState<N>): World => ({
       poseOf: (other, time) => {
-        readers.add(state);
+        const lead = byId.get(other.id);
+        if (lead !== undefined && lead !== state) {
+          state.reads.add(lead);
+          lead.readBy.add(state);
+        }
         run.reads = true;
         return world.poseOf(other, time);
       },
@@ -776,7 +792,7 @@ export function createEngine<N>(options: EngineOptions<N>): Engine<N> {
         const now = settleBefore();
         declare(state, name, lane.mode, lane.order, weight);
         if (weight?.kind === "value") use(state, weight.value);
-        relearn(now, around(state));
+        relearn(now, [state]);
         schedule();
       },
       release: (name: string, release: ReleaseOptions): void => {
@@ -802,7 +818,7 @@ export function createEngine<N>(options: EngineOptions<N>): Engine<N> {
           still: reduced,
           seq: seq++,
         });
-        relearn(now, around(state));
+        relearn(now, [state]);
         schedule();
       },
       run: <P>(move: Move<P>, params: P, runOptions: RunOptions = {}): Run<P> => {
@@ -841,10 +857,10 @@ export function createEngine<N>(options: EngineOptions<N>): Engine<N> {
           );
           if (time !== undefined) use(state, time);
           try {
-            relearn(now, around(state));
+            relearn(now, [state]);
           } catch (error) {
             drop(made);
-            relearn(now, around(state));
+            relearn(now, [state]);
             throw error;
           }
           schedule();
@@ -869,10 +885,10 @@ export function createEngine<N>(options: EngineOptions<N>): Engine<N> {
               starts.push(now, state);
             }
             try {
-              relearn(now, around(state));
+              relearn(now, [state]);
             } catch (error) {
               runState.segments = saved;
-              relearn(now, around(state));
+              relearn(now, [state]);
               throw error;
             }
             schedule();
@@ -883,7 +899,7 @@ export function createEngine<N>(options: EngineOptions<N>): Engine<N> {
             if (runState === undefined || runState.dropped || !live()) return;
             const now = settleBefore();
             if (!halt(runState, now)) return;
-            relearn(now, around(state));
+            relearn(now, [state]);
             schedule();
           },
         };
@@ -898,7 +914,7 @@ export function createEngine<N>(options: EngineOptions<N>): Engine<N> {
         let changed = false;
         for (const run of [...lane.runs]) if (halt(run, now)) changed = true;
         if (!changed) return;
-        relearn(now, around(state));
+        relearn(now, [state]);
         schedule();
       },
       cut: (): void => {
@@ -957,7 +973,7 @@ export function createEngine<N>(options: EngineOptions<N>): Engine<N> {
             return;
           for (const exitRun of [...state.exit.runs]) drop(exitRun);
           state.removeAt = now;
-          relearn(now, around(state));
+          relearn(now, [state]);
           schedule();
           return;
         }
@@ -970,11 +986,11 @@ export function createEngine<N>(options: EngineOptions<N>): Engine<N> {
             : begin(state.exit, ids++, stepIn, at, undefined, exitName);
         state.removeAt = at;
         try {
-          relearn(now, around(state));
+          relearn(now, [state]);
         } catch (error) {
           if (exitRun !== undefined) drop(exitRun);
           state.removeAt = undefined;
-          relearn(now, around(state));
+          relearn(now, [state]);
           throw error;
         }
         schedule();
@@ -1047,7 +1063,7 @@ export function createEngine<N>(options: EngineOptions<N>): Engine<N> {
           },
           onError,
         );
-        const changed = new Set<ElementState<N>>([...using, ...readers]);
+        const changed = new Set(using);
         for (const child of state.smoothed)
           for (const element of users.get(child) ?? []) changed.add(element);
         recover(now, () => relearn(now, changed), onError);
@@ -1112,8 +1128,7 @@ export function createEngine<N>(options: EngineOptions<N>): Engine<N> {
       };
       recover(now, settleBefore, onError);
       setRunning(state, now, on, now - 200);
-      const changed = new Set([...(users.get(state) ?? []), ...readers]);
-      recover(now, () => relearn(now, changed), onError);
+      recover(now, () => relearn(now, users.get(state) ?? []), onError);
       schedule();
       if (caught !== undefined) throw caught.error;
     };
