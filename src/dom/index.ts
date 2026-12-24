@@ -1,8 +1,10 @@
 import { HIDDEN_OPACITY } from "../core/reader.ts";
 import { registerReader, type Pose, type ReaderEntry, type Writer } from "../core/index.ts";
 import { EULER_ORDER_3D } from "../moves/math/space3d.ts";
+import { createDrawings, type DomNode, type Drawing } from "./drawing.ts";
 
 export { createFrameClock } from "./clock.ts";
+export { isDomNode, type DomNode, type Drawing } from "./drawing.ts";
 
 const TRANSFORM = [
   "x",
@@ -74,8 +76,6 @@ function cssEntry(name: string, value: number): readonly [string, string] {
       return [`--${name}`, String(value)];
   }
 }
-
-export type DomNode = Element & ElementCSSInlineStyle;
 
 interface DomRecord {
   readonly n: number;
@@ -158,11 +158,6 @@ function readDom(node: Element, record: DomRecord, cutCount: number): ReaderEntr
   return reasons.length === 0 ? entry : { ...entry, differs: reasons.join("; ") };
 }
 
-/** True when `node` is a DOM element with inline `style` (HTML or SVG). */
-export function isDomNode(node: unknown): node is DomNode {
-  return typeof Element !== "undefined" && node instanceof Element && "style" in node;
-}
-
 export type PropertyWriter<N extends DomNode = DomNode> = (
   node: N,
   value: number | undefined,
@@ -173,11 +168,16 @@ export interface DomWriterOptions<N extends DomNode = DomNode> {
   readonly custom?: Readonly<Record<string, PropertyWriter<N>>>;
 }
 
+export type DomWriter<N extends DomNode = DomNode> = Writer<N> & {
+  /** Sets when the browser draws `node`, a node the engine writes or any other; it holds until it is set again. */
+  drawing(node: N, drawing: Drawing): void;
+};
+
 /** A writer for HTML and SVG nodes: transforms, opacity, rounded z-index, CSS vars and optional
  * custom writers. Clears dropped properties and skips non-finite numbers. */
 export function createDomWriter<N extends DomNode = DomNode>(
   options?: DomWriterOptions<N>,
-): Writer<N> {
+): DomWriter<N> {
   const custom = options?.custom;
   let written = new WeakMap<N, Set<string>>();
   let writtenCustom = new WeakMap<N, Set<string>>();
@@ -185,6 +185,7 @@ export function createDomWriter<N extends DomNode = DomNode>(
   let cuts = new WeakMap<Element, number>();
   const refs = new Set<WeakRef<Element>>();
   const places = new Map<N, Comment>();
+  const drawings = createDrawings();
   let count = 0;
   let disposed = false;
   const unregister = registerReader(
@@ -236,7 +237,8 @@ export function createDomWriter<N extends DomNode = DomNode>(
       }
       for (const [name, value] of Object.entries(stylePose)) {
         if (isTransform(name)) continue;
-        const [property, cssValue] = cssEntry(name, value);
+        const shown = name === "opacity" ? drawings.opacity(node, value) : value;
+        const [property, cssValue] = cssEntry(name, shown);
         node.style.setProperty(property, cssValue);
         now.add(property);
       }
@@ -281,12 +283,20 @@ export function createDomWriter<N extends DomNode = DomNode>(
         places.delete(node);
       }
       records.delete(node);
+      drawings.set(node, "auto");
       node.remove();
+    },
+    drawing: (node, drawing) => {
+      if (disposed) throw new Error("gerak: drawing after dispose");
+      drawings.set(node, drawing);
+      const opacity = records.get(node)?.styled.opacity;
+      if (opacity !== undefined) node.style.opacity = String(drawings.opacity(node, opacity));
     },
     dispose: () => {
       if (disposed) return;
       for (const placeholder of places.values()) placeholder.remove();
       places.clear();
+      drawings.dispose();
       unregister();
       refs.clear();
       records = new WeakMap();
