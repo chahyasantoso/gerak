@@ -185,6 +185,8 @@ describe("the cookie motion: the reference is clean and each scorer fault is fou
       frameRate: [],
       errors: [],
       stillMoving: [],
+      reduced: [],
+      notes: [],
     });
     expect(Object.keys(probes)).toEqual(["hand-off", "flavours", "filled", "sealed"]);
     expect(Object.keys(runs)).toEqual(Object.keys(probes));
@@ -374,5 +376,65 @@ describe("E88: two taps on a kick in an add lane", () => {
     expect(report.settledOff).toEqual([]);
     expect(report.jumps).toEqual([]);
     expect(report.clean).toBe(true);
+  });
+});
+
+describe("E116: the reduced pass of the motion check", () => {
+  const bursts = [[{ call: "go" }, { sweep: "scroll", from: 0, to: 1, ms: 300, after: 200 }]];
+
+  it("is clean for what the engine stills, what the visitor drives and a run that asked to play", async () => {
+    const report = await run("reduced.mjs", { bursts, reduced: true });
+    expect(report.reduced).toEqual([]);
+    expect(report.clean).toBe(true);
+  });
+
+  it("names what the module moves by itself, only when the script asks", async () => {
+    const script = { bursts: [[{ call: "drift" }]], settle: 200 };
+    expect((await run("reduced.mjs", script)).reduced).toEqual([]);
+    const report = await run("reduced.mjs", { ...script, reduced: true });
+    expect(report.reduced).toEqual([
+      expect.stringMatching(/^drifter still moves on x with reduced motion \(\d+ frames, first at/),
+    ]);
+    expect(report.clean).toBe(false);
+  });
+});
+
+describe("E122: a sweep that starts elsewhere than its input stands", () => {
+  const sweep = (from: number, to: number) => ({ sweep: "scroll", from, to, ms: 400 });
+
+  it("names the jump as the script's and does not count it", async () => {
+    const report = await run("reduced.mjs", { bursts: [[sweep(0, 0.2)], [sweep(0.9, 1)]] });
+    expect(report.jumps).toEqual([]);
+    expect(report.notes).toEqual([
+      expect.stringMatching(
+        /^a sweep of "scroll" starts at 0.9 where the script had left it at 0.2/,
+      ),
+    ]);
+  });
+
+  it("still counts a jump the module makes elsewhere in that sweep", async () => {
+    const report = await run("reduced.mjs", { bursts: [[sweep(0, 0.2)], [sweep(0.9, 1.5)]] });
+    const jump = expect.stringContaining("leaper position jumps 1 time");
+    expect(report.jumps).toEqual([jump, jump]);
+  });
+
+  it("says nothing of a sweep that goes on from the last one", async () => {
+    const report = await run("reduced.mjs", { bursts: [[sweep(0, 0.2)], [sweep(0.2, 1)]] });
+    expect(report).toMatchObject({ clean: true, notes: [] });
+  });
+});
+
+describe("a turn that settles whole turns apart", () => {
+  it("is the same place", async () => {
+    const report = await run("reduced.mjs", {
+      bursts: [
+        [
+          { call: "face", args: [350] },
+          { call: "face", args: [170], after: 40 },
+          { call: "face", args: [10], after: 40 },
+        ],
+      ],
+    });
+    expect(report.settledOff).toEqual([]);
   });
 });

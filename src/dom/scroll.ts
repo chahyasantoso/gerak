@@ -188,8 +188,3 @@ export function scrollValue(
     },
   };
 }
-
-/** Reports whether the user has requested reduced motion via `prefers-reduced-motion: reduce`. */
-export function reducedMotion(): boolean {
-  return matchMedia("(prefers-reduced-motion: reduce)").matches;
-}

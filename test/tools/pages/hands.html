@@ -1,0 +1,67 @@
+<!doctype html>
+<html>
+  <head>
+    <style>
+      body {
+        margin: 0;
+        height: 3000px;
+      }
+      .thing {
+        position: absolute;
+        width: 80px;
+        height: 80px;
+        background: tomato;
+      }
+    </style>
+    <script type="importmap">
+      {
+        "imports": {
+          "gerak": "/dist/core/index.js",
+          "gerak/moves": "/dist/moves/index.js",
+          "gerak/dom": "/dist/dom/index.js"
+        }
+      }
+    </script>
+  </head>
+  <body>
+    <div class="thing" id="card" style="left: 100px; top: 100px"></div>
+    <div class="thing" id="strip" style="left: 100px; top: 250px"></div>
+    <div class="thing" id="bobber" style="left: 400px; top: 100px"></div>
+    <div class="thing" id="loner" style="left: 600px; top: 100px"></div>
+    <button id="go" style="position: absolute; left: 400px; top: 300px">Go</button>
+    <script type="module">
+      import { createEngine } from "gerak";
+      import { createHand, oscillate, snapTo, springTo } from "gerak/moves";
+      import { createDomWriter, createFrameClock, drag, obeyReducedMotion } from "gerak/dom";
+
+      const node = (id) => document.getElementById(id);
+      const engine = createEngine({ clock: createFrameClock(), writer: createDomWriter() });
+      obeyReducedMotion(engine);
+
+      const card = engine.element(node("card"), { x: 0, y: 0 });
+      drag(node("card"), createHand(engine, card));
+
+      const strip = engine.element(node("strip"), { x: 0, y: 0 });
+      const hand = createHand(engine, strip, { axis: "x" });
+      const letGo = () => hand.drop(snapTo, { stops: { x: [0, 200, 400] } });
+      drag(node("strip"), { ...hand, drop: letGo }, { axis: "x" });
+      addEventListener("keydown", (event) => {
+        if (event.key === "ArrowRight")
+          strip.run(springTo, { to: { x: 400 } }, { lane: hand.lane });
+      });
+
+      const bobber = engine.element(node("bobber"), { y: 0 });
+      bobber.run(oscillate, { by: { y: 30 }, ms: 800 });
+      node("go").addEventListener("click", () => bobber.run(springTo, { to: { x: 120, y: 0 } }));
+
+      // Moved without the engine, so nothing stills it.
+      if (location.search === "?loner") {
+        const push = (time) => {
+          node("loner").style.transform = `translateX(${time / 20}px)`;
+          requestAnimationFrame(push);
+        };
+        requestAnimationFrame(push);
+      }
+    </script>
+  </body>
+</html>

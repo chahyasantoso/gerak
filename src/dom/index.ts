@@ -387,6 +387,7 @@ export { drag, type DragNode, type DragOptions, type DragPoint, type DragTarget 
 export { place, relayout, type PlaceOptions, type Point, type RelayoutOptions } from "./layout.ts";
 export { pauseWhenHidden } from "./hidden.ts";
 export { ready } from "./ready.ts";
-export { reducedMotion, scrollValue, type ScrollOptions, type ScrollValue } from "./scroll.ts";
+export { obeyReducedMotion, reducedMotion } from "./reduced.ts";
+export { scrollValue, type ScrollOptions, type ScrollValue } from "./scroll.ts";
 export { scrubber, type ScrubberOptions } from "./scrubber.ts";
 export { splitText, type SplitTextBy, type SplitTextOptions } from "./text.ts";

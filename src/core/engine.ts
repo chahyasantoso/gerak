@@ -1157,9 +1157,7 @@ export function createEngine<N>(options: EngineOptions<N>): Engine<N> {
   };
 
   return {
-    get reduced() {
-      return reduced;
-    },
+    motionReduced: () => reduced,
     reduceMotion,
     element,
     derive,

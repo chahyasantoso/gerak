@@ -22,10 +22,11 @@ type Command = (typeof COMMANDS)[number];
 
 const USAGE = `usage: gerak <render | replay | check | docs | skills>
   gerak check <motion.js|.mjs|.ts> <script.json>   play the motion module on numbers; report jumps, settle and frame rate
-  gerak check <folder> <page> <script.json> [--sizes WxH,WxH] [--sheet sheet.png] [--real] [--diagnostics]
+  gerak check <folder> <page> <script.json> [--sizes WxH,WxH] [--sheet sheet.png] [--real] [--diagnostics] [--reduced]
       play on virtual time, overlapping and (when a step waits) slow; report jumps
       --real adds a real-time session reported as info; --diagnostics adds frame counts,
       and with --real the real frame time per span of the scroll (tenths, or the script's spans)
+      --reduced opens it for a visitor who asked for reduced motion and names what still moves by itself
   gerak replay <folder> <page> <script.json> [--sizes WxH,WxH]   play on virtual time at 60 and 30 fps; compare
   gerak render <folder> <page> --ms <n> [--fps 30] [--out frames] [--size 1280x720] [--verify] [--loop] [--sheet sheet.png] [--stall ms]
   gerak docs [name]    print the engine.md entry that defines name, or list the names
@@ -39,6 +40,7 @@ const BOOLEAN_FLAGS: ReadonlySet<string> = new Set([
   "--loop",
   "--real",
   "--diagnostics",
+  "--reduced",
   "--check",
 ]);
 
@@ -156,6 +158,7 @@ async function main(args: readonly string[]): Promise<number> {
         ...(sheet === undefined ? {} : { sheet }),
         real: hasFlag(args, "real"),
         diagnostics: hasFlag(args, "diagnostics"),
+        reduced: hasFlag(args, "reduced"),
       };
       if (sizes !== undefined) {
         const report = await checkPageSizes(folder, page, script, sizes, options);

@@ -224,7 +224,7 @@ describe("E116: turning reduced motion on and off while things move", () => {
     step(made, 100);
     const [opacity, rotate] = [card.pose().opacity ?? 0, chip.pose().rotate];
     made.engine.reduceMotion(true);
-    expect(made.engine.reduced).toBe(true);
+    expect(made.engine.motionReduced()).toBe(true);
     step(made, 101);
     expect(card.pose().x).toBe(100);
     expect(card.pose().opacity).toBeGreaterThan(opacity);

@@ -5,6 +5,7 @@ import type { Centred } from "./finding.ts";
 import type { SpanBox } from "./frames.ts";
 import { jumpsIn, type JumpStep } from "./jumps.ts";
 import type { Browser, CDPSession, Page } from "playwright-core";
+import { pointerOf, type PointerKind } from "./pointer.ts";
 import { DEFAULT_STALL, guardTab, type Guard, type Position } from "./stall.ts";
 import { HIDDEN_OPACITY, READERS, TIMELINES, VIRTUAL_TIME_FLAG } from "../core/reader.ts";
 import type { Pose } from "../core/types.ts";
@@ -19,6 +20,18 @@ export type Step =
       readonly ms: number;
       readonly axis?: "x" | "y";
     }
+  | {
+      /** Presses the centre of `selector`, rests `hold` ms, goes `by` px over `ms`, rests `rest` ms and lets go. */
+      readonly kind: "drag";
+      readonly selector: string;
+      readonly by: readonly [number, number];
+      readonly ms: number;
+      readonly hold: number;
+      readonly rest: number;
+      readonly pointer: PointerKind;
+      readonly after: number;
+    }
+  | { readonly kind: "key"; readonly key: string; readonly after: number }
   | { readonly kind: "probe"; readonly label: string; readonly after: number }
   | { readonly kind: "frame"; readonly label: string; readonly after: number };
 
@@ -34,7 +47,7 @@ export interface Script {
   readonly follow?: readonly string[];
   /** Alias of `follow`. */
   readonly three?: readonly string[];
-  /** Each burst is a list of click, hover, or scroll steps. */
+  /** Each burst is a list of click, hover, scroll, drag or key steps, with probes and frames between them. */
   readonly bursts: readonly (readonly Step[])[];
   /** ms to wait after each burst; default 2500. */
   readonly settle?: number;
@@ -105,6 +118,8 @@ export interface Frame {
   readonly scrollRange?: number;
   /** scrollY plus half the viewport height; real sessions read it. */
   readonly middle?: number;
+  /** Whether the script scrolled or dragged in this frame; virtual sessions say it. */
+  readonly driven?: boolean;
 }
 
 /** The page size every session opens at unless given one. */
@@ -785,22 +800,37 @@ export function differences(got: Seen, want: Seen, near: number): string[] {
   return found;
 }
 
+/** Who opens the page: how big their screen is, and whether they asked for reduced motion. */
+export interface Visitor {
+  readonly viewport?: Viewport;
+  readonly reduced?: boolean;
+}
+
 async function open(
   browser: Browser,
   url: string,
   virtual: boolean,
-  viewport: Viewport = DEFAULT_VIEWPORT,
-  readyTimeoutMs: number | undefined,
+  { viewport = DEFAULT_VIEWPORT, reduced = false }: Visitor,
+  script: Script,
   pass: string,
-  stall: number | undefined,
 ): Promise<[Page, string[], Guard]> {
-  const { page, guard } = await guardTab(browser, () => browser.newPage({ viewport }), pass, stall);
+  const visitor = {
+    viewport,
+    hasTouch: hasFinger(script),
+    reducedMotion: reduced ? ("reduce" as const) : ("no-preference" as const),
+  };
+  const { page, guard } = await guardTab(
+    browser,
+    () => browser.newPage(visitor),
+    pass,
+    script.stall,
+  );
   const errors: string[] = [];
   page.on("pageerror", (error) => errors.push(String(error)));
   try {
     if (virtual) await page.addInitScript(VIRTUAL_TIME);
     await page.addInitScript(READ);
-    await loaded(page, guard, url, errors, readyTimeoutMs);
+    await loaded(page, guard, url, errors);
   } catch (error) {
     await guard.close();
     throw error;
@@ -963,12 +993,20 @@ async function setScrollAndWait(page: Page, target: number, axis: "x" | "y" = "y
   );
 }
 
-/** Whether a step waits the settle time in a slow pass: a click, hover or scroll with `after` above 0. */
+function hasFinger(script: Script): boolean {
+  return script.bursts.some((burst) =>
+    burst.some((step) => step.kind === "drag" && step.pointer === "touch"),
+  );
+}
+
+/** Whether a step waits the settle time in a slow pass: one that acts on the page, with `after` above 0. */
 export function waitsInSlow(step: Step): boolean {
   switch (step.kind) {
     case "click":
     case "hover":
     case "scroll":
+    case "drag":
+    case "key":
       return step.after > 0;
     case "probe":
     case "frame":
@@ -987,17 +1025,22 @@ export async function realSession(
   url: string,
   script: Script,
   slow: boolean,
-  viewport?: Viewport,
+  visitor: Visitor = {},
 ): Promise<Session> {
-  const [page, errors, guard] = await open(
-    browser,
-    url,
-    false,
-    viewport,
-    undefined,
-    "real",
-    script.stall,
-  );
+  const [page, errors, guard] = await open(browser, url, false, visitor, script, "real");
+  const frames: Frame[] = [];
+  const settled: Seen[] = [];
+  let playing = 0;
+  /** Takes the frames the page has kept since the last time, so a tab that crashes loses only those after it. */
+  const take = async (): Promise<void> => {
+    const kept: unknown = await guard.call(() =>
+      page.evaluate((from) => {
+        const all: unknown = Reflect.get(window, "__gerakFrames");
+        return Array.isArray(all) ? all.slice(from) : [];
+      }, frames.length),
+    );
+    frames.push(...toFrames(kept));
+  };
   try {
     const began = Date.now();
     await guard.call(() =>
@@ -1010,9 +1053,9 @@ export async function realSession(
     );
     await page.waitForTimeout(1000);
     const settle = script.settle ?? DEFAULTS.settle;
-    const settled: Seen[] = [];
     let settleStart = 0;
     for (const [burst, steps] of script.bursts.entries()) {
+      playing = burst;
       for (const [index, step] of steps.entries()) {
         await page.waitForTimeout(slow ? slowWait(step, settle) : step.after);
         guard.mark({ burst, step: index, kind: step.kind, time: Date.now() - began });
@@ -1034,6 +1077,24 @@ export async function realSession(
             );
             break;
           }
+          case "drag": {
+            const [x, y] = await targetCentre(page, guard, step.selector);
+            const pointer = await pointerOf(page, step.pointer);
+            await guard.call(() => pointer.down(x, y));
+            await page.waitForTimeout(step.hold);
+            const moves = Math.max(1, Math.round((step.ms * 60) / 1000));
+            for (let i = 1; i <= moves; i += 1) {
+              await page.waitForTimeout(step.ms / moves);
+              const u = i / moves;
+              await guard.call(() => pointer.move(x + step.by[0] * u, y + step.by[1] * u));
+            }
+            await page.waitForTimeout(step.rest);
+            await guard.call(() => pointer.up());
+            break;
+          }
+          case "key":
+            await guard.call(() => page.keyboard.press(step.key));
+            break;
           case "probe":
           case "frame":
             break;
@@ -1043,6 +1104,7 @@ export async function realSession(
       settleStart = await guard.call(() => page.evaluate(() => performance.now()));
       await page.waitForTimeout(settle);
       settled.push(await guard.call(() => readSeen(page, script)));
+      await take();
     }
     const idleFrames = await guard.call(() =>
       page.evaluate((from) => {
@@ -1054,9 +1116,7 @@ export async function realSession(
           .length;
       }, settleStart),
     );
-    const frames = toFrames(
-      await guard.call(() => page.evaluate(() => Reflect.get(window, "__gerakFrames"))),
-    );
+    await take();
     const spans = script.spans;
     if (spans === undefined) return { frames, settled, errors, idleFrames };
     const boxes = await guard.call(() =>
@@ -1074,6 +1134,13 @@ export async function realSession(
       return box === null || box === undefined ? { span } : { span, box };
     });
     return { frames, settled, errors, idleFrames, spanBoxes };
+  } catch (error) {
+    if (frames.length === 0) throw error;
+    const reason = error instanceof Error ? error.message : String(error);
+    errors.push(
+      `the session stopped in burst ${playing} (${reason}); its ${frames.length} frames before that are kept`,
+    );
+    return { frames, settled, errors };
   } finally {
     await guard.close();
   }
@@ -1086,18 +1153,11 @@ export async function virtualSession(
   url: string,
   script: Script,
   fps: number,
-  viewport?: Viewport,
+  visitor: Visitor = {},
   slow = false,
 ): Promise<Session> {
-  const [page, errors, guard] = await open(
-    browser,
-    url,
-    true,
-    viewport,
-    undefined,
-    slow ? "slow" : "overlapping",
-    script.stall,
-  );
+  const pass = slow ? "slow" : "overlapping";
+  const [page, errors, guard] = await open(browser, url, true, visitor, script, pass);
   try {
     const renderer = await guard.call(() =>
       page.evaluate(() => {
@@ -1156,6 +1216,45 @@ export async function virtualSession(
       );
       frames.push(...toDrawnFrames(raw));
     };
+    const setTime = (time: number): Promise<unknown> =>
+      guard.call(() => callPage(page, "__gerakTime", [time, false]));
+    /** Draws each frame up to `ms` after `from`, giving `input` the share of the way that frame shows before it. */
+    const drive = async (
+      from: number,
+      ms: number,
+      input: (share: number) => Promise<void>,
+    ): Promise<void> => {
+      while (ms > 0 && (drawn + 1) * frameStep <= from + ms + 1e-6) {
+        drawn += 1;
+        const t = drawn * frameStep;
+        guard.mark({ ...position, time: t });
+        await guard.call(() => input(Math.min(1, Math.max(0, (t - from) / ms))));
+        frames.push(...(await drawOne(t)));
+      }
+    };
+    /** Draws one frame while the script acts on the page. */
+    const drawOne = async (t: number): Promise<Frame[]> => {
+      const raw: unknown = await guard.call(() =>
+        page.evaluate(
+          ({ t, track, name, leaving, follow }) => {
+            const timeFn: unknown = Reflect.get(window, "__gerakTime");
+            const readFn: unknown = Reflect.get(window, "__gerakReadCheck");
+            if (typeof timeFn !== "function" || typeof readFn !== "function") return [];
+            Reflect.apply(timeFn, window, [t, true]);
+            const seen: unknown = Reflect.apply(readFn, window, [track, name, leaving, follow]);
+            return [{ t, seen, scrollY: window.scrollY, scrollX: window.scrollX }];
+          },
+          {
+            t,
+            track: script.track,
+            name: script.name,
+            leaving: script.leaving,
+            follow: followOf(script),
+          },
+        ),
+      );
+      return toDrawnFrames(raw).map((frame) => ({ ...frame, driven: true }));
+    };
     // Frame 0 is drawn and read before any step, so a step at time 0 is seen moving.
     guard.mark({ time: 0 });
     await guard.call(() => callPage(page, "__gerakTime", [0, true]));
@@ -1183,7 +1282,7 @@ export async function virtualSession(
         position = { burst, step: index, kind: step.kind };
         await drawUntil(at);
         guard.mark({ ...position, time: at });
-        await guard.call(() => callPage(page, "__gerakTime", [at, false]));
+        await setTime(at);
         switch (step.kind) {
           case "click": {
             const [x, y] = await targetCentre(page, guard, step.selector);
@@ -1213,48 +1312,36 @@ export async function virtualSession(
               }, axis),
             );
             const end = bounds.range * step.to;
-            const scrollStart = at;
-            const scrollEnd = at + step.ms;
-            if (step.ms > 0) {
-              while ((drawn + 1) * frameStep <= scrollEnd + 1e-6) {
-                drawn += 1;
-                const t = drawn * frameStep;
-                const u = Math.min(1, Math.max(0, (t - scrollStart) / step.ms));
-                const target = bounds.start + (end - bounds.start) * u;
-                guard.mark({ ...position, time: t });
-                await guard.call(() => setScrollAndWait(page, target, axis));
-                const raw: unknown = await guard.call(() =>
-                  page.evaluate(
-                    ({ t, track, name, leaving, follow }) => {
-                      const timeFn: unknown = Reflect.get(window, "__gerakTime");
-                      const readFn: unknown = Reflect.get(window, "__gerakReadCheck");
-                      if (typeof timeFn !== "function" || typeof readFn !== "function") return null;
-                      Reflect.apply(timeFn, window, [t, true]);
-                      return {
-                        t,
-                        seen: Reflect.apply(readFn, window, [track, name, leaving, follow]),
-                        scrollY: window.scrollY,
-                        scrollX: window.scrollX,
-                      };
-                    },
-                    {
-                      t,
-                      track: script.track,
-                      name: script.name,
-                      leaving: script.leaving,
-                      follow: followOf(script),
-                    },
-                  ),
-                );
-                if (raw !== null) frames.push(...toDrawnFrames([raw]));
-              }
-            }
-            at = scrollEnd;
+            await drive(at, step.ms, (u) =>
+              setScrollAndWait(page, bounds.start + (end - bounds.start) * u, axis),
+            );
+            at += step.ms;
             guard.mark({ ...position, time: at });
             await guard.call(() => setScrollAndWait(page, end, axis));
-            await guard.call(() => callPage(page, "__gerakTime", [at, false]));
+            await setTime(at);
             break;
           }
+          case "drag": {
+            const [x, y] = await targetCentre(page, guard, step.selector);
+            const [dx, dy] = step.by;
+            const pointer = await pointerOf(page, step.pointer);
+            await guard.call(() => pointer.down(x, y));
+            await drive(at, step.hold, () => Promise.resolve());
+            at += step.hold;
+            await setTime(at);
+            await drive(at, step.ms, (u) => pointer.move(x + dx * u, y + dy * u));
+            at += step.ms;
+            await setTime(at);
+            await guard.call(() => pointer.move(x + dx, y + dy));
+            await drive(at, step.rest, () => Promise.resolve());
+            at += step.rest;
+            await setTime(at);
+            await guard.call(() => pointer.up());
+            break;
+          }
+          case "key":
+            await guard.call(() => page.keyboard.press(step.key));
+            break;
           case "probe": {
             const seen = toProbeSeen(
               await guard.call(() =>

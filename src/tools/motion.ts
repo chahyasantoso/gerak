@@ -13,6 +13,7 @@ import {
   type Start,
 } from "../core/index.ts";
 import { derivedInputs } from "../core/engine.ts";
+import { nearestTurn } from "../moves/math/numbers.ts";
 import { gridIndex, gridOf } from "../moves/stepped.ts";
 import { jumpsIn, type JumpStep } from "./jumps.ts";
 import { turnBetween } from "./turn.ts";
@@ -88,6 +89,8 @@ export interface MotionScript {
   readonly bursts: readonly (readonly MotionStep[])[];
   readonly settle: number;
   readonly limits?: Readonly<Record<string, ElementLimits>>;
+  /** Whether to play it once more with reduced motion and report what still moves by itself. */
+  readonly reduced?: boolean;
 }
 
 export interface MotionReport {
@@ -97,6 +100,10 @@ export interface MotionReport {
   readonly frameRate: readonly string[];
   readonly errors: readonly string[];
   readonly stillMoving: readonly string[];
+  /** What moves by itself with reduced motion on; empty when the script does not ask for that pass. */
+  readonly reduced: readonly string[];
+  /** What the script itself did that would read as a fault of the motion. */
+  readonly notes: readonly string[];
   readonly probes: Readonly<Record<string, Readonly<Record<string, Pose>>>>;
   /** At each probe, each element's held runs, keyed like `probes`. */
   readonly runs: Readonly<Record<string, Readonly<Record<string, readonly RunInfo[]>>>>;
@@ -118,6 +125,14 @@ interface Action {
   readonly time: number;
   readonly input: string;
   readonly args: readonly unknown[];
+}
+
+/** A sweep that began elsewhere than the script had left its input, which moves there in one frame. */
+interface Leap {
+  readonly time: number;
+  readonly input: string;
+  readonly left: number;
+  readonly from: number;
 }
 
 /** How a pass decides its calls: from the script, waiting for rest when slow, or the calls another pass made. */
@@ -153,6 +168,9 @@ interface PassResult {
   readonly steppedKeys: ReadonlyMap<string, ReadonlyMap<string, ReadonlySet<number>>>;
   readonly derivedFrom: ReadonlyMap<string, readonly string[]>;
   readonly cuts: ReadonlyMap<string, readonly number[]>;
+  readonly leaps: readonly Leap[];
+  /** Elements with a run that asked to play with reduced motion. */
+  readonly playing: ReadonlySet<string>;
 }
 
 let importCounter = 0;
@@ -251,8 +269,15 @@ export function parseMotionScript(text: string): MotionScript {
   const settle = raw["settle"] === undefined ? DEFAULT_SETTLE : raw["settle"];
   if (!isNonNegativeFinite(settle))
     throw new TypeError("settle must be a non-negative finite number");
+  const reduced = raw["reduced"] ?? false;
+  if (typeof reduced !== "boolean") throw new TypeError("reduced must be true or false");
   const limits = raw["limits"] === undefined ? undefined : parseLimits(raw["limits"]);
-  return limits === undefined ? { bursts, settle } : { bursts, settle, limits };
+  return {
+    bursts,
+    settle,
+    ...(limits === undefined ? {} : { limits }),
+    ...(reduced ? { reduced } : {}),
+  };
 }
 
 function formatError(error: unknown, modulePath: string, context: string): string {
@@ -285,7 +310,7 @@ function frameTime(index: number, fps: number): number {
 async function runPass(
   modulePath: string,
   plan: PassPlan,
-  options: { readonly fps: number; readonly recordProbes: boolean },
+  options: { readonly fps: number; readonly recordProbes: boolean; readonly reduced?: boolean },
 ): Promise<PassResult> {
   const errors: string[] = [];
   const frames: FrameSnapshot[] = [];
@@ -297,6 +322,10 @@ async function runPass(
   const runs: Record<string, Readonly<Record<string, readonly RunInfo[]>>> = {};
   const steppedKeys = new Map<string, Map<string, Set<number>>>();
   const derivedFrom = new Map<string, readonly string[]>();
+  const leaps: Leap[] = [];
+  const playing = new Set<string>();
+  /** The number each input was last given. */
+  const given = new Map<string, number>();
   const failed = (): PassResult => ({
     frames,
     burstEnds,
@@ -310,6 +339,8 @@ async function runPass(
     steppedKeys,
     derivedFrom,
     cuts: new Map(),
+    leaps,
+    playing,
   });
 
   importCounter += 1;
@@ -329,6 +360,7 @@ async function runPass(
   const clock = createManualClock(0);
   const writer = createCollectingWriter<MotionToken>(clock);
   const engine = createEngine({ clock, writer });
+  if (options.reduced === true) engine.reduceMotion(true);
   const elementNamesById = new Map<number, string>();
   const stubWorld = { poseOf: () => ({}) };
   engine.onCall((call) => {
@@ -339,6 +371,7 @@ async function runPass(
     if (call.kind !== "run") return;
     const name = elementNamesById.get(call.element);
     if (name === undefined) return;
+    if (call.reduced === "play") playing.add(name);
     call.bound((move, params) => {
       const inputIds = derivedInputs(move, params);
       if (inputIds !== undefined) {
@@ -379,7 +412,7 @@ async function runPass(
     handles.set(node.name, made);
     return made;
   };
-  const given: MotionScene<MotionToken> = {
+  const handed: MotionScene<MotionToken> = {
     engine: {
       ...engine,
       element: (node, rest) => kept(node, engine.element(node, rest)),
@@ -394,7 +427,7 @@ async function runPass(
     },
   };
   // A page hands the module only these two, so reading any other key fails here as it would there.
-  const scene = new Proxy(given, {
+  const scene = new Proxy(handed, {
     get(target, key) {
       if (key === "engine") return target.engine;
       if (key === "node") return target.node;
@@ -478,6 +511,7 @@ async function runPass(
 
   const invokeInput = (name: string, args: readonly unknown[]): void => {
     actions.push({ time: clock.now(), input: name, args });
+    if (typeof args[0] === "number") given.set(name, args[0]);
     const fn = inputs[name];
     if (typeof fn !== "function") {
       errors.push(`input "${name}" is not returned by ${basename(modulePath)}`);
@@ -511,6 +545,14 @@ async function runPass(
               break;
             case "sweep": {
               const count = Math.max(1, Math.round(step.ms / FRAME_60));
+              const left = given.get(step.sweep);
+              if (left !== undefined && !near(left, step.from))
+                leaps.push({
+                  time: currentTime + step.ms / count,
+                  input: step.sweep,
+                  left,
+                  from: step.from,
+                });
               for (let i = 1; i <= count; i += 1) {
                 advanceTo(currentTime + (step.ms * i) / count);
                 invokeInput(step.sweep, [
@@ -579,7 +621,23 @@ async function runPass(
     steppedKeys,
     derivedFrom,
     cuts: cutsByName,
+    leaps,
+    playing,
   };
+}
+
+/** The time of each frame that is the first to show one of `times`: a call at a frame's time comes after it. */
+function framesShowing(frames: readonly FrameSnapshot[], times: readonly number[]): Set<number> {
+  const shown = new Set<number>();
+  const waiting = [...times].sort((a, b) => a - b);
+  let next = 0;
+  for (const frame of frames)
+    for (; next < waiting.length; next += 1) {
+      const time = waiting[next];
+      if (time === undefined || frame.time <= time + TIME_TOLERANCE) break;
+      shown.add(frame.time);
+    }
+  return shown;
 }
 
 function keyValue(pose: Pose, key: string): number {
@@ -834,6 +892,10 @@ function collectJumps(
   const findings: string[] = [];
 
   const derivedSplits = splitsOfDerived(pass, limits);
+  const leapFrames = framesShowing(
+    pass.frames,
+    pass.leaps.map((leap) => leap.time),
+  );
 
   for (const name of elementNames) {
     const base = baseNameOf(name);
@@ -842,7 +904,7 @@ function collectJumps(
 
     // Unbroken runs of frames where this element exists, split at its cuts.
     const elementCuts = pass.cuts.get(name) ?? [];
-    const dropped = derivedSplits.get(name) ?? new Set<number>();
+    const dropped = new Set([...(derivedSplits.get(name) ?? []), ...leapFrames]);
     const runs: { poses: Pose[]; times: number[] }[] = [];
     let current: { poses: Pose[]; times: number[] } | undefined;
     for (const frame of pass.frames) {
@@ -1001,14 +1063,56 @@ function collectJumps(
   return findings;
 }
 
+/** The keys that came to change by themselves in a pass with reduced motion, by element. */
+function collectReduced(pass: PassResult): string[] {
+  const acted = framesShowing(
+    pass.frames,
+    pass.actions.map((action) => action.time),
+  );
+  const found = new Map<string, { frames: number; first: number; key: string }>();
+  pass.frames.forEach((frame, i) => {
+    const before = pass.frames[i - 1];
+    if (before === undefined || acted.has(frame.time)) return;
+    for (const [name, pose] of frame.poses) {
+      const last = before.poses.get(name);
+      if (last === undefined || pass.playing.has(name)) continue;
+      if (pass.cuts.get(name)?.includes(frame.time) === true) continue;
+      const moved = Object.keys(pose).find((key) => key !== "opacity" && pose[key] !== last[key]);
+      if (moved === undefined) continue;
+      const known = found.get(name);
+      if (known === undefined) found.set(name, { frames: 1, first: frame.time, key: moved });
+      else known.frames += 1;
+    }
+  });
+  return [...found].map(
+    ([name, { frames, first, key }]) =>
+      `${name} still moves on ${key} with reduced motion (${frames} ${frames === 1 ? "frame" : "frames"}, first at ${Math.round(first)} ms)`,
+  );
+}
+
+function leapNotes(passes: readonly PassResult[]): string[] {
+  const notes = passes.flatMap((pass) =>
+    pass.leaps.map(
+      ({ input, left, from }) =>
+        `a sweep of "${input}" starts at ${formatNumber(from)} where the script had left it at ${formatNumber(left)}: that frame's jump is the script's and is not counted`,
+    ),
+  );
+  return [...new Set(notes)];
+}
+
+/** How far apart two numbers of a key are; a turn that is whole turns away shows the same. */
+function apart(key: string, a: number, b: number): number {
+  return Math.abs(a - (TURN_KEY_SET.has(key) ? nearestTurn(a, b, 360) : b));
+}
+
 function poseDiff(a: Pose, b: Pose): { key: string; diff: number } | undefined {
   const keys = new Set<string>([...Object.keys(a), ...Object.keys(b)]);
   let worst: { key: string; diff: number } | undefined;
   for (const key of keys) {
     const va = keyValue(a, key);
     const vb = keyValue(b, key);
-    if (!near(va, vb)) {
-      const diff = Math.abs(va - vb);
+    const diff = apart(key, va, vb);
+    if (diff > Math.max(NEAR_TOLERANCE, NEAR_TOLERANCE * Math.abs(vb))) {
       if (worst === undefined || diff > worst.diff) worst = { key, diff };
     }
   }
@@ -1140,13 +1244,23 @@ export async function checkMotion(modulePath: string, script: MotionScript): Pro
     { kind: "script", bursts, slow: false, settle },
     { fps: 60, recordProbes: true },
   );
-  const halfRate = await runPass(
-    modulePath,
-    { kind: "calls", actions: overlapping.actions, burstEndTimes: overlapping.burstEndTimes },
-    { fps: 30, recordProbes: false },
-  );
+  const replayed: PassPlan = {
+    kind: "calls",
+    actions: overlapping.actions,
+    burstEndTimes: overlapping.burstEndTimes,
+  };
+  const halfRate = await runPass(modulePath, replayed, { fps: 30, recordProbes: false });
+  const still =
+    script.reduced === true
+      ? await runPass(modulePath, replayed, { fps: 60, recordProbes: false, reduced: true })
+      : undefined;
 
-  const errorSet = new Set<string>([...slow.errors, ...overlapping.errors, ...halfRate.errors]);
+  const errorSet = new Set<string>([
+    ...slow.errors,
+    ...overlapping.errors,
+    ...halfRate.errors,
+    ...(still?.errors ?? []),
+  ]);
 
   if (script.limits !== undefined && errorSet.size === 0) {
     for (const limitName of Object.keys(script.limits)) {
@@ -1168,18 +1282,22 @@ export async function checkMotion(modulePath: string, script: MotionScript): Pro
   const settledOff = collectSettledOff(slow, overlapping);
   const frameRate = collectFrameRate(overlapping, halfRate);
   const stillMoving = [...new Set([...slow.stillMoving, ...overlapping.stillMoving])];
+  const reduced = still === undefined ? [] : collectReduced(still);
 
   return {
     clean:
       errors.length === 0 &&
       jumps.length === 0 &&
       settledOff.length === 0 &&
-      frameRate.length === 0,
+      frameRate.length === 0 &&
+      reduced.length === 0,
     jumps,
     settledOff,
     frameRate,
     errors,
     stillMoving,
+    reduced,
+    notes: leapNotes([slow, overlapping]),
     probes: overlapping.probes,
     runs: overlapping.runs,
   };

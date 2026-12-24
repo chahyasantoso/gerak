@@ -149,7 +149,7 @@ describe("E114: a mouse", () => {
     await page.mouse.move(360, 20);
     await page.mouse.up();
     const said = await heard("free");
-    expect(said.slice(0, 3)).toEqual(["grab mouse", "0,0", "200,-160"]);
+    expect(said.slice(0, 3)).toEqual(["grab mouse", "7,0", "207,-160"]);
     expect(said.at(-1)).toBe("drop");
 
     await page.mouse.click(150, 180);

@@ -81,6 +81,14 @@ function intentOf(pull: Pull, { axis, hold = HOLD }: DragOptions, now: number): 
   return now - pull.at >= hold ? "pickUp" : "waiting";
 }
 
+/** Where a pull picks up: where its first px, which only showed that it is one, ended. */
+function heldAt(pull: Pull): { readonly x: number; readonly y: number } {
+  const dx = pull.x - pull.downX;
+  const dy = pull.y - pull.downY;
+  const share = Math.min(1, (pull.pointer === "mouse" ? PULL : RESTING) / Math.hypot(dx, dy));
+  return { x: pull.downX + dx * share, y: pull.downY + dy * share };
+}
+
 /** Sets inline styles, and returns what puts back the ones that were there. */
 function dress(node: DomNode, styles: Readonly<Record<string, string>>): () => void {
   const before = Object.keys(styles).map(
@@ -120,9 +128,9 @@ export function drag(node: DragNode, target: DragTarget, options: DragOptions = 
   };
 
   const pickUp = (current: Pull): void => {
-    current.held = { x: current.x, y: current.y };
+    current.held = heldAt(current);
     if (node.isConnected) node.setPointerCapture(current.id);
-    target.grab?.(point(current));
+    target.grab?.({ ...point(current), ...current.held });
   };
 
   const decide = (current: Pull): void => {

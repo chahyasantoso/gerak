@@ -180,7 +180,7 @@ export interface Engine<N> {
    * on from there. Not a lane's `weight` or a smooth source. */
   pausableTime(options?: PausableTimeOptions): PausableTime;
   /** Whether reduced motion is on. */
-  readonly reduced: boolean;
+  motionReduced(): boolean;
   /**
    * Turns reduced motion on or off for the whole page. On, a run the clock drives shows its end at once, one that
    * never ends holds where it was, and only `opacity` still changes over time. What the visitor drives plays on.
