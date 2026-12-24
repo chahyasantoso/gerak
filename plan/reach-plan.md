@@ -1,0 +1,111 @@
+# Reach: hands, reduced motion, phones and big pages
+
+## Goal
+
+Someone building a page with `gerak` picks things up with a finger and throws them, honours a visitor who asked for
+less motion with one line, sees on a real phone where frames come late, and puts a whole word or crowd in motion
+without the page slowing down. Until now each of these was built by hand on every site.
+
+The round comes from the gorengan site's notes (`docs/gerak-feedback.md`, items 9 to 15, 22, 25 and 31), the
+comparison with the Flutter port (`gerak-ideas-from-flutter.md`, ideas 2 to 5, 8 and 9) and the backlog item D12. The
+owner asked on 2026-12-24 to take `gerak` as far as it goes, on a new branch, without asking step by step.
+
+## Decisions
+
+- **One branch, one commit for each batch.** The owner decides when it goes into `main`.
+- **Every batch** passes `npm run check`, and `npm run check:browser` when it touches what a browser test covers.
+- **A page that uses none of this moves as before.** What changes a working page is listed in `CHANGELOG.md`.
+- **API shapes below are the decisions.** If a test shows that a shape cannot keep an invariant, the shape changes in
+  this plan first.
+
+### R1: hands
+
+Dragging has two halves. The page knows pointers, and the motion knows numbers, so a motion module can be checked
+without a browser.
+
+- **`drag(node, target, options?)`** in `gerak/dom` turns pointer events into `target.grab(at)`, `target.move(dx, dy, at)`
+  and `target.drop(at)`, with `dx` and `dy` in px since the grab. A mouse picks up after 3 px, so a click stays a click. A
+  finger picks up by resting for `hold` ms, or at once along `axis`; any other swipe scrolls the page. The first move
+  decides, before the browser starts to scroll.
+- **`createHand(engine, element, options?)`** in `gerak/moves` is a target that holds an element. Its lane sits on top of the
+  element's other motion, so what is held may keep moving underneath: `grab()` takes it from where it shows,
+  `drop()` gives it back to that motion, and `drop(move, params)` ends in a move that starts at the speed it was thrown.
+- **Moves for letting go:** `glide` slows from the speed it had and springs back from `min` and `max`; `snapTo` lands on the
+  stop nearest to where a glide would end; `carry` adds the value it runs on to where a property was.
+  `landing` is that end as a number, for a page that must know the stop.
+- **`rubberBand` and `unband`** stretch a number past an edge and undo it, so a finger can catch a stretch midway.
+- **`springFeel(ms, bounce?)`** gives `stiffness` and `damping` from how long a spring takes to look at and how much it bounces.
+- **`wrap`** on `springTo` and `easeTo` names keys that come round (`{ rotate: 360 }`), so they take the short way.
+- **`element.pose()`** is the pose the element shows at the clock's now.
+- **`release`** takes an `ease`, so a lane can fade out other than evenly. It may overshoot.
+
+### R2: one switch for reduced motion
+
+- **One owner: the engine.** `engine.reduceMotion(on)`. A page does not pass a flag to each part, and no move decides for
+  itself unless it wants to.
+- **What it does to a run on the clock,** for every key but `opacity`: a run that ends shows its end at once, a run that never
+  ends holds where it was, an exit holds where it is, and a `release` is done at once. `opacity` plays as before, so
+  things still fade in and out.
+- **What it leaves alone:** runs on a value (the visitor moves them), and moves that read other elements, whose leaders
+  are still already. `world.reduced` tells such a move; `follow` catches at once.
+- **`engine.smooth`** lands at once.
+- **`run(move, params, { reduced: "play" })`** keeps one run playing, for motion that carries meaning.
+- **`obeyReducedMotion(engine)`** in `gerak/dom` follows the visitor's setting while the page is open.
+- **The checks:** `"reduced": true` in a motion script plays one more pass and reports what still travels with no input;
+  `gerak check ... --reduced` opens the page as such a visitor.
+
+### R3: phones
+
+- **`recordFrames({ clock, part? })`** in `gerak/dom` wraps the page's clock. It counts only frames the engine asked for, so a
+  page at rest raises no false alarm, and says for each `part` of the page how many came late, the worst, and the
+  script time. `recordBox` shows it on the page, for a phone with no tools attached.
+- **`"ahead"` costs nothing while it waits.** The writer draws the node at opacity 0.001 for 250 ms and then holds it at 0
+  with `will-change: opacity`.
+- **A docs section, "On a phone",** and a skill reference hold what the gorengan site taught.
+
+### R4: big pages
+
+- **An element at rest is not worked out** (D12). It is at rest when its last frame left it with nothing moving and no call
+  or value has touched it since. A derived element is at rest while its inputs are.
+- **`engine.deriveAll(nodes, inputs, fn)`**: one function gives the poses of many elements and runs once for all of them.
+- **`engine.group()`**: a set of elements that others can derive from while members join and leave.
+- **`engine.dispose()`** ends an engine for good, for a page that comes and goes.
+- **`sideEffects: false`** and a minified `dist/gerak.browser.min.js`.
+
+### R5: checks
+
+- **Page script steps:** `{ "drag": selector, "by": [dx, dy] }` with a mouse or a finger, and `{ "key": name }`.
+- **A sweep that starts elsewhere than its input stands** moves it in one frame. Jumps in that frame are the script's: they
+  are named in `notes` and do not count.
+- **The motion check plays its passes at the same time,** each in a worker.
+- **A real session that crashes** keeps the frames it had and names the burst.
+
+### Left out
+
+- **A camera for a set of elements** (item 14). A parent node moved by one element does it in the DOM and in Three.js; the
+  gorengan site needed two layers of one cart, which a group derive covers.
+- **Size and corner changes without stretching.** View transitions in the browser cover the common case, and no page has
+  asked.
+
+## Invariants
+
+| Id | Invariant |
+| --- | --- |
+| E113 | A held element stays under the pointer by the px it was picked up at, whatever moves under it, and leaves the hand with no jump and at the speed it had. |
+| E114 | A swipe scrolls the page and never picks up; a finger that rests, or pulls along `axis`, picks up and the page stays; a press that did not move is a click. |
+| E115 | `glide` and `snapTo` land exactly on a bound or a stop, start at the speed they are given, and draw the same frames at any rate. |
+| E116 | With reduced motion on, no key but `opacity` changes on a run that the clock drives, except at the run's start; an engine that never turned it on behaves as before. |
+| E117 | The recorder counts a gap only between frames the engine asked for one after the other. |
+| E118 | A node drawn `ahead` holds its drawing at opacity 0 once drawn, and shows with no other write when its opacity rises. |
+| E119 | Skipping elements at rest writes the same poses at the same frames as working every element out. |
+| E120 | `deriveAll` calls its function once a frame for all its elements, and only when an input changed; a member that joins or leaves a group shows in the next frame. |
+| E121 | After `dispose`, an engine asks for no frame, writes nothing, and its calls do nothing. |
+| E122 | A `drag` step reaches the page as pointer events a person's would, and a jump that only the script made is named as the script's. |
+
+## Status
+
+- [ ] R1: hands; E113, E114, E115.
+- [ ] R2: reduced motion; E116.
+- [ ] R3: phones; E117, E118.
+- [ ] R4: big pages; E119, E120, E121.
+- [ ] R5: checks; E122.

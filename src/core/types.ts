@@ -50,6 +50,8 @@ export interface LaneOptions {
 export interface ReleaseOptions {
   readonly ms: number;
   readonly at?: number;
+  /** The curve the lane goes along: progress in, 0 at 0 and 1 at 1; it may overshoot. Default evenly. */
+  readonly ease?: (u: number) => number;
 }
 
 /** The clock time the removal starts; `at` means what it means for `run`. */
@@ -122,6 +124,8 @@ export interface Element<N> {
   stop(options?: StopOptions): void;
   remove(options?: RemoveOptions | RemoveNowOptions): void;
   remove<P>(exit: Move<P>, params: P, options?: RemoveOptions): void;
+  /** The pose the element has at the clock's now, or the last one drawn once it is gone; reading it changes none. */
+  pose(): Pose;
   /** The runs the element holds at the clock's now, oldest first; reading it changes no pose. */
   runs(): readonly RunInfo[];
 }
@@ -204,6 +208,7 @@ export type Call<N> =
       readonly name: string;
       readonly ms: number;
       readonly at: number | undefined;
+      readonly ease: ((u: number) => number) | undefined;
     }
   | {
       readonly kind: "run";

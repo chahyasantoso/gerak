@@ -383,6 +383,7 @@ export function routeWriters<A, B>(
 }
 
 export { createCanvasWriter, type CanvasWriter, type CanvasWriterOptions } from "./canvas.ts";
+export { drag, type DragNode, type DragOptions, type DragPoint, type DragTarget } from "./drag.ts";
 export { place, relayout, type PlaceOptions, type Point, type RelayoutOptions } from "./layout.ts";
 export { pauseWhenHidden } from "./hidden.ts";
 export { ready } from "./ready.ts";

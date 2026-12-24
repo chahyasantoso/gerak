@@ -5,6 +5,7 @@ import {
   type Move,
   type Pose,
 } from "../../src/core/index.ts";
+import { createHand } from "../../src/moves/index.ts";
 import { record, replay } from "../../src/tools/index.ts";
 import { bench, drive, driveLoose, frames, looseBench, type Node } from "../core/bench.ts";
 import { fade, follow, glide, shadow, shake, slide } from "../core/fixtures.ts";
@@ -110,6 +111,33 @@ describe("E7: replaying recorded calls on a fresh engine with a manual clock giv
 
     expect(writer.writes).toEqual(b.writer.writes);
     expect(writer.detached).toEqual(b.writer.detached);
+  });
+
+  it("replays a drag, its throw and its curved way back identically", () => {
+    const b = bench();
+    const recording = record(b.engine);
+    const card: Node = { name: "card" };
+    const hand = createHand(b.engine, b.engine.element(card, REST));
+    const times = frames(60, 1500);
+    drive(
+      b.clock,
+      times,
+      new Map([
+        [40, () => hand.grab()],
+        [90, () => hand.move(30, -10)],
+        [130, () => hand.move(80, -30)],
+        [140, () => hand.drop()],
+      ]),
+    );
+    recording.stop();
+
+    const clock = createManualClock(0);
+    const writer = createCollectingWriter<Node>(clock);
+    replay(recording.calls, { clock, writer, times });
+
+    expect(writer.poseAt(card, 200)?.x).toBeGreaterThan(80);
+    expect(writer.poseAt(card, 1400)?.x).toBe(REST.x);
+    expect(writer.writes).toEqual(b.writer.writes);
   });
 
   it("replays a scheduled lane release with `at` identically", () => {

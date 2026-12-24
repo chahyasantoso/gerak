@@ -95,6 +95,8 @@ card.remove(throwOut, { vx: 200, vy: -500, ms: 600 });        // exit, then node
 - `element.stop({ lane })` does what `run.stop()` does for every run on `lane` (default the main lane), for runs whose
   handles were not kept: each keeps the pose it reached, and a waiting one never starts. A lane the element does not
   have changes nothing.
+- `element.pose()` is the pose the element has at the clock's now, in the middle of its motion too; after it is removed,
+  the last one drawn. For a page that must know where something shows, such as a target to land on.
 - `element.runs()` lists the runs the element holds at the clock's now, oldest first, as
   `{ lane, move, at, state }`: `move` is the move function's name (`"anonymous"` without one), and `state` is
   `"waiting"` (before `at`), `"running"`, `"ended"` (the move returned `null`) or `"stopped"`. A run a later run has
@@ -145,8 +147,9 @@ card.run(sway, { amp: 4 }, { lane: "wobble" });                 // an undeclared
   weight unless given.
 - A run starts from its own lane's pose and speed; a property its lane has not written starts from what is below in
   a `replace` lane and from 0 (1 where it multiplies) in an `add` lane.
-- `release(lane, { ms, at? })` fades the lane out starting at `at` (an `at` in the past starts now) and then empties
-  it, with no jump. A run started in it during the fade brings it back at the same rate.
+- `release(lane, { ms, at?, ease? })` fades the lane out starting at `at` (an `at` in the past starts now) and then
+  empties it, with no jump. A run started in it during the fade brings it back at the same rate. `ease` is a curve from
+  `ease`, `springEase` or your own; without one it fades evenly.
 
 ## Moves
 
@@ -167,16 +170,23 @@ const sway = (t, start, { amp }) => ({ rotate: amp * Math.sin(t / 200) });
 const nudge = (t, start, { by, ms }) => (t > ms ? null : { x: start.pose.x + by * Math.min(1, t / ms) });
 ```
 
-`springTo`, `kick`, `arc`, `throwOut` and `follow` carry the speed the element already had; `easeTo` sets its own.
+`springTo`, `kick`, `arc`, `throwOut`, `glide`, `snapTo` and `follow` carry the speed the element already had; `easeTo`
+sets its own.
+
+**A turn** (`rotate`, or any key that comes round) goes to its number the long way unless told: from 350 to 10 is 340
+degrees back. `wrap: { rotate: 360 }` on `springTo` and `easeTo` takes the short way, and lands on 370.
 
 <!-- moves: written from the source by npm run reference -->
 
-- **`springTo`** `{ to, stiffness?, damping? }`. Springs each property of `to` there, from where it is and as fast as it is moving. `to`: Where each named property goes. `stiffness`: Pull towards the target per second squared, per unit away; above 0. Default 170. `damping`: Drag on the speed per second; above 0. Default 26.
-- **`easeTo`** `{ to, ms, ease? }`. Eases each property of `to` there over `ms`, from where it is; it sets its own speed. `ms`: How long it takes, in ms; above 0. `ease`: A curve from `ease`, `backEase`, `springEase` or `cubicBezier`, or any (u) => number; default `ease.cubicInOut`.
+- **`springTo`** `{ to, wrap?, stiffness?, damping? }`. Springs each property of `to` there, from where it is and as fast as it is moving. `to`: Where each named property goes. `wrap`: Keys that come round, each with its full turn (`{ rotate: 360 }`): they go to `to` the short way. `stiffness`: Pull towards the target per second squared, per unit away; above 0. Default 170. `damping`: Drag on the speed per second; above 0. Default 26.
+- **`easeTo`** `{ to, ms, ease?, wrap? }`. Eases each property of `to` there over `ms`, from where it is; it sets its own speed. `ms`: How long it takes, in ms; above 0. `ease`: A curve from `ease`, `backEase`, `springEase` or `cubicBezier`, or any (u) => number; default `ease.cubicInOut`.
 - **`arc`** `{ to, ms, height }`. Travels to `to` over `ms` along a path lifted by `height`, leaving at the speed it had and arriving at rest. It always moves `y`, so it takes `y` over even when `to` has none. `to`: Where each named property goes; a `y` left out stays where it is, but the path still lifts. `height`: How far the path's middle sits off the straight line toward negative `y`, in `y`'s units: up on the DOM; a Three.js lift, `y` up, is a negative height.
 - **`kick`** `{ speed, rest?, stiffness?, damping? }`. Adds `speed` to each named property's speed and springs it to `rest`: its identity in an `add` lane, where it began in a `replace` lane. A knock that rings and settles. `speed`: Units per second added to each property's speed; the spring brings it back to its rest. `rest`: Where a kicked property settles. Default: its identity in an `add` lane, where it began in a `replace` lane. Keys not in `speed` are ignored.
 - **`shift`** `{ by, stiffness?, damping? }`. Adds `by` to `x` and `y` at the start and springs each back to 0, keeping the speed it had. `by`: Offset in px added to `x` and/or `y` at the start, then sprung back to 0.
 - **`throwOut`** `{ vx, vy, ms, gravity?, spin?, fade? }`. Flies off from where it is with its own speed plus `vx`, `vy`, falling under gravity, turning by `spin` and fading out, over `ms`: an exit for `remove`. `vx`: Speed added to the element's own in x, in px per second. `vy`: Speed added to the element's own in y, in px per second; up is negative. `ms`: How long the throw lasts, in ms; above 0. `gravity`: Pull down in px per second squared; default 1200. `spin`: Turn in degrees per second, added to the element's own; default none. `fade`: Whether opacity falls to 0 over the throw; default true.
+- **`glide`** `{ props?, slowing?, min?, max?, stiffness?, damping? }`. Slides on at the speed each key had and slows to a stop, as a thrown thing on a table. Past `min` or `max` it springs back to that edge. `props`: The keys that glide; default `["x", "y"]`. `slowing`: ms in which it loses about two thirds of its speed; above 0. More goes further. Default 325. `min`: The lowest each named key may end at. A glide that runs past it springs back to it. `max`: The highest each named key may end at. A glide that runs past it springs back to it.
+- **`snapTo`** `{ stops, slowing?, stiffness?, damping? }`. Springs each key of `stops` to the stop nearest to where a glide would end, at the speed it had: a flick goes to the next one, a slow drop to the closest. `stops`: For each key, the places it may land on, in any order. `slowing`: ms in which the glide that picks the stop loses about two thirds of its speed; more lets a throw skip more stops. Default 325.
+- **`carry`** `{ prop, from?, scale?, band? }`. Moves `prop` by the value it runs on, from where it was: the run of a drag, a wheel or a key press. Give it `time: value`. `prop`: The key the value moves. `from`: Where the key is while the value reads 0; default where it was when the run started. `scale`: Units of the key for each unit of the value; default 1. `band`: Edges it stretches past instead of stopping at. Default none.
 - **`follow`** `{ target, offset?, ms?, props? }`. Joins `target`'s pose plus `offset` over `ms`, from where the element is and as fast as it moves, then stays on it through every re-aim of the target. It never ends, and once it has caught a still target the page rests; for a clock run, not a value. `target`: The element to follow. `offset`: Added to the target's pose, including any difference between the two elements' layout places. `ms`: How long the catch takes, in ms; 0 or more. Default 200. `props`: The properties followed; default `x` and `y`.
 - **`oscillate`** `{ by, ms, phase?, fromRest? }`. Swings each property of `by` around its start value on a sine wave of period `ms`; never ends. With a `phase`, it starts at the start pose and reaches the phase's place within a quarter period. `by`: Peak offset added to each named property's start value. `ms`: Period of one full cycle, in the run's time units; above 0. `phase`: Starting share of the period; default 0. `fromRest`: Blend `phase` in over the first quarter period, so the swing starts at the start pose; default true. false starts at `phase`'s share at once, a jump from the start pose.
 - **`keyframes`** `{ stops, smooth? }`. Eases through ordered `stops`, holding omitted properties, until `last.at + 1`, then `null`. `stops`: At least one `{ at, to, ease? }`: the pose `to` reached at `at` (run time units, never below the stop before), eased from the stop before with `ease`, default linear. `smooth`: Monotone cubic through each key's stops; `true` ends at rest, `{ end: "moving" }` keeps the last span's slope. Cannot be combined with `stop.ease`.
@@ -193,6 +203,10 @@ Spring moves: A unit-mass spring. It rings when damping is below `2 * sqrt(stiff
 - `backEase(options)`: A back curve that pulls back by `amount` before it goes (`"in"`), overshoots by it as it ends (`"out"`), or both (`"inOut"`); `amount: 0` is the cubic.
 - `cubicBezier(x1, y1, x2, y2)`: A CSS `cubic-bezier(x1, y1, x2, y2)` curve from (0, 0) to (1, 1): `x1` and `x2` in [0, 1], `y1` and `y2` may overshoot.
 - `springEase(options)`: A spring from 0 settling on 1, fitted to the span; lower `damping` rings more. As `easeTo`'s `ease` it overshoots and settles within `ms`.
+- `springFeel(ms, bounce)`: `stiffness` and `damping` for a spring that looks done after about `ms`. `bounce` 0 goes straight there, up to 1 rings more, and below 0, down to -1, creeps in.
+- `landing(from, speed, options)`: Where a glide from `from` at `speed` (units per second) comes to rest: the nearest of `stops`, when given.
+- `rubberBand(value, band)`: `value`, held back past `band`'s `min` and `max`: the further it is pulled, the less it follows, and it never gets more than `give` past the edge.
+- `unband(shown, band)`: The value that `rubberBand` shows at `shown`, so a stretch can be caught and pulled on from there.
 - `seeded(seed)`: Repeatable random numbers from 0 up to 1 for a seed, so a scattered scene is the same each run; use it, never `Math.random()`.
 - `mix(from, to, share)`: The number `share` of the way from `from` to `to`.
 - `clamp(value, min, max)`: `value` in `[min, max]`; `NaN` propagates.
@@ -362,6 +376,48 @@ scroll.cross(0.5, (direction) => (direction === "forward" ? openPanel() : closeP
   the network are already waited for). Call it while the page loads; a rejected promise is a page error, and the
   tools give up after 15 s. Under the tools' virtual time animation frames only run when a frame is drawn, so a
   promise that waits on `requestAnimationFrame` never settles.
+
+## Dragging
+
+```js
+import { createHand, snapTo } from "gerak/moves";
+import { drag } from "gerak/dom";
+
+const hand = createHand(engine, card);
+drag(cardNode, hand);                                  // picked up, moved, let go: it goes back to what it was doing
+
+const sheetHand = createHand(engine, sheet, { axis: "y", band: { y: { min: 0, give: 80 } } });
+drag(sheetNode, {
+  ...sheetHand,
+  drop: () => sheetHand.drop(snapTo, { stops: { y: [0, 300, 600] } }), // lands on the stop it was thrown at
+}, { axis: "y" });
+```
+
+- `drag(node, target, { axis?, hold? })` from `gerak/dom` lets a mouse, a finger or a pen drag `node`. It calls
+  `target.grab(at)`, `target.move(dx, dy, at)` with the px gone since the grab, and `target.drop(at)`; `at` is a `DragPoint`
+  (`x` and `y` in the view, `pointer`, `cancelled`). It returns a function that stops it. A hand is a target, and so are a
+  page's own functions (a slider that sets a value).
+  - A press that does not move stays a click, and a drag makes none. A mouse picks up after 3 px.
+  - A finger picks up after it rests for `hold` ms (default 200); before that a swipe scrolls the page. With `axis`, a
+    swipe along it also picks up at once, and one across it scrolls: `"x"` for a carousel, `"y"` for a sheet. `hold: 0`
+    without an `axis` picks up at once and never scrolls, for a small thing on a page.
+  - It sets `touch-action` and turns text selection off on `node`, and puts both back when it stops. An `input` inside
+    `node` works as before.
+  - Dragging is no use to a keyboard: give every drag a button or a key that does the same.
+- `createHand(engine, element, { lane?, axis?, band?, back? })` from `gerak/moves` picks `element` up and moves it on top of
+  whatever else moves it, so what floats can be caught and thrown while it floats. It touches no DOM, so a motion module
+  can use it.
+  - `hand.grab()` takes the element from where it shows, mid-flight too. `hand.move(dx, dy)` puts it that far from there, in
+    the element's own units (in Three.js, `hand.move(dx * unit, -dy * unit)`). `hand.held` says whether it holds it.
+  - `hand.drop()` lets go at the speed it has, and gives the element back to its other motion over `back`
+    (`{ ms, ease? }`, 600 ms with a small bounce).
+  - `hand.drop(move, params)` lets go into a move: `glide` slides on, `snapTo` lands on a stop, `springTo` goes to a place.
+    The element then stays in the hand's lane (`hand.lane`, `"hand"`), above its other motion. Move it on with
+    `element.run(move, params, { lane: hand.lane })`, or give it back with `element.release(hand.lane, { ms })`.
+  - `band: { x: { min, max, give } }` stretches past an edge like a list on a phone, at most `give`. `axis` moves one key
+    only.
+- **Knowing where it will land** (to mark the slot or load the next page): `landing(from, speed, { slowing?, stops? })`
+  gives the number `glide` and `snapTo` end at. Before the drop, `landing(card.pose().x, hand.speed.x, { stops })`.
 
 ## Layout
 

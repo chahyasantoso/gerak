@@ -3,6 +3,7 @@ import { checkFinite, checkMs } from "./check.ts";
 import { ease as curves, type Ease } from "./math/ease.ts";
 import { clamp, mix } from "./math/numbers.ts";
 import { memo } from "./memo.ts";
+import { shortWay } from "./turns.ts";
 
 export interface EaseToParams {
   /** Where each named property goes. */
@@ -11,6 +12,8 @@ export interface EaseToParams {
   readonly ms: number;
   /** A curve from `ease`, `backEase`, `springEase` or `cubicBezier`, or any (u) => number; default `ease.cubicInOut`. */
   readonly ease?: Ease;
+  /** Keys that come round, each with its full turn (`{ rotate: 360 }`): they go to `to` the short way. */
+  readonly wrap?: Pose;
 }
 
 export interface ArcParams {
@@ -46,18 +49,18 @@ function shareAt(t: number, ms: number): number | null {
 const easeToChecked = memo((params: EaseToParams) => {
   checkMs("easeTo", params.ms);
   checkFinite("easeTo", params.to);
-  return params;
+  return shortWay("easeTo", params);
 });
 
 /** Eases each property of `to` there over `ms`, from where it is; it sets its own speed. */
 export const easeTo: Move<EaseToParams> = (t, start, params) => {
-  easeToChecked(params);
+  const to = easeToChecked(params)(start);
   const u = shareAt(t, params.ms);
   if (u === null) return null;
-  if (u === 1) return { ...params.to };
+  if (u === 1) return { ...to };
   const eased = (params.ease ?? curves.cubicInOut)(u);
   const pose: Pose = {};
-  for (const [name, target] of Object.entries(params.to))
+  for (const [name, target] of Object.entries(to))
     pose[name] = mix(start.pose[name] ?? identity(name), target, eased);
   return pose;
 };

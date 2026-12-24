@@ -749,12 +749,19 @@ export function createEngine<N>(options: EngineOptions<N>): Engine<N> {
           name,
           ms: release.ms,
           at: release.at,
+          ease: release.ease,
         });
         const lane = state.lanes.find((candidate) => candidate.name === name);
         if (!live() || lane === undefined) return;
         const now = settleBefore();
         const at = Math.max(release.at ?? now, now);
-        insertEvent(lane.events, { kind: "release", at, ms: release.ms, seq: seq++ });
+        insertEvent(lane.events, {
+          kind: "release",
+          at,
+          ms: release.ms,
+          ease: release.ease,
+          seq: seq++,
+        });
         relearn(now, around(state));
         schedule();
       },
@@ -874,6 +881,10 @@ export function createEngine<N>(options: EngineOptions<N>): Engine<N> {
         markCut(state);
         schedule();
       },
+      pose: (): Pose =>
+        elements.has(state)
+          ? world.poseOf(state, clock.now())
+          : { ...(state.written ?? state.rest) },
       runs: (): readonly RunInfo[] => {
         if (!elements.has(state)) return [];
         const now = clock.now();

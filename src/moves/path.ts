@@ -1,7 +1,7 @@
 import type { Move, Pose } from "../core/index.ts";
 import { checkFinite, checkMs } from "./check.ts";
 import { ease as curves, type Ease } from "./math/ease.ts";
-import { clamp } from "./math/numbers.ts";
+import { clamp, nearestTurn } from "./math/numbers.ts";
 import { memo } from "./memo.ts";
 import { arcLength } from "./path/arc-length.ts";
 import { pathFrom, type Cubic } from "./path/path-data.ts";
@@ -18,11 +18,6 @@ function headingOf(c: Cubic, t: number): number {
       ? Math.atan2(c.y3 - c.y0, c.x3 - c.x0)
       : Math.atan2(slope.dy, slope.dx);
   return (radians * 180) / Math.PI;
-}
-
-/** `heading` plus the whole turns that bring it within 180 degrees of `near`. */
-function nearestTurn(heading: number, near: number): number {
-  return heading + 360 * Math.round((near - heading) / 360);
 }
 
 /** A sampled point and tangent heading (degrees, down is 90, never wrapping at ±180) along a `Path`. */
@@ -111,7 +106,7 @@ export function path(data: string | readonly Cubic[]): Path {
     for (let i = 0; i <= HEADING_STEPS; i += 1) {
       const heading = headingOf(cubic, i / HEADING_STEPS);
       const before = turns[segment * (HEADING_STEPS + 1) + i - 1];
-      turns.push(before === undefined ? heading : nearestTurn(heading, before));
+      turns.push(before === undefined ? heading : nearestTurn(before, heading, 360));
     }
   });
   const sample = (share: number): PathSample => {
@@ -121,7 +116,7 @@ export function path(data: string | readonly Cubic[]): Path {
     const point = pointOf(cubic, t);
     const heading = headingOf(cubic, t);
     const before = turns[segment * (HEADING_STEPS + 1) + Math.floor(t * HEADING_STEPS)] ?? heading;
-    return { x: point.x, y: point.y, heading: nearestTurn(heading, before) };
+    return { x: point.x, y: point.y, heading: nearestTurn(before, heading, 360) };
   };
   return { length: arc.total, sample };
 }

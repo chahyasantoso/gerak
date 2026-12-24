@@ -79,6 +79,7 @@ export function replay<N>(calls: readonly Call<N>[], options: ReplayOptions<N>):
           ms: call.ms,
         };
         if (call.at !== undefined) releaseOptions.at = call.at;
+        if (call.ease !== undefined) releaseOptions.ease = call.ease;
         known(elements, call.element, "element").release(call.name, releaseOptions);
         break;
       }

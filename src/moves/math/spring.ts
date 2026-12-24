@@ -65,6 +65,18 @@ export function spring(
   };
 }
 
+/** `stiffness` and `damping` for a spring that looks done after about `ms`. `bounce` 0 goes straight there, up to 1
+ * rings more, and below 0, down to -1, creeps in. */
+export function springFeel(ms: number, bounce = 0): SpringOptions {
+  if (!(ms > 0 && Number.isFinite(ms)))
+    throw new RangeError("springFeel: ms must be a finite number above 0.");
+  if (!(bounce > -1 && bounce < 1))
+    throw new RangeError("springFeel: bounce must be between -1 and 1.");
+  const natural = (2 * Math.PI) / (ms / 1000);
+  const ratio = bounce >= 0 ? 1 - bounce : 1 / (1 + bounce);
+  return { stiffness: natural * natural, damping: 2 * ratio * natural };
+}
+
 /** Seconds until what a spring was doing shrinks below `rest` of its size, at half its decay rate to cover ringing. */
 export function springMemory(options: SpringOptions, rest: number): number {
   check(options);
