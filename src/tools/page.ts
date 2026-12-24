@@ -245,6 +245,7 @@ export async function launch(mode: LaunchMode = "software"): Promise<Browser> {
  * frame runs only when the tool draws one. */
 export const VIRTUAL_TIME = `(() => {
   let now = 0;
+  let begins = 0;
   let queue = [];
   let id = 0;
   const cancelled = new Set();
@@ -258,8 +259,12 @@ export const VIRTUAL_TIME = `(() => {
   window[${JSON.stringify(VIRTUAL_TIME_FLAG)}] = true;
   window.requestAnimationFrame = (callback) => { id += 1; queue.push({ id, callback }); return id; };
   window.cancelAnimationFrame = (handle) => { cancelled.add(handle); };
+  window.__gerakLoadingFrame = () => {
+    begins += 1000 / 60;
+    window.__gerakTime(0, true);
+  };
   window.__gerakTime = (to, draw) => {
-    now = to;
+    now = begins + to;
     if (!draw) return;
     const ready = queue;
     queue = [];
@@ -845,7 +850,11 @@ async function open(
 /** A navigation of a page that keeps answering may take this long, as under playwright's own limit. */
 const NAVIGATION_MS = 30_000;
 
-/** Opens the page and waits until network, fonts, and window.__gerakReady promises settle. */
+/** ms a page gets to be ready by itself, before its loading screen is drawn. */
+const LOADS_WITHIN = 500;
+
+/** Opens the page and waits until network, fonts, and window.__gerakReady promises settle. A page that is slower gets
+ * frames meanwhile, for a loading screen that must play to its end; the tool's time 0 comes after them. */
 async function loaded(
   page: Page,
   guard: Guard,
@@ -860,40 +869,53 @@ async function loaded(
   await guard.call(() => page.evaluate(() => document.fonts.ready.then(() => undefined)));
   const result = await guard.call(
     () =>
-      page.evaluate(async (timeoutMs) => {
-        const failures: string[] = [];
-        const deadline = Date.now() + timeoutMs;
-        let index = 0;
-        for (;;) {
-          const raw: unknown = Reflect.get(window, "__gerakReady");
-          if (!Array.isArray(raw) || index >= raw.length) break;
-          const batch = raw.slice(index);
-          index = raw.length;
-          const remaining = deadline - Date.now();
-          if (remaining <= 0) return { timedOut: true, failures };
-          let timer: ReturnType<typeof setTimeout> | undefined;
-          const outcome = await Promise.race([
-            Promise.allSettled(batch.map((item) => Promise.resolve(item))).then((settled) => ({
-              timedOut: false as const,
-              settled,
-            })),
-            new Promise<{ timedOut: true }>((resolve) => {
-              timer = setTimeout(() => resolve({ timedOut: true }), remaining);
-            }),
-          ]);
-          if (timer !== undefined) clearTimeout(timer);
-          if (outcome.timedOut) return { timedOut: true, failures };
-          for (const entry of outcome.settled) {
-            if (entry.status === "rejected") failures.push(String(entry.reason));
+      page.evaluate(
+        async ({ timeoutMs, loadsWithin }) => {
+          const failures: string[] = [];
+          const began = Date.now();
+          const deadline = began + timeoutMs;
+          const drawLoading: unknown = Reflect.get(window, "__gerakLoadingFrame");
+          const loading = setInterval(() => {
+            if (typeof drawLoading === "function" && Date.now() - began > loadsWithin)
+              Reflect.apply(drawLoading, window, []);
+          }, 1000 / 60);
+          try {
+            let index = 0;
+            for (;;) {
+              const raw: unknown = Reflect.get(window, "__gerakReady");
+              if (!Array.isArray(raw) || index >= raw.length) break;
+              const batch = raw.slice(index);
+              index = raw.length;
+              const remaining = deadline - Date.now();
+              if (remaining <= 0) return { timedOut: true, failures };
+              let timer: ReturnType<typeof setTimeout> | undefined;
+              const outcome = await Promise.race([
+                Promise.allSettled(batch.map((item) => Promise.resolve(item))).then((settled) => ({
+                  timedOut: false as const,
+                  settled,
+                })),
+                new Promise<{ timedOut: true }>((resolve) => {
+                  timer = setTimeout(() => resolve({ timedOut: true }), remaining);
+                }),
+              ]);
+              if (timer !== undefined) clearTimeout(timer);
+              if (outcome.timedOut) return { timedOut: true, failures };
+              for (const entry of outcome.settled) {
+                if (entry.status === "rejected") failures.push(String(entry.reason));
+              }
+            }
+            return { timedOut: false, failures };
+          } finally {
+            clearInterval(loading);
           }
-        }
-        return { timedOut: false, failures };
-      }, readyTimeoutMs),
+        },
+        { timeoutMs: readyTimeoutMs, loadsWithin: LOADS_WITHIN },
+      ),
     guard.stall + readyTimeoutMs,
   );
   if (result.timedOut) {
     throw new Error(
-      "gerak: the page's ready() promises did not settle in 15 s (under virtual time, a promise waiting on requestAnimationFrame never settles)",
+      "gerak: the page's ready() promises did not settle in 15 s, though its requestAnimationFrame callbacks ran meanwhile",
     );
   }
   for (const failure of result.failures) if (!errors.includes(failure)) errors.push(failure);

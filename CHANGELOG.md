@@ -51,6 +51,8 @@ Everything here came with [#55](https://github.com/chahyasantoso/gerak/pull/55).
   page for jumps that only the script made, and says in `notes` where the script made them.
 - `writer.drawing(node, "ahead")` costs nothing once the picture is drawn. Before, a large picture that waited long made
   every frame late.
+- Pages with an animated loading screen can be checked, replayed and rendered: the tools let it play to its end first. The
+  gorengan site's page check had not got past its loading screen since that was added.
 - A page check whose browser stops half way keeps what it had seen and says where it stopped.
 
 ## 24 December 2026: room for drawings on a phone

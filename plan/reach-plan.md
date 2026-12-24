@@ -86,6 +86,8 @@ without a browser.
 - **The motion check plays its passes at the same time:** the slow and the reduced pass each in a worker that judges its
   own frames, the overlapping and half-rate ones beside each other here, since those are compared frame by frame. On the
   gorengan site: 62 s to 18 s.
+- **A loading screen plays to its end.** A page that is not ready after 500 ms gets animation frames while the tools wait, and
+  their time 0 comes after it. The gorengan site's page check gave up at its loading screen until now.
 - **A real session that crashes** keeps the frames it had and names the burst.
 
 ### Left out

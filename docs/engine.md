@@ -404,8 +404,9 @@ scroll.cross(0.5, (direction) => (direction === "forward" ? openPanel() : closeP
   draws one frame late. A listener that throws is removed. It returns its unsubscribe.
 - `ready(promise)` makes `gerak check`, `replay` and `render` wait for `promise` before the first frame (fonts and
   the network are already waited for). Call it while the page loads; a rejected promise is a page error, and the
-  tools give up after 15 s. Under the tools' virtual time animation frames only run when a frame is drawn, so a
-  promise that waits on `requestAnimationFrame` never settles.
+  tools give up after 15 s. A page that is not ready after half a second gets animation frames while the
+  tools wait, so its loading screen plays to its end. How many depends on the machine: motion that goes on from the
+  loading screen may be at another point in each pass, so start the page's own motion when it is ready.
 
 ## Reduced motion
 
