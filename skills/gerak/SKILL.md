@@ -43,6 +43,9 @@ the export is tested and is what the checks understand.
   `engine.watch`, never in an invisible element whose draw runs it. `engine.time()` is the clock as a value.
 - **Input is a value.** Scroll, a pointer or a slider is `engine.value` set from the event (`scrollValue` does it for
   scroll). Smooth one source once with `engine.smooth` and share the signal; every run reading it then agrees.
+- **An `engine.derive` function reads only the poses it is given.** It runs again only when one of them changed, so a
+  window size or variable read inside it goes stale with no error. Bring that number in as an input element:
+  `npx gerak docs derive` shows how.
 - **Wait on nothing in a loop.** The tools freeze `performance.now()` between frames, so a busy-wait never returns
   and the check ends the page as stalled.
 - **Look before you write.** Reaching for a bezier solver, a render dirty flag, a lerp table, a scroll listener or
@@ -62,6 +65,7 @@ the export is tested and is what the checks understand.
 | Motion that must follow a layout that changes with the window | the page's containers carry the layout, the engine moves what is inside; engine.md "Layout", A layout that changes with the window |
 | Letters or words that enter one by one | `splitText`, then `stagger` over the pieces; engine.md "Text" |
 | A reel or video, or a scene to play, loop, pause and seek | [references/timeline-reel.md](references/timeline-reel.md) |
+| An element worked out from others: a string between two hands, a label kept beside a card | `engine.derive`; `npx gerak docs derive` |
 | A 2D joint chain or character's arm whose hand is a node | `rig` from `gerak/rig`; engine.md "Rigs" and `npx gerak docs rig` |
 | Checking motion or reading a check report | the `gerak-check` skill |
 | One export, by name | `npx gerak docs <name>` |
