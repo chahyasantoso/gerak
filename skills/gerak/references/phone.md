@@ -9,9 +9,27 @@ The checks say whether motion is right, not whether a phone keeps up. Put `creat
 `showFrames` on the page behind a query (`?frames`), name the sections with `part`, and ask for a screenshot of the box after
 one slow scroll. Then change what it points at, one thing at a time, and look again.
 
+```js
+import { createEngine } from "gerak";
+import { createDomWriter, createFrameClock, createFrameRecorder, showFrames } from "gerak/dom";
+
+const looking = new URLSearchParams(location.search).has("frames"); // the page's address with ?frames
+const clock = createFrameClock();
+const recorder = looking ? createFrameRecorder(clock, { part: sectionInView }) : undefined;
+const engine = createEngine({ clock: recorder?.clock ?? clock, writer: createDomWriter() });
+if (recorder !== undefined) showFrames(recorder);
+
+/** The id of the section in the middle of the view: what the box calls each part of the page. */
+function sectionInView() {
+  const middle = innerHeight / 2;
+  const sections = [...document.querySelectorAll("section")];
+  return sections.find((section) => section.getBoundingClientRect().bottom > middle)?.id ?? "end";
+}
+```
+
 | The box says | So |
 | --- | --- |
-| Late frames, `script` near the length of a frame | The page's own work: `engine.deriveAll` for what is laid out together, less in each `derive`, fewer elements |
+| Late frames, `script` near the length of a frame | The page's own work: `engine.deriveAll` for what is laid out together ([derived.md](derived.md)), less in each `derive`, fewer elements that move at once |
 | Late frames, `script` small | The browser is drawing: see below |
 | One very late frame as something appears | `writer.drawing(node, "ahead")` a moment before, once its pictures have loaded |
 | A `slow:` line that names a script | That script, on the frame's way: move it to before the motion or after it |
@@ -25,6 +43,19 @@ one slow scroll. Then change what it points at, one thing at a time, and look ag
 - A font that changes width: write the width in steps (a `custom` key that rounds) and make up the rest with `scaleX`.
 - Under an opaque panel: `writer.drawing(section, "none")`, and `"auto"` before the panel leaves. Parts missing on an app's
   own browser mean too little memory; `--force-gpu-mem-available-mb=56` shows it in Chromium.
+
+A large panel that the scroll brings in, over a section it then covers:
+
+```js
+import { scrollValue } from "gerak/dom";
+
+const scroll = scrollValue(engine, { section: story, span: "pin" });
+panelPicture.decode().then(() => writer.drawing(panel, "ahead")); // loaded and drawn before it is on its way
+scroll.cross(0.9, (way) => {
+  // From here on the panel covers the section: the phone may forget its drawing.
+  writer.drawing(covered, way === "forward" ? "none" : "auto");
+});
+```
 
 ## What only a phone does
 

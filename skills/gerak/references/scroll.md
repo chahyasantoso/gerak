@@ -30,7 +30,7 @@ it.
 | A second section reading the same progress | the same smoothed signal, passed as its run's `{ time }` option |
 | A scroll-linked `clip-path` | a custom key: `createDomWriter({ custom })`, so the mask is a pose key |
 | Moving the page's own scroll (a scroll to top that can be interrupted) | a custom writer whose write calls `window.scrollTo`, fed by a run; `window.scrollY` is read-only |
-| The user asked for reduced motion | `reducedMotion`; the page decides what to leave out |
+| The visitor asked for reduced motion | nothing here: `obeyReducedMotion` leaves what the scroll drives and lands a smoothed scroll at once; [reduced-motion.md](reduced-motion.md) |
 
 ## How the pieces go together
 

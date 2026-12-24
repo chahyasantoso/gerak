@@ -6,6 +6,7 @@ on:
       - main
     paths: &paths
       - "src/**"
+      - "skills/**"
       - "test/**/*-browser.test.ts"
       - "test/**/pages/**"
       - "test/build-once.ts"

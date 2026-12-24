@@ -1,6 +1,6 @@
 ---
 name: gerak
-description: How to make anything move with gerak, the motion engine this project uses. Read it before writing any motion code here - a transition, a spring, a hover or click reaction, scroll-driven or pinned sections, a Three.js or WebGL scene, shader uniforms driven by scroll or time, particles on a canvas, split text, a layout change that animates, or a video reel - even when the request never says "gerak" or "animation". It gives the workflow, the rules that keep motion continuous and checkable, and which reference to read for the task.
+description: How to make anything move with gerak, the motion engine this project uses. Read it before writing any motion code here - a transition, a spring, a hover or click reaction, something to drag, throw or swipe, scroll-driven or pinned sections, a Three.js or WebGL scene, shader uniforms driven by scroll or time, particles on a canvas, split text, a layout change that animates, reduced motion, a page that stutters on a phone, or a video reel - even when the request never says "gerak" or "animation". It gives the workflow, the rules that keep motion continuous and checkable, and which reference to read for the task.
 ---
 
 # Making things move with gerak
@@ -12,7 +12,8 @@ the export is tested and is what the checks understand.
 
 ## Workflow
 
-1. **Read the reference for the task** (table below), then look up each export it names with
+1. **Read the reference for the task** (table below; [references/start.md](references/start.md) is a whole small page to
+   copy when the project has no motion yet), then look up each export it names with
    `npx gerak docs <name>`. `npx gerak docs` with no name lists every name; a section goes by its
    heading, as `npx gerak docs "On a phone"`.
 2. **Put the motion in one module** that takes `{ engine, node }` and returns its inputs (the `Motion` type); it
@@ -51,6 +52,8 @@ the export is tested and is what the checks understand.
   and the check ends the page as stalled.
 - **Honour reduced motion with one line,** `obeyReducedMotion(engine)`, before the first run. Write no second version of
   the motion for it; `"reduced": true` in the check's script proves it.
+- **What is laid out together is worked out together:** `engine.deriveAll` for the letters of a word or a fan of cards,
+  not a derive for each. What comes and goes (picked pieces) is a member of an `engine.group()`.
 - **Look before you write.** Reaching for a bezier solver, a render dirty flag, a lerp table, a scroll listener or
   a projection from screen px to 3D means the export probably exists: `npx gerak docs` and the reference table
   first.
@@ -59,6 +62,7 @@ the export is tested and is what the checks understand.
 
 | The task has | Read |
 | --- | --- |
+| A first moving thing in a project, or how module, page and checks fit together | [references/start.md](references/start.md) |
 | Scroll-driven motion: progress, pinned or passing sections, parallax, scroll-linked `clip-path` | [references/scroll.md](references/scroll.md) |
 | A Three.js or WebGL scene: objects, cameras, shaders and uniforms, a canvas fixed under the page | [references/3d.md](references/3d.md) |
 | Many small things drawn on one canvas: particles, bursts, confetti, a field | [references/particles.md](references/particles.md) |
@@ -70,11 +74,13 @@ the export is tested and is what the checks understand.
 | Motion that must follow a layout that changes with the window | the page's containers carry the layout, the engine moves what is inside; engine.md "Layout", A layout that changes with the window |
 | Letters or words that enter one by one | `splitText`, then `stagger` over the pieces; engine.md "Text" |
 | A reel or video, or a scene to play, loop, pause and seek | [references/timeline-reel.md](references/timeline-reel.md) |
-| An element worked out from others: a string between two hands, a label kept beside a card | `engine.derive`; `npx gerak docs derive` |
+| Things worked out from others: a string between two hands, letters that make way, a pile that grows | [references/derived.md](references/derived.md) |
+| Reduced motion: a move of your own, a spinner that must turn, a switch on the page | [references/reduced-motion.md](references/reduced-motion.md) |
+| A part of the page that goes away for good (a single-page app) | `engine.dispose()`, then `writer.dispose()`; `npx gerak docs engine.dispose` |
 | A 2D joint chain or character's arm whose hand is a node | `rig` from `gerak/rig`; engine.md "Rigs" and `npx gerak docs rig` |
 | Checking motion or reading a check report | the `gerak-check` skill |
 | One export, by name | `npx gerak docs <name>` |
 
 For what the references do not cover, read the matching section of `node_modules/gerak/docs/engine.md`, the one
 complete reference: Pose, Elements and runs, Lanes (motions that combine), Moves, Values, Layout (a DOM change
-that animates), Text (letters and words), Same calls, same frames.
+that animates), Text (letters and words), Same calls, same frames, Debugging. One section: `npx gerak docs "Lanes"`.

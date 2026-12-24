@@ -29,8 +29,8 @@ Everything here came with [#55](https://github.com/chahyasantoso/gerak/pull/55).
 
 - `createFrameRecorder` and `showFrames` show on the phone itself which part of the page draws late frames, how late, and
   whether the page's script or the browser's drawing is the cause.
-- `npx gerak docs` prints a whole section too. The new one, `npx gerak docs "On a phone"`, holds what the gorengan site taught about phones, and the `gerak` skill has a page each on
-  phones and on touch.
+- `npx gerak docs` prints a whole section too. The new one, `npx gerak docs "On a phone"`, holds what the gorengan site
+  taught about phones.
 
 **New: big pages**
 
@@ -43,6 +43,13 @@ Everything here came with [#55](https://github.com/chahyasantoso/gerak/pull/55).
 
 - Page scripts can drag with a mouse or a finger and press keys. Motion scripts can play a whole throw as one `gesture`.
 - `examples/hands` is a page with a throw, a swipe, a turn, a sort and a sheet, all of it checked.
+
+**New: skills with code to copy**
+
+- The `gerak` skill has whole small pages, each with its checks: a first page to start from, a photo to throw and a carousel,
+  letters that make way, and motion for visitors who asked for less. gerak's own tests run every one, so they stay right.
+- It has a page on phones too, and `gerak-check` says how to check a throw, a swipe, a key and a loading screen. Run
+  `npx gerak skills` in a project once more to get them.
 
 **Better**
 

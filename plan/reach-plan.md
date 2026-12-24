@@ -90,6 +90,13 @@ without a browser.
   their time 0 comes after it. The gorengan site's page check gave up at its loading screen until now.
 - **A real session that crashes** keeps the frames it had and names the burst.
 
+### R6: skills that show how
+
+- **A skill page shows whole files where it can:** the motion module, its script and, for a first page and for touch, the
+  page itself. A fence names its file (```` ```js motion.js ````), and tests run those files in a folder that has `gerak`
+  installed, so an example cannot go stale. `examples/hands` stays the big one.
+- **References by need:** `start.md`, `touch.md`, `derived.md`, `reduced-motion.md` and `phone.md` join the four that were there.
+
 ### Left out
 
 - **A camera for a set of elements** (item 14). A parent node moved by one element does it in the DOM and in Three.js; the
@@ -111,6 +118,7 @@ without a browser.
 | E120 | `deriveAll` calls its function once a frame for all its elements, and only when an input changed; a member that joins or leaves a group shows in the next frame. |
 | E121 | After `dispose`, an engine asks for no frame, writes nothing, and its calls do nothing. |
 | E122 | A `drag` step reaches the page as pointer events a person's would, and a jump that only the script made is named as the script's. |
+| E123 | Every file a skill page shows whole runs as it stands: a module passes the motion check, a page the page check. No import in a skill names what `gerak` does not export. |
 
 ## Status
 
@@ -119,3 +127,4 @@ without a browser.
 - [x] R3: phones; E117, E118.
 - [x] R4: big pages; E119, E120, E121.
 - [x] R5: checks; E122.
+- [x] R6: skills that show how; E123.

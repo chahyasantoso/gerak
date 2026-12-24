@@ -19,6 +19,7 @@ import * as moves from "../../src/moves/index.ts";
 import * as three from "../../src/three/index.ts";
 import { docEntries } from "../../src/tools/docs.ts";
 import { checkSkills, installSkills } from "../../src/tools/skills.ts";
+import { namedFiles } from "./skill-examples.ts";
 
 const execFileAsync = promisify(execFile);
 const ROOT = fileURLToPath(new URL("../..", import.meta.url));
@@ -48,10 +49,12 @@ const ALLOWED: ReadonlySet<string> = new Set([
   "filter",
   // DOM events.
   "resize",
+  "ResizeObserver",
   // Options of an export.
   "part",
   "band",
   "axis",
+  "fn",
   // Three.js and DOM names on a node.
   "Object3D",
   "id",
@@ -119,9 +122,20 @@ interface Unknown {
   readonly line: number;
 }
 
-/** The bare identifiers in the inline code spans of `markdown` that `known` lacks, with 1-based lines; fences skipped. */
+/** The names in the files a skill page shows whole, which another test runs. */
+function ownNames(markdown: string): string[] {
+  return [...namedFiles(markdown).values()].flatMap(
+    (code) => code.match(/[A-Za-z_$][\w$]*/g) ?? [],
+  );
+}
+
+/**
+ * The bare identifiers in the inline code spans of `markdown` that neither `known` nor its own files have, with
+ * 1-based lines; fences skipped.
+ */
 function unknownNames(markdown: string, known: ReadonlySet<string>): Unknown[] {
   const found: Unknown[] = [];
+  const own = new Set(ownNames(markdown));
   let fenced = false;
   const lines = markdown.split(/\r?\n/);
   for (let i = 0; i < lines.length; i += 1) {
@@ -133,7 +147,8 @@ function unknownNames(markdown: string, known: ReadonlySet<string>): Unknown[] {
     if (fenced) continue;
     for (const span of line.matchAll(/`([^`]+)`/g)) {
       const name = span[1] ?? "";
-      if (IDENTIFIER.test(name) && !known.has(name)) found.push({ name, line: i + 1 });
+      if (IDENTIFIER.test(name) && !known.has(name) && !own.has(name))
+        found.push({ name, line: i + 1 });
     }
   }
   return found;
@@ -189,7 +204,7 @@ describe("E69: agent skills", () => {
     for (const file of SKILL_MARKDOWN) {
       const lines = readFileSync(file, "utf8").split(/\r?\n/);
       lines.forEach((line, i) => {
-        for (const match of line.matchAll(/gerak docs ([A-Za-z_$][\w$]*)/g)) {
+        for (const match of line.matchAll(/gerak docs ([A-Za-z_$][\w$]*(?:\.\w+)*)/g)) {
           const name = match[1] ?? "";
           if (!docNames.includes(name))
             offenses.push(`${relative(ROOT, file)}:${i + 1} gerak docs ${name}`);

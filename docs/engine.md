@@ -92,7 +92,9 @@ card.remove(throwOut, { vx: 200, vy: -500, ms: 600 });        // exit, then node
 ```
 
 - `engine.element(node, rest)` makes the element that writes `node`, and writes `rest` (an offset pose) at once. It
-  returns the element: `run`, `lane`, `release`, `cut`, `stop` and `remove`.
+  returns the element: `run`, `lane`, `release`, `pose`, `runs`, `cut`, `stop` and `remove`.
+- An element at rest costs a frame nothing: the engine leaves it out until a call, a value or an element it reads touches
+  it. A page can hold thousands; what counts is how many move at once.
 - Every run starts from where the element is and how fast it moves. Starting a new run on a property mid-motion is
   how to re-aim it; three clicks 80 ms apart that each start a `springTo` give one continuous path.
 - A run takes over only the properties it returns, for good: a cookie still dropping in `y` keeps dropping while a
@@ -166,8 +168,9 @@ card.run(sway, { amp: 4 }, { lane: "wobble" });                 // an undeclared
 A move is `(t, start, params, world) => pose | null`: `t` is ms since the run started, `start` is
 `{ at, pose, speed, mode }` (speed in units per second, `mode` the run's lane mode), and it returns `null` once
 finished and for every later `t`. `world.poseOf(element, time)` returns `element`'s composed offset pose at clock time
-`time` (and `world.reduced` is whether reduced motion is on); a clock run reads another element at `start.at + t` (a value run has no clock time and does not follow), and
-it throws for times older than the last frame minus 1 ms or for follow loops. The keys it returns at `t = 0` are the
+`time`; a clock run reads another element at `start.at + t` (a value run has no clock time and does not follow), and
+it throws for times older than the last frame minus 1 ms or for follow loops. `world.reduced` is whether reduced motion
+is on (Reduced motion). The keys it returns at `t = 0` are the
 properties it moves, the same keys at every `t`, and `start` holds every one of them: a key that neither the lane, a
 lane below it nor the rest pose has written starts at its identity (1 for the scales and `opacity`, 0 otherwise) at
 speed 0, so a `scale` the rest pose leaves out starts at 1. In an `add` lane the pose is an offset whose neutral is
@@ -338,7 +341,8 @@ rethrown. Returns a function that stops it.
   its members as one array, in the order they joined, empty when there are none. `group.join(element)` and
   `group.leave(element)` show in the next frame; a removed element leaves by itself. A member that joins changes what
   `fn` returns in one frame, so let it count for nothing where it joins (far away, or with a weight of its own that
-  starts at 0) to keep the motion smooth.
+  starts at 0) to keep the motion smooth. The same when it goes: bring the weight to 0 with a run and
+  `remove({ at })` after it, since an exit holds still with reduced motion and then goes all at once.
   ```js
   const pieces = engine.group();
   engine.deriveAll(letters, [pieces], (at) => letters.map((_, i) => makeWay(homes[i], at)));
@@ -459,6 +463,8 @@ drag(sheetNode, {
   - A finger picks up after it rests for `hold` ms (default 200); before that a swipe scrolls the page. With `axis`, a
     swipe along it also picks up at once, and one across it scrolls: `"x"` for a carousel, `"y"` for a sheet. `hold: 0`
     without an `axis` picks up at once and never scrolls, for a small thing on a page.
+  - Letting go while it moves throws, at the speed it had, also when the browser was late with a frame. A pointer that
+    rested for 40 ms before it let go puts down.
   - It sets `touch-action` and turns text selection off on `node`, and puts both back when it stops. An `input` inside
     `node` works as before.
   - Dragging is no use to a keyboard: give every drag a button or a key that does the same.
@@ -703,6 +709,8 @@ const removeBar = scrubber(timeline);
   that engine after `build` returns are lost at the next build.
 - `remove(..., { at })` in `build` takes the node out at scene time `at`; the timeline detaches with `{ keep: true }`,
   so seeking back before `at` puts the node back in its place showing the same frame. A live engine never keeps.
+- Each build has an engine of its own, so `obeyReducedMotion` on the page's engine does not reach it: begin `build` with
+  `engine.reduceMotion(reducedMotion())` on a page visitors get.
 - `createTimeline` builds and shows `0`, paused. With `loop: true` the scene wraps at `ms` and rebuilds on wrap or
   backward seek.
 - `timeline.play()` plays from `time` (at `ms` without `loop`, it first shows `0`).
@@ -719,8 +727,8 @@ const removeBar = scrubber(timeline);
 A pose depends only on the calls and the times they were made, never on which frames were drawn: a page draws the
 same motion at 60 Hz, 144 Hz or on a slow machine.
 
-- `engine.onCall(fn)` calls `fn` with every call made on the engine (element, lane, run, change, stop, release, cut,
-  remove, value, set, smooth) and its clock time; it returns its removal. `record` is built on it.
+- `engine.onCall(fn)` calls `fn` with every call made on the engine (`kind` is `"element"`, `"run"`, `"set"`, `"join"` and
+  so on, one for each call that changes something) and its clock time; it returns its removal. `record` is built on it.
 
 - **Live input is the limit.** A page that sets a value from scroll or pointer events sets it when the browser
   delivers the event, which follows the frames it draws. At 60 and 30 fps the sets land at different times, so
@@ -739,9 +747,11 @@ same motion at 60 Hz, 144 Hz or on a slow machine.
 - `engine.onCall(fn)` shows each call as the page makes it, with its clock time: what was asked for, and when.
 - `element.runs()` shows what the engine holds for an element at the clock's now: each run's lane, move, `at` and
   whether it waits, runs, has ended or was stopped.
+- `element.pose()` is where an element is now, in all its lanes together.
 - In the motion check, a `probe` step reports the poses and the `runs` at that moment, with no browser.
 - `npx gerak check . index.html script.json --real --diagnostics` reports the frame cost per span of the scroll.
-  Motion that looks late on the page while `runs()` shows it running on time is late frames, not the motion.
+  Motion that looks late on the page while `runs()` shows it running on time is late frames, not the motion. On a phone,
+  `createFrameRecorder` names them (On a phone).
 
 ## Checking the motion
 
@@ -774,7 +784,7 @@ export default function motion({ engine, node }) {
   timeline's scene clock), as in `run(move, params, { at: engine.time().current + 200 })`. The check's scene throws
   on any other key, so a module that asks for `clock` fails the check as it would fail in the page.
 - The module reads no browser global; reading one is an error in the report. It is imported again for each pass,
-  so its top-level state starts fresh, but a module it imports is shared between passes.
+  so its top-level state starts fresh. A module it imports may be shared between passes, so keep no state in one.
 - The script is `{ "bursts": [[step, ...], ...], "settle": 3000, "limits": {...}, "reduced": true }`. A step is
   `{ "call": input, "args": [...], "after": ms }`, which calls the input once;
   `{ "sweep": input, "from": n, "to": n, "ms": ms, "args": [...], "after": ms }`, which calls it every 1/60 s over
@@ -787,7 +797,7 @@ export default function motion({ engine, node }) {
 - It plays three passes. The slow pass waits for rest, at most `settle` ms, before each step after a burst's first;
   the overlapping pass takes each step `after` ms after the one before; the half-rate pass makes the overlapping
   pass's calls at their exact times and draws at 30 fps instead of 60. With `"reduced": true` a fourth makes those calls
-  with reduced motion on.
+  with reduced motion on. Passes run side by side where the computer has the cores for it.
 - The report: `jumps`, steps in the slow or overlapping pass that jump (below), one line for each element and key
   group with the count, the largest and the time of the first; `settledOff`, elements whose pose at the end of a
   burst differs between the slow and the overlapping pass, or that are missing in one (an element still moving
@@ -864,15 +874,15 @@ check is enough: write no other browser test.
     (a click `ms` after the step before), `{ "click": selector, "after": ms }`, `{ "hover": selector, "after": ms }`,
     `{ "scroll": share, "axis": "y", "after": ms, "ms": ms }` (`axis` is `"y"` by default, or `"x"` for sideways scroll),
     `{ "drag": selector, "by": [dx, dy], "ms": ms, "after": ms }`, `{ "key": "ArrowRight", "after": ms }` (any key name of
-    the DOM), `{ "probe": label, "after": ms }` or `{ "frame": label, "after": ms }`. `after` defaults to 0. A scroll step scrolls the page to `share` (0 to 1) of
-    its range by the same distance every frame over `ms` (default 1000). With `of`, `scroll` is in the page's own
-    unit: `{ "scroll": 1350, "of": 1660 }` (a timeline 1660 vh long) is the share 1350 / 1660, with `scroll` from 0
-    to `of`. A drag presses the centre of `selector`, goes `by` px over `ms` (default 300) and lets go. `"hold"` is the ms it
+    the DOM), `{ "probe": label, "after": ms }` or `{ "frame": label, "after": ms }`. `after` defaults to 0. A scroll step
+    scrolls the page to `share` (0 to 1) of its range by the same distance every frame over `ms` (default 1000). With
+    `of`, `scroll` is in the page's own unit: `{ "scroll": 1350, "of": 1660 }` (a timeline 1660 vh long) is the share
+    1350 / 1660, with `scroll` from 0 to `of`. A drag presses the centre of `selector`, goes `by` px over `ms` (default 300) and lets go. `"hold"` is the ms it
     rests before it moves and `"rest"` before it lets go (both 0 by default): `hold` is how a finger picks up what may also
     scroll, and `rest` takes the speed out of the throw. `"pointer"` is `"mouse"` (default) or `"touch"`. A finger that
     scrolls the page scrolls it in real time, so scroll with a scroll step. A probe records the followed nodes at that
-    moment; a frame is a viewport screenshot. Each clicked or hovered element must be inside the page when its step
-    runs. A scrolled page is checked by scrolling it down and back:
+    moment; a frame is a viewport screenshot. Each clicked, hovered or dragged element must be inside the page when its
+    step runs. A scrolled page is checked by scrolling it down and back:
     `[[{ "scroll": 1, "ms": 1500 }], [{ "scroll": 0, "ms": 1500 }]]`.
   - `jump` (default 40) is the px a node may move between frames, plus however far the page scrolled between them;
     a move is a jump when it is also over 3 times the node's moves just before and after it. `near` (default 8)

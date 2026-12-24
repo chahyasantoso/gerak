@@ -34,7 +34,7 @@ Built items keep their row; git and the pull request hold their spec. Build-next
 | D9 | Rigs and IK | `engine.md` (Rigs) | Built ([PR #32](https://github.com/chahyasantoso/gerak/pull/32), `E82`) |
 | D10 | Compositor hand-off (`ScrollTimeline`) | `engine.md` (Scroll) | Out |
 | D11 | Built-in MP4 and audio export | `engine.md` (`ffmpeg` command) | Out |
-| D12 | Ticks compose every live element, settled ones too | nowhere | Built ([reach-plan.md](reach-plan.md), `E119`) |
+| D12 | Ticks compose every live element, settled ones too | `engine.md` (Elements and runs) | Built ([reach-plan.md](reach-plan.md), `E119`) |
 | D13 | A removed element's entry waits in the start-time queue | nowhere | Built ([PR #34](https://github.com/chahyasantoso/gerak/pull/34), `E85`) |
 | D14 | `createTimeline` and `replay` sit in `core` and `tools`, not a player layer | nowhere | Out |
 | D15 | `gerak check` cannot follow Three.js objects | `engine.md` (3D, Checking a page) | Built ([PR #15](https://github.com/chahyasantoso/gerak/pull/15), `E46`) |
@@ -101,7 +101,7 @@ Built items keep their row; git and the pull request hold their spec. Build-next
 | D76 | No tool shows late frames on a phone in the hand | `engine.md` (On a phone) | Built ([reach-plan.md](reach-plan.md), `E117`) |
 | D77 | A node left `"ahead"` is drawn in every frame | `engine.md` (Pose, `writer.drawing`) | Built ([reach-plan.md](reach-plan.md), `E118`) |
 | D78 | A crowd or a word is one `derive` per element, and its members are fixed | `engine.md` (Values, `deriveAll`) | Built ([reach-plan.md](reach-plan.md), `E120`) |
-| D79 | An engine cannot be ended | `engine.md` (Elements and runs) | Built ([reach-plan.md](reach-plan.md), `E121`) |
+| D79 | An engine cannot be ended | `engine.md` (`engine.dispose`, at the top) | Built ([reach-plan.md](reach-plan.md), `E121`) |
 | D80 | A page script cannot drag or press a key | `engine.md` (Checking a page) | Built ([reach-plan.md](reach-plan.md), `E122`) |
 | D81 | A camera for a set of elements: one move for many nodes, by depth | plan only | On a brief |
 | D82 | An element that changes size keeps its corners and text unstretched | plan only | On a brief |

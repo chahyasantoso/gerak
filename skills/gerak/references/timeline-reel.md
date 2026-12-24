@@ -19,7 +19,8 @@ combine. The engine.md sections "Timeline" and "Checking a page" (A reel) have t
 | A layer drawn on 8 or 12 fps under a smooth camera | `stepped(move, { fps })`: every stepped layer at that rate steps on the same global ticks, and the motion check checks its keys on that grid (a fast move over one or two drawings still takes a limit or steps) |
 | A bar a visitor drags through the scene | `scrubber(timeline)` |
 | Title letters or words entering | `splitText`, then `stagger` over the spans |
-| Data the page loads itself (an image, a file) before the first frame | `ready(promise)`; fonts and the network are already waited for |
+| A timeline on a page visitors get | `engine.reduceMotion(reducedMotion())` as the first line of the build, since each build has an engine of its own; [reduced-motion.md](reduced-motion.md) |
+| Data the page loads itself (an image, a file) before the first frame | `ready(promise)`; fonts and the network are already waited for, and a loading screen plays to its end meanwhile |
 | A random scatter in a scene | `seeded`: a timeline rebuilds its scene, so the same numbers must come back |
 
 ## How the pieces go together
