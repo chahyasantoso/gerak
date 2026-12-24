@@ -44,6 +44,14 @@ const ALLOWED: ReadonlySet<string> = new Set([
   "scaleY",
   "opacity",
   "transform",
+  "width",
+  "filter",
+  // DOM events.
+  "resize",
+  // Options of an export.
+  "part",
+  "band",
+  "axis",
   // Three.js and DOM names on a node.
   "Object3D",
   "id",
@@ -72,6 +80,9 @@ const ALLOWED: ReadonlySet<string> = new Set([
   "info",
   "stillMoving",
   "diagnostics",
+  "script",
+  "notes",
+  "reduced",
 ]);
 
 /** The names an index file exports in its `export { ... }` and `export type { ... }` lists and its declarations. */

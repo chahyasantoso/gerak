@@ -56,16 +56,19 @@ vanishing point; back faces, `transform-style` and `transform-origin` stay the p
   until it is set again (`Drawing`). `node` may be one the engine writes or any other, such as a section's wrapper:
   - `"auto"` (every node's start): as the browser decides. Chromium lets go at opacity 0, unless the CSS says
     `will-change: opacity`, and keeps what waits just off screen.
-  - `"ahead"`: drawn also at opacity 0 (written as 0.001, which changes no pixel), so its first frame on screen needs
-    no drawing. Rest it where it will appear: the browser draws nothing ahead far off screen. Set it just before the
-    node is needed, and `"auto"` when that has passed.
+  - `"ahead"`: drawn at once, also at opacity 0, and then kept, so its first frame on screen needs no drawing. For 250 ms
+    the writer writes 0.001 for an opacity of 0, which changes no pixel; from then on it writes the 0, which costs a frame
+    nothing, and `will-change: opacity` has the browser keep the drawing. Rest the node where it will appear: the browser
+    draws nothing ahead far off screen. Set it shortly before the node is needed, once its pictures have loaded, and
+    `"auto"` or `"none"` when that has passed. To draw changed content again, set `"auto"` and then `"ahead"`.
   - `"near"`: hidden while its own box is more than half a view off screen. For pictures, not for links or text: what is
     hidden leaves the tab order and screen readers. What it holds outside its own box does not count, a node with no box
     is never hidden, and one that jumps in from further away shows a frame late.
   - `"none"`: hidden, and so is all in it that sets no `visibility` of its own. For what an opaque panel covers: gerak
     cannot know what covers what, so the page says it once the panel is over it.
 
-  The writer owns the inline `visibility` of a node it was told about. An app's own browser on a phone can have little
+  The writer owns the inline `visibility` of a node it was told about, and its inline `will-change` while it is drawn
+  ahead. An app's own browser on a phone can have little
   memory for drawings and leaves out what does not fit; start Chromium with `--force-gpu-mem-available-mb=56` to see that
   on a computer.
 - `composeWriters(...writers)` combines writers across `write`, `detach` (forwarding `{ keep }`), optional `flush` and
@@ -316,6 +319,8 @@ rethrown. Returns a function that stops it.
   engine.derive(badge, [card, size], (c, s) => ({ x: Math.min(c.x ?? 0, (s.width ?? 0) - 80) }));
   ```
   On the DOM writer `width` is only a CSS variable (`--width`) on the stage; it does not size it.
+  A window that slides over content that stands still is a derived element too: the content takes the opposite pose in the
+  same frame, `engine.derive(content, [frame], (f) => ({ x: -(f.x ?? 0), y: -(f.y ?? 0) }))`.
   A derived element asks for no frames of its own, so the page sleeps while its inputs rest. It runs in `main`; other
   runs on the derived element go in their own lanes. Empty `inputs` or an input from another engine throws a
   `RangeError`; a loop through another run (such as an input following the derived element) throws the engine's loop
@@ -470,6 +475,47 @@ drag(sheetNode, {
     only.
 - **Knowing where it will land** (to mark the slot or load the next page): `landing(from, speed, { slowing?, stops? })`
   gives the number `glide` and `snapTo` end at. Before the drop, `landing(card.pose().x, hand.speed.x, { stops })`.
+
+## On a phone
+
+Motion that is right on numbers can still stutter on a phone, and no tool on a computer shows it. Have the page tell:
+
+```js
+import { createDomWriter, createFrameClock, createFrameRecorder, showFrames } from "gerak/dom";
+
+const looking = new URLSearchParams(location.search).has("frames");      // open the page with ?frames
+const recorder = looking ? createFrameRecorder(createFrameClock(), { part: () => sectionInView() }) : undefined;
+const engine = createEngine({ clock: recorder?.clock ?? createFrameClock(), writer: createDomWriter() });
+if (recorder !== undefined) showFrames(recorder);
+```
+
+- `createFrameRecorder(clock, { part? })` from `gerak/dom` wraps the page's clock (`recorder.clock` goes to `createEngine`)
+  and notes the time between every two frames in a row that the engine drew, so a page at rest counts for nothing. `part`
+  names the part of the page that shows. `recorder.report()` is a `FrameReport`: `usual`, the screen's own ms for a frame;
+  `parts`, each with `frames`, `late` (the share over 1.5 times the usual), `median`, `worst` and `script` (ms the engine
+  and its writers took in a frame); and `slowest`, the ten latest frames, each with the script that held it up (`cause`),
+  which only Chromium tells. `clear()` starts afresh and `stop()` ends it. It keeps the browser drawing while it records,
+  so leave it out of the page visitors get.
+- `showFrames(recorder)` shows the report in a corner of the page once a second, out of the way of a finger; returns a
+  function that takes it away.
+
+**Reading it:** late frames with a large `script` are the page's own work: fewer elements, `deriveAll` for what is laid out
+together, less in a `derive`. Late frames with a small `script` are the browser drawing, which this helps:
+
+- **Moving, turning, scaling and fading are cheap** when the node has a layer of its own (`will-change: transform` in the
+  CSS); a new size, a filter, a shadow or a `clip-path` that changes is drawn again in every frame. Bake shadows and masks
+  into the picture. A picture squeezed or turned over a long stretch may be drawn again all the same: put it on a canvas
+  once and move the canvas.
+- **What fades over the page needs its own layer** (`will-change: opacity` in the CSS), or all below it is drawn again.
+- **What appears all at once** is drawn in that frame: `writer.drawing(node, "ahead")` a moment before. Waiting just off
+  screen does not draw it.
+- **What an opaque panel covers** still takes memory: `writer.drawing(node, "none")` once the panel is over it. Too little
+  memory shows as parts that are missing.
+- **The address bar comes and goes in the middle of a scroll,** and the height with it. Lay the page out for the height
+  with the bar (`100svh`), let what fills the screen or waits below reach the height without it (`100lvh`), and do not lay
+  out again on such a `resize`.
+- **A swipe is never straight.** `touch-action: pan-y` on something to pick up gives a slanted swipe to it, and the page does
+  not scroll. `drag` picks up after a rest instead.
 
 ## Layout
 

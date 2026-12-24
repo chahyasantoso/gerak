@@ -56,9 +56,9 @@ without a browser.
 
 ### R3: phones
 
-- **`recordFrames({ clock, part? })`** in `gerak/dom` wraps the page's clock. It counts only frames the engine asked for, so a
-  page at rest raises no false alarm, and says for each `part` of the page how many came late, the worst, and the
-  script time. `recordBox` shows it on the page, for a phone with no tools attached.
+- **`createFrameRecorder(clock, { part? })`** in `gerak/dom` wraps the page's clock. It counts only gaps between two frames
+  in a row that the engine drew, so a page at rest raises no false alarm, and says for each `part` of the page how many
+  came late, the worst, and the script time. `showFrames` shows it on the page, for a phone with no tools attached.
 - **`"ahead"` costs nothing while it waits.** The writer draws the node at opacity 0.001 for 250 ms and then holds it at 0
   with `will-change: opacity`.
 - **A docs section, "On a phone",** and a skill reference hold what the gorengan site taught.
@@ -98,7 +98,7 @@ without a browser.
 | E114 | A swipe scrolls the page and never picks up; a finger that rests, or pulls along `axis`, picks up and the page stays; a press that did not move is a click. |
 | E115 | `glide` and `snapTo` land exactly on a bound or a stop, start at the speed they are given, and draw the same frames at any rate. |
 | E116 | With reduced motion on, no key but `opacity` changes on a run that the clock drives, except at the run's start; an engine that never turned it on behaves as before. |
-| E117 | The recorder counts a gap only between frames the engine asked for one after the other. |
+| E117 | The recorder counts a gap only between two frames in a row that the engine drew. |
 | E118 | A node drawn `ahead` holds its drawing at opacity 0 once drawn, and shows with no other write when its opacity rises. |
 | E119 | Skipping elements at rest writes the same poses at the same frames as working every element out. |
 | E120 | `deriveAll` calls its function once a frame for all its elements, and only when an input changed; a member that joins or leaves a group shows in the next frame. |
@@ -109,6 +109,6 @@ without a browser.
 
 - [x] R1: hands; E113, E114, E115.
 - [x] R2: reduced motion; E116.
-- [ ] R3: phones; E117, E118.
+- [x] R3: phones; E117, E118.
 - [x] R4: big pages; E119, E120, E121.
 - [x] R5: checks; E122.

@@ -5,6 +5,13 @@ import { createDrawings, type DomNode, type Drawing } from "./drawing.ts";
 
 export { createFrameClock } from "./clock.ts";
 export { isDomNode, type DomNode, type Drawing } from "./drawing.ts";
+export type { FrameGap, FrameReport, PartReport, SlowFrame } from "./frame-report.ts";
+export {
+  createFrameRecorder,
+  showFrames,
+  type FrameRecorder,
+  type FrameRecorderOptions,
+} from "./recorder.ts";
 
 const TRANSFORM = [
   "x",
@@ -185,7 +192,10 @@ export function createDomWriter<N extends DomNode = DomNode>(
   let cuts = new WeakMap<Element, number>();
   const refs = new Set<WeakRef<Element>>();
   const places = new Map<N, Comment>();
-  const drawings = createDrawings();
+  const drawings = createDrawings((node) => {
+    const opacity = records.get(node)?.styled.opacity;
+    if (opacity !== undefined) node.style.opacity = String(drawings.opacity(node, opacity));
+  });
   let count = 0;
   let disposed = false;
   const unregister = registerReader(
@@ -289,8 +299,6 @@ export function createDomWriter<N extends DomNode = DomNode>(
     drawing: (node, drawing) => {
       if (disposed) throw new Error("gerak: drawing after dispose");
       drawings.set(node, drawing);
-      const opacity = records.get(node)?.styled.opacity;
-      if (opacity !== undefined) node.style.opacity = String(drawings.opacity(node, opacity));
     },
     dispose: () => {
       if (disposed) return;

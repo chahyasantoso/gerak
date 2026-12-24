@@ -48,6 +48,8 @@ the export is tested and is what the checks understand.
   `npx gerak docs derive` shows how.
 - **Wait on nothing in a loop.** The tools freeze `performance.now()` between frames, so a busy-wait never returns
   and the check ends the page as stalled.
+- **Honour reduced motion with one line,** `obeyReducedMotion(engine)`, before the first run. Write no second version of
+  the motion for it; `"reduced": true` in the check's script proves it.
 - **Look before you write.** Reaching for a bezier solver, a render dirty flag, a lerp table, a scroll listener or
   a projection from screen px to 3D means the export probably exists: `npx gerak docs` and the reference table
   first.
@@ -61,7 +63,8 @@ the export is tested and is what the checks understand.
 | Many small things drawn on one canvas: particles, bursts, confetti, a field | [references/particles.md](references/particles.md) |
 | A hover, press or click reaction on top of other motion | a lane per kind of motion, so a reaction adds to what runs below it; engine.md "Lanes" and `npx gerak docs release`, then `springTo` or `easeTo` |
 | Ambient motion that should stop while nobody sees it and go on from there | `engine.pausableTime()` passed to the run, with `pauseWhenHidden`; `npx gerak docs pauseWhenHidden` |
-| Large pictures on a phone: one that must appear with no late frame, or a panel that opens cut off | `writer.drawing(node, how)`: `"ahead"` before it appears, `"none"` for what a panel covers; engine.md "Pose" (`writer.drawing`) |
+| A page that must be smooth on a phone: late frames, large pictures, a panel that opens cut off, the address bar | [references/phone.md](references/phone.md) |
+| Something a finger or mouse drags, throws, swipes or snaps: a card, a carousel, a sheet, a dial | [references/touch.md](references/touch.md) |
 | A layout change that animates: cards that reorder, filter or resize | `relayout` (and `place` to read where a node sits); engine.md "Layout" |
 | Motion that must follow a layout that changes with the window | the page's containers carry the layout, the engine moves what is inside; engine.md "Layout", A layout that changes with the window |
 | Letters or words that enter one by one | `splitText`, then `stagger` over the pieces; engine.md "Text" |

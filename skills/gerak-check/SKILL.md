@@ -29,13 +29,18 @@ only for a page whose motion is not in a module.
   poses and each element's `element.runs()`. Make it play what a visitor does, in bursts, with the gaps a visitor leaves: the check compares a pass that
   waits for rest before each step with one that overlaps them, which is how a motion that ends somewhere different
   when hurried is found.
+- **Reduced motion:** `"reduced": true` in the module script (`--reduced` on the page check) plays it once more as a
+  visitor who asked for less motion, and names what still moves by itself.
+- **Start a sweep where the last one ended.** One that starts elsewhere throws the page there; `notes` says so and the jumps
+  just after it are not counted, so nothing is checked there.
 - **A timed reel's module script** is one `call` step and one settle past the film's length, with no `probe` steps:
   `probe` steps make the slow pass wait for rest before each step, so later steps land at other scene times and
   `settledOff` reports elements that are fine.
 - **The page script** follows nodes: `track` with `name` for DOM elements, `follow` for named nodes of any writer
   (an `Object3D`'s `name`, a DOM `id`, a particle's `name`). A scrolled page is checked by scrolling down and back
   (or sideways with `"axis": "x"` on a scroll step); a scroll step is a share from 0 to 1, or
-  `{ "scroll": 1350, "of": 1660 }` in the page's own unit. Add one `frame` step at each state worth seeing, so the sheet shows them.
+  `{ "scroll": 1350, "of": 1660 }` in the page's own unit. `{ "drag": "#card", "by": [200, 0], "pointer": "touch" }` drags with
+  a finger, `{ "key": "ArrowRight" }` presses a key. Add one `frame` step at each state worth seeing, so the sheet shows them.
 
 ## Reading the report
 
@@ -51,7 +56,9 @@ Read in this order, and stop as soon as one says the check did not run as meant.
    inputs alone, never from the order or timing of the calls.
 5. **`frameRate`** (module check). A pose differs between 60 and 30 fps: `Math.random()`, `performance.now()` or
    frame counting inside a move.
-6. **`findings`** (page check). "Drawn differs" means two owners write one property: let the engine write it and stop
+6. **`reduced`** (module check). It still moves with reduced motion on: a move that reads another element and also moves by
+   itself (let it ask `world.reduced`), or a page that moves it by hand. If it must move, run it with `reduced: "play"`.
+7. **`findings`** (page check). "Drawn differs" means two owners write one property: let the engine write it and stop
    the CSS or page code. It names the CSS transition or animation that sets it, when one does. "Held over text" means a moving node covers text; move the path or the text, or mark an
    intended overlap with `data-gerak-allow-overlap`.
 
@@ -63,7 +70,7 @@ shows each element's runs and their state; engine.md "Debugging" lists the other
 
 - **`clean` is not a reason to ship: look at the sheet.** The rules find broken motion, not wrong motion. Open
   `sheet.png` and compare it with what was asked for.
-- **`info`, `stillMoving` and `diagnostics` never decide `clean`.** Read them when the sheet looks wrong; do not
+- **`info`, `stillMoving`, `notes` and `diagnostics` never decide `clean`.** Read them when the sheet looks wrong; do not
   chase them otherwise.
 - **Once the module check is clean and the sheet looks right, the motion is done.** Each further run costs time and
   finds nothing new; run again only after a change.
