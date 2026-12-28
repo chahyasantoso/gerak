@@ -8,6 +8,8 @@ the details. How to use anything named here: `npx gerak docs <name>`.
 
 ## 28 December 2026: 3D that loads on the first touch
 
+Everything here came with [#57](https://github.com/chahyasantoso/gerak/pull/57).
+
 **New**
 
 - `gerak check --real --diagnostics` reports what the script's first input sets off in `diagnostics.real.firstInput`: long
