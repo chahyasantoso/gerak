@@ -6,13 +6,9 @@ Current project state only. Replace stale entries rather than append history.
 
 ## Now
 
-- **`main`:** pull requests up to [#56](https://github.com/chahyasantoso/gerak/pull/56). What each changed for a user is in
+- **`main`:** pull requests up to [#57](https://github.com/chahyasantoso/gerak/pull/57). What each changed for a user is in
   [CHANGELOG.md](../CHANGELOG.md); what each decided, with its invariants, is in the plan it names.
-- **Last round:** boot & review tidy ([PR #56](https://github.com/chahyasantoso/gerak/pull/56), `plan/boot-plan.md`,
-  `plan/review-plan.md` Packs C–E, `E124`–`E131`): tree-shakeable Three.js guards, late writers (`createWriterRouter`,
-  `addCustom`), deferred Three.js material cloning, startup boot diagnostics, faster DOM/scroll/canvas writers, tidy check
-  tools, and first-frame / WebGL boot-budget skills.
-- **In review:** the first-input round ([PR #57](https://github.com/chahyasantoso/gerak/pull/57), `plan/first-input-plan.md`, D89–D92, `E132`–`E135`), on the branch `first-input`:
+- **Last round:** the first-input round ([PR #57](https://github.com/chahyasantoso/gerak/pull/57), `plan/first-input-plan.md`, D89–D92, `E132`–`E135`):
   `diagnostics.real.firstInput`, 3D loaded before it is simplified, a whole example of a picture that stands in for 3D, and a
   shadow that stays under an object that fades.
 - **The package:** `gerak` in `src/core`, `src/moves`, `src/dom`, `src/tools`; exports `gerak`, `gerak/moves`, `gerak/dom`, `gerak/three` (`createThreeWriter` with `view: { camera, canvas }`, `custom` and late `addCustom`, `is*` prototype guards for tree-shaking, deferred material cloning until `opacity < 1`, non-finite rotations dropped, `visible` touched only across opacity 0, `renderOnce`, `lensOf`; `three` an optional peer dependency), and `gerak/browser` (`dist/gerak.browser.js`, every export of the three in one ES module, bundled by `esbuild` for an import map; `gerak/browser.min` is the same minified, and the package is marked free of side effects); bin `gerak` with `check`, `replay`, `render` and `docs`. Ships `docs/engine.md` (moves section generated from the source) and `docs/AGENTS.user.md`.
