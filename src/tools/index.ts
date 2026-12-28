@@ -30,6 +30,7 @@ export type {
   BootNonComposited,
   BootResource,
   BootTransfer,
+  FirstInputDiagnostics,
 } from "./boot.ts";
 export type { SpanCost } from "./frames.ts";
 export { differences, jumps, VIRTUAL_TIME } from "./page.ts";

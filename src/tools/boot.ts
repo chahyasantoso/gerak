@@ -37,6 +37,14 @@ export interface BootDiagnostics {
   readonly nonComposited: readonly BootNonComposited[];
 }
 
+/** What the page did from the script's first input until it was quiet. */
+export interface FirstInputDiagnostics {
+  /** Whether the page went quiet; when false, it was still busy at the wait's end and the rest is a part. */
+  readonly quiet: boolean;
+  readonly longTasks: BootLongTasks;
+  readonly transfer: BootTransfer;
+}
+
 const LONG_TASK_THRESHOLD_MS = 50;
 const MAX_LARGEST = 5;
 const MAX_NON_COMPOSITED = 20;
@@ -55,7 +63,8 @@ const COMPOSITED_PROPERTIES = [
   "offsetPosition",
 ] as const;
 
-/** Installs startup observers and exposes `window.__gerakReadBoot()` to read and stop them. */
+/** Installs startup observers and exposes `window.__gerakReadBoot()` to read and stop them, and
+ * `__gerakStartFirstInput()` and `__gerakReadFirstInput()` for the span after the first input. */
 export const BOOT_OBSERVER = `(() => {
   const longThreshold = ${LONG_TASK_THRESHOLD_MS};
   const maxLargest = ${MAX_LARGEST};
@@ -81,6 +90,35 @@ export const BOOT_OBSERVER = `(() => {
     } catch {
       return raw.length > 128 ? raw.slice(0, 128) + "..." : raw;
     }
+  };
+
+  const longTasksOf = (durations) => {
+    let maxMs = 0;
+    let blockingMs = 0;
+    for (const duration of durations) {
+      if (duration > maxMs) maxMs = duration;
+      blockingMs += Math.max(0, duration - longThreshold);
+    }
+    return { count: durations.length, maxMs, blockingMs };
+  };
+
+  const transferOf = (entries) => {
+    let totalBytes = 0;
+    let requests = 0;
+    const byType = Object.create(null);
+    const sized = [];
+    for (const entry of entries) {
+      const rawBytes = entry.transferSize > 0 ? entry.transferSize : entry.encodedBodySize || 0;
+      const bytes =
+        typeof rawBytes === "number" && Number.isFinite(rawBytes) && rawBytes > 0 ? rawBytes : 0;
+      const type = entry.entryType === "navigation" ? "document" : entry.initiatorType || "other";
+      totalBytes += bytes;
+      requests += 1;
+      byType[type] = (byType[type] || 0) + bytes;
+      if (bytes > 0) sized.push({ url: urlOf(entry.name), type, bytes });
+    }
+    sized.sort((a, b) => b.bytes - a.bytes);
+    return { bytes: totalBytes, requests, byType, largest: sized.slice(0, maxLargest) };
   };
 
   const longTasks = [];
@@ -142,31 +180,8 @@ export const BOOT_OBSERVER = `(() => {
       lcpObserver = undefined;
     }
 
-    let maxMs = 0;
-    let blockingMs = 0;
-    for (const duration of longTasks) {
-      if (duration > maxMs) maxMs = duration;
-      blockingMs += Math.max(0, duration - longThreshold);
-    }
-
     const navEntries = performance.getEntriesByType("navigation");
     const resEntries = performance.getEntriesByType("resource");
-    let totalBytes = 0;
-    let requests = 0;
-    const byType = Object.create(null);
-    const sized = [];
-    for (const entry of [...navEntries, ...resEntries]) {
-      const rawBytes = entry.transferSize > 0 ? entry.transferSize : entry.encodedBodySize || 0;
-      const bytes =
-        typeof rawBytes === "number" && Number.isFinite(rawBytes) && rawBytes > 0 ? rawBytes : 0;
-      const type = entry.entryType === "navigation" ? "document" : entry.initiatorType || "other";
-      totalBytes += bytes;
-      requests += 1;
-      byType[type] = (byType[type] || 0) + bytes;
-      if (bytes > 0) sized.push({ url: urlOf(entry.name), type, bytes });
-    }
-    sized.sort((a, b) => b.bytes - a.bytes);
-    const largest = sized.slice(0, maxLargest);
 
     const nonComposited = [];
     const seen = new Set();
@@ -202,12 +217,48 @@ export const BOOT_OBSERVER = `(() => {
     }
 
     const out = {
-      longTasks: { count: longTasks.length, maxMs, blockingMs },
-      transfer: { bytes: totalBytes, requests, byType, largest },
+      longTasks: longTasksOf(longTasks),
+      transfer: transferOf([...navEntries, ...resEntries]),
       nonComposited,
     };
     if (lcp !== undefined) out.lcp = lcp;
     return out;
+  };
+
+  let firstInput = undefined;
+
+  window.__gerakStartFirstInput = () => {
+    if (firstInput) return;
+    const start = performance.now();
+    const span = { tasks: [], loads: [], busyUntil: start, collect: [] };
+    const watch = (type, keep) => {
+      if (!supported.includes(type)) return;
+      const take = (entries) => {
+        for (const entry of entries) {
+          if (entry.startTime < start) continue;
+          span.busyUntil = Math.max(span.busyUntil, entry.startTime + entry.duration);
+          keep(entry);
+        }
+      };
+      const observer = new PerformanceObserver((list) => take(list.getEntries()));
+      observer.observe({ type });
+      span.collect.push(() => take(observer.takeRecords()));
+    };
+    watch("longtask", (entry) => {
+      if (entry.duration > longThreshold) span.tasks.push(entry.duration);
+    });
+    watch("resource", (entry) => span.loads.push(entry));
+    firstInput = span;
+  };
+
+  window.__gerakReadFirstInput = () => {
+    if (!firstInput) return undefined;
+    for (const collect of firstInput.collect) collect();
+    return {
+      idleMs: performance.now() - firstInput.busyUntil,
+      longTasks: longTasksOf(firstInput.tasks),
+      transfer: transferOf(firstInput.loads),
+    };
   };
 })();`;
 
@@ -267,11 +318,17 @@ function toNonComposited(value: unknown): BootNonComposited[] {
   return out;
 }
 
-/** Validates and normalizes the raw startup payload returned by `window.__gerakReadBoot()`. */
-export function toBootDiagnostics(raw: unknown): BootDiagnostics {
-  const root = isRecord(raw) ? raw : {};
-  const rawLong = isRecord(root.longTasks) ? root.longTasks : {};
-  const rawTransfer = isRecord(root.transfer) ? root.transfer : {};
+function toLongTasks(value: unknown): BootLongTasks {
+  const raw = isRecord(value) ? value : {};
+  return {
+    count: nonNegativeInt(raw.count),
+    maxMs: nonNegativeMs(raw.maxMs),
+    blockingMs: nonNegativeMs(raw.blockingMs),
+  };
+}
+
+function toTransfer(value: unknown): BootTransfer {
+  const rawTransfer = isRecord(value) ? value : {};
   const byType: Record<string, number> = {};
   if (isRecord(rawTransfer.byType)) {
     for (const [key, value] of Object.entries(rawTransfer.byType)) {
@@ -285,19 +342,33 @@ export function toBootDiagnostics(raw: unknown): BootDiagnostics {
       }
     }
   }
+  return {
+    bytes: nonNegativeInt(rawTransfer.bytes),
+    requests: nonNegativeInt(rawTransfer.requests),
+    byType,
+    largest: toLargest(rawTransfer.largest),
+  };
+}
+
+/** Reads `window.__gerakReadFirstInput()`'s payload; undefined when the page did not measure one, as after it
+ * navigated away. `idleMs` is how long the page has been without a long task or a finished load. */
+export function toFirstInput(
+  raw: unknown,
+): { readonly idleMs: number; readonly cost: Omit<FirstInputDiagnostics, "quiet"> } | undefined {
+  if (!isRecord(raw)) return undefined;
+  return {
+    idleMs: nonNegativeMs(raw.idleMs),
+    cost: { longTasks: toLongTasks(raw.longTasks), transfer: toTransfer(raw.transfer) },
+  };
+}
+
+/** Validates and normalizes the raw startup payload returned by `window.__gerakReadBoot()`. */
+export function toBootDiagnostics(raw: unknown): BootDiagnostics {
+  const root = isRecord(raw) ? raw : {};
   const lcp = toLcp(root.lcp);
   return {
-    longTasks: {
-      count: nonNegativeInt(rawLong.count),
-      maxMs: nonNegativeMs(rawLong.maxMs),
-      blockingMs: nonNegativeMs(rawLong.blockingMs),
-    },
-    transfer: {
-      bytes: nonNegativeInt(rawTransfer.bytes),
-      requests: nonNegativeInt(rawTransfer.requests),
-      byType,
-      largest: toLargest(rawTransfer.largest),
-    },
+    longTasks: toLongTasks(root.longTasks),
+    transfer: toTransfer(root.transfer),
     ...(lcp === undefined ? {} : { lcp }),
     nonComposited: toNonComposited(root.nonComposited),
   };

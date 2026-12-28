@@ -1,0 +1,75 @@
+<!doctype html>
+<html>
+  <head>
+    <meta charset="utf-8" />
+    <script type="importmap">
+      {
+        "imports": {
+          "three": "/node_modules/three/build/three.module.js",
+          "gerak/three": "/dist/three/index.js"
+        }
+      }
+    </script>
+  </head>
+  <body>
+    <canvas id="stage" width="200" height="200"></canvas>
+    <script type="module">
+      import * as THREE from "three";
+      import { createThreeWriter } from "gerak/three";
+
+      const canvas = document.getElementById("stage");
+      const renderer = new THREE.WebGLRenderer({ canvas, preserveDrawingBuffer: true });
+      renderer.setSize(200, 200, false);
+      const gl = renderer.getContext();
+      const read = (x, y) => {
+        const pixel = new Uint8Array(4);
+        gl.readPixels(x, y, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, pixel);
+        return [...pixel.slice(0, 3)];
+      };
+
+      // An opaque disc in front of a soft shadow, drawn as the disc starts to fade and comes back.
+      const drawn = (shadowMaterial) => {
+        const scene = new THREE.Scene();
+        scene.background = new THREE.Color(0xffffff);
+        const camera = new THREE.PerspectiveCamera(45, 1, 0.1, 100);
+        camera.position.z = 5;
+        const disc = new THREE.Mesh(
+          new THREE.CircleGeometry(1, 48),
+          new THREE.MeshBasicMaterial({ color: 0x00ff00 }),
+        );
+        const shadow = new THREE.Mesh(
+          new THREE.PlaneGeometry(4, 4),
+          new THREE.MeshBasicMaterial({
+            color: 0x000000,
+            opacity: 0.5,
+            depthTest: false,
+            depthWrite: false,
+            ...shadowMaterial,
+          }),
+        );
+        shadow.position.z = -0.5;
+        shadow.renderOrder = -1;
+        scene.add(disc, shadow);
+        const writer = createThreeWriter({ render: () => renderer.render(scene, camera) });
+        const seen = { disc: [], beside: [] };
+        for (const opacity of [1, 0.999, 1]) {
+          writer.write(disc, { opacity });
+          writer.flush();
+          seen.disc.push(read(100, 100));
+          seen.beside.push(read(40, 40));
+        }
+        return seen;
+      };
+
+      window.__shadow = {
+        documented: drawn({
+          transparent: false,
+          blending: THREE.CustomBlending,
+          blendSrcAlpha: THREE.OneFactor,
+          blendDstAlpha: THREE.OneMinusSrcAlphaFactor,
+        }),
+        seeThrough: drawn({ transparent: true }),
+      };
+    </script>
+  </body>
+</html>

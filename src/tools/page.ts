@@ -1,11 +1,17 @@
 import { readdirSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
-import { BOOT_OBSERVER, toBootDiagnostics, type BootDiagnostics } from "./boot.ts";
+import {
+  BOOT_OBSERVER,
+  toBootDiagnostics,
+  toFirstInput,
+  type BootDiagnostics,
+  type FirstInputDiagnostics,
+} from "./boot.ts";
 import { isRecord, type Centred } from "./finding.ts";
 import type { SpanBox } from "./frames.ts";
 import { jumpsIn, type JumpStep } from "./jumps.ts";
-import type { Browser, CDPSession, Page } from "playwright-core";
+import type { Browser, CDPSession, Page, Request } from "playwright-core";
 import { pointerOf, type PointerKind } from "./pointer.ts";
 import { DEFAULT_STALL, guardTab, type Guard, type Position } from "./stall.ts";
 import { HIDDEN_OPACITY, READERS, TIMELINES, VIRTUAL_TIME_FLAG } from "../core/reader.ts";
@@ -165,6 +171,8 @@ export interface Session {
   readonly spanBoxes?: readonly SpanBox[];
   /** Startup metrics read right after load completion when requested on a real session. */
   readonly boot?: BootDiagnostics;
+  /** What the first input set off, when requested on a real session whose script has an input. */
+  readonly firstInput?: FirstInputDiagnostics;
 }
 
 const WEBGL_ARGS = [
@@ -1067,6 +1075,75 @@ export function waitsInSlow(step: Step): boolean {
   }
 }
 
+/** Whether a step is something a visitor does, not something the tool reads. */
+function isInput(step: Step): boolean {
+  switch (step.kind) {
+    case "click":
+    case "hover":
+    case "scroll":
+    case "drag":
+    case "key":
+      return true;
+    case "probe":
+    case "frame":
+      return false;
+  }
+}
+
+/** ms with no long task and no load before a page counts as quiet after its first input. */
+const QUIET_MS = 500;
+
+/** The longest wait, past the settle of the first burst with an input, for the page to be quiet. */
+const QUIET_WITHIN_MS = 10_000;
+
+/** Whether a call into the page failed because the page went to another address meanwhile. */
+function wasNavigation(error: unknown): boolean {
+  return error instanceof Error && error.message.includes("because of a navigation");
+}
+
+/** Measures what the first input sets off: `start` before the input, `read` once its burst has settled. */
+function firstInputMeter(page: Page, guard: Guard) {
+  const loading = new Set<Request>();
+  let started = false;
+  let lastLoad = 0;
+  const ended = (request: Request): void => {
+    if (loading.delete(request)) lastLoad = Date.now();
+  };
+  const watch = (request: Request): void => {
+    loading.add(request);
+  };
+  return {
+    start: async (): Promise<void> => {
+      if (started) return;
+      started = true;
+      page.on("request", watch);
+      page.on("requestfinished", ended);
+      page.on("requestfailed", ended);
+      await guard.call(() => callPage(page, "__gerakStartFirstInput", []));
+    },
+    read: async (): Promise<FirstInputDiagnostics | undefined> => {
+      if (!started) return undefined;
+      const deadline = Date.now() + QUIET_WITHIN_MS;
+      for (;;) {
+        let raw: unknown;
+        try {
+          raw = await guard.call(() => callPage(page, "__gerakReadFirstInput", []));
+        } catch (error) {
+          // Asks again until the new page answers, so the session's next call does not land between the two.
+          if (wasNavigation(error) && Date.now() < deadline) continue;
+          throw error;
+        }
+        const found = toFirstInput(raw);
+        if (found === undefined) return undefined;
+        const quiet =
+          loading.size === 0 && Date.now() - lastLoad >= QUIET_MS && found.idleMs >= QUIET_MS;
+        if (quiet || Date.now() >= deadline) return { quiet, ...found.cost };
+        await page.waitForTimeout(100);
+      }
+    },
+  };
+}
+
 function slowWait(step: Step, settle: number): number {
   return waitsInSlow(step) ? settle : step.after;
 }
@@ -1092,6 +1169,8 @@ export async function realSession(
   const settled: Seen[] = [];
   let playing = 0;
   let boot: BootDiagnostics | undefined;
+  let firstInput: FirstInputDiagnostics | undefined;
+  const meter = options.boot === true ? firstInputMeter(page, guard) : undefined;
   /** Takes the frames the page has kept since the last time, so a tab that crashes loses only those after it. */
   const take = async (): Promise<void> => {
     const kept: unknown = await guard.call(() =>
@@ -1118,11 +1197,24 @@ export async function realSession(
     await page.waitForTimeout(1000);
     const settle = script.settle ?? DEFAULTS.settle;
     let settleStart = 0;
+    let idleFrames: number | undefined;
+    const readIdle = (): Promise<number> =>
+      guard.call(() =>
+        page.evaluate((from) => {
+          const end = performance.now();
+          const start = Math.max(from, end - 1000);
+          const raw: unknown = Reflect.get(window, "__gerakRafTimes");
+          if (!Array.isArray(raw)) return 0;
+          return raw.filter((t): t is number => typeof t === "number" && t >= start && t <= end)
+            .length;
+        }, settleStart),
+      );
     for (const [burst, steps] of script.bursts.entries()) {
       playing = burst;
       for (const [index, step] of steps.entries()) {
         await page.waitForTimeout(step.after);
         guard.mark({ burst, step: index, kind: step.kind, time: Date.now() - began });
+        if (isInput(step)) await meter?.start();
         switch (step.kind) {
           case "click": {
             const [x, y] = await targetCentre(page, guard, step.selector);
@@ -1169,17 +1261,11 @@ export async function realSession(
       await page.waitForTimeout(settle);
       settled.push(await guard.call(() => readSeen(page, script)));
       await take();
+      // Read before the wait for a quiet page, which would push the settle out of its last second.
+      idleFrames = await readIdle();
+      firstInput ??= await meter?.read();
     }
-    const idleFrames = await guard.call(() =>
-      page.evaluate((from) => {
-        const end = performance.now();
-        const start = Math.max(from, end - 1000);
-        const raw: unknown = Reflect.get(window, "__gerakRafTimes");
-        if (!Array.isArray(raw)) return 0;
-        return raw.filter((t): t is number => typeof t === "number" && t >= start && t <= end)
-          .length;
-      }, settleStart),
-    );
+    idleFrames ??= await readIdle();
     await take();
     const base = {
       frames,
@@ -1187,6 +1273,7 @@ export async function realSession(
       errors,
       idleFrames,
       ...(boot === undefined ? {} : { boot }),
+      ...(firstInput === undefined ? {} : { firstInput }),
     };
     const spans = script.spans;
     if (spans === undefined) return base;
@@ -1211,7 +1298,13 @@ export async function realSession(
     errors.push(
       `the session stopped in burst ${playing} (${reason}); its ${frames.length} frames before that are kept`,
     );
-    return { frames, settled, errors, ...(boot === undefined ? {} : { boot }) };
+    return {
+      frames,
+      settled,
+      errors,
+      ...(boot === undefined ? {} : { boot }),
+      ...(firstInput === undefined ? {} : { firstInput }),
+    };
   } finally {
     await guard.close();
   }

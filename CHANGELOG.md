@@ -6,6 +6,25 @@ the details. How to use anything named here: `npx gerak docs <name>`.
 
 **Change your code** marks an update that can break or alter a page that already works.
 
+## 28 December 2026: 3D that loads on the first touch
+
+Everything here came with [#57](https://github.com/chahyasantoso/gerak/pull/57).
+
+**New**
+
+- `gerak check --real --diagnostics` reports what the script's first input sets off in `diagnostics.real.firstInput`: long
+  tasks and loads, until the page is quiet. A page that loads its 3D on the first touch shows that cost here, not in
+  `diagnostics.real.boot`. It never decides `clean`.
+- The `gerak` skill's 3D page has a whole example of a picture that stands in for a Three.js scene, loads it on the first
+  input and is swapped for it with no visible change.
+
+**Better**
+
+- The skill's boot budget for 3D says to load the scene later first, and to make it simpler only when it has to be live in
+  the first frame.
+- `docs/engine.md` and the skill say why a soft shadow is drawn over its own object and jumps when the object starts to
+  fade, with material settings that keep it under.
+
 ## 28 December 2026: faster first paint, late writers and leaner internals
 
 Everything here came with [#56](https://github.com/chahyasantoso/gerak/pull/56).

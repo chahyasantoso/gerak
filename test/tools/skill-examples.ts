@@ -36,7 +36,7 @@ export function examples(): Example[] {
     .filter(({ files }) => files.size > 0);
 }
 
-/** Runs `use` in a folder that holds the example's files and gerak, as a user's project would. */
+/** Runs `use` in a folder that holds the example's files, gerak and three, as a user's project would. */
 export async function inProject<T>(
   { files }: Example,
   use: (folder: string) => Promise<T>,
@@ -46,6 +46,11 @@ export async function inProject<T>(
     const installed = join(folder, "node_modules", "gerak");
     await mkdir(dirname(installed));
     await symlink(ROOT, installed, "junction");
+    await symlink(
+      join(ROOT, "node_modules", "three"),
+      join(folder, "node_modules", "three"),
+      "junction",
+    );
     await writeFile(join(folder, "package.json"), '{ "type": "module" }');
     for (const [name, code] of files) await writeFile(join(folder, name), code);
     return await use(folder);

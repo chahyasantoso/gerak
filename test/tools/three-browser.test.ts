@@ -87,6 +87,32 @@ describe("E38: a page with a Three.js scene", () => {
   });
 });
 
+describe("E133: a shadow drawn under an object that fades", () => {
+  it("stays under it with the documented blending, and changes sides without", async () => {
+    const served = await serve(ROOT);
+    const browser = await launch();
+    try {
+      const page = await browser.newPage();
+      const url = new URL("test/tools/pages/three-shadow.html", served.url).href;
+      await page.goto(url, { waitUntil: "networkidle" });
+      const drawn: unknown = await page.evaluate(() => Reflect.get(window, "__shadow"));
+      const [clean, dark, floor] = [
+        [0, 255, 0],
+        [0, 128, 0],
+        [128, 128, 128],
+      ];
+      // At opacity 1, 0.999 and 1 again: the disc's middle, then the shadow beside it.
+      expect(drawn).toEqual({
+        documented: { disc: [clean, clean, clean], beside: [floor, floor, floor] },
+        seeThrough: { disc: [dark, clean, dark], beside: [floor, floor, floor] },
+      });
+    } finally {
+      await browser.close();
+      await served.close();
+    }
+  });
+});
+
 describe("E46: check and replay follow Three.js objects", () => {
   it("projects written objects to canvas CSS px and skips hidden ones", async () => {
     const served = await serve(ROOT);

@@ -64,7 +64,7 @@ the export is tested and is what the checks understand.
 | --- | --- |
 | A first moving thing in a project, or how module, page and checks fit together | [references/start.md](references/start.md) |
 | Scroll-driven motion: progress, pinned or passing sections, parallax, scroll-linked `clip-path` | [references/scroll.md](references/scroll.md) |
-| A Three.js or WebGL scene: objects, cameras, shaders and uniforms, a canvas fixed under the page, boot budget, late writers via `createWriterRouter` | [references/3d.md](references/3d.md) |
+| A Three.js or WebGL scene: objects, cameras, shaders and uniforms, a canvas fixed under the page, a picture that stands in until 3D loads, soft shadows, boot budget, late writers via `createWriterRouter` | [references/3d.md](references/3d.md) |
 | Many small things drawn on one canvas: particles, bursts, confetti, a field | [references/particles.md](references/particles.md) |
 | A hover, press or click reaction on top of other motion | a lane per kind of motion, so a reaction adds to what runs below it; engine.md "Lanes" and `npx gerak docs release`, then `springTo` or `easeTo` |
 | Ambient motion that should stop while nobody sees it and go on from there | `engine.pausableTime()` passed to the run, with `pauseWhenHidden`; `npx gerak docs pauseWhenHidden` |

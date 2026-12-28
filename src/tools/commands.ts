@@ -25,7 +25,7 @@ import {
   type Viewport,
   type Visitor,
 } from "./page.ts";
-import type { BootDiagnostics } from "./boot.ts";
+import type { BootDiagnostics, FirstInputDiagnostics } from "./boot.ts";
 import { coverageOf } from "./coverage.ts";
 import { drawnDiffersIn } from "./drawn.ts";
 import { findingOf, isRecord, rounded, type Finding, type Pass } from "./finding.ts";
@@ -260,6 +260,7 @@ export type {
   BootNonComposited,
   BootResource,
   BootTransfer,
+  FirstInputDiagnostics,
 } from "./boot.ts";
 export type { Finding, Pass } from "./finding.ts";
 
@@ -270,6 +271,8 @@ export interface PassDiagnostics {
   readonly spans?: readonly SpanCost[];
   /** Startup metrics read before the first burst; the real-time session only. */
   readonly boot?: BootDiagnostics;
+  /** What the script's first input set off, until the page was quiet; the real-time session only. */
+  readonly firstInput?: FirstInputDiagnostics;
 }
 
 export interface CheckReport {
@@ -297,7 +300,7 @@ export interface CheckOptions {
   readonly sheet?: string;
   /** Adds a real-time session with the overlapping timing; its findings go to `info`. */
   readonly real?: boolean;
-  /** Adds frame counts and `idleFrames` per pass, and with `real` boot metrics and frame time per span. */
+  /** Adds frame counts and `idleFrames` per pass, and with `real` boot and first-input metrics and frame time per span. */
   readonly diagnostics?: boolean;
   /** Opens the page as a visitor who asked for reduced motion, and finds what still moves by itself. */
   readonly reduced?: boolean;
@@ -568,6 +571,7 @@ async function playCheck(
         ...diagnosticsOf(real),
         spans: spanCosts(real.frames, real.spanBoxes),
         ...(real.boot === undefined ? {} : { boot: real.boot }),
+        ...(real.firstInput === undefined ? {} : { firstInput: real.firstInput }),
       };
     report.diagnostics = diagnostics;
   }
