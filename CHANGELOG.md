@@ -8,6 +8,8 @@ the details. How to use anything named here: `npx gerak docs <name>`.
 
 ## 28 December 2026: faster first paint, late writers and leaner internals
 
+Everything here came with [#56](https://github.com/chahyasantoso/gerak/pull/56).
+
 **New**
 
 - `createWriterRouter()` from `gerak/dom` (and `gerak/browser`) lets code-split pages attach later writers to the same
