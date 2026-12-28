@@ -1,7 +1,7 @@
 import { BoxGeometry, Mesh, MeshBasicMaterial, Object3D, ShaderMaterial } from "three";
 import { describe, expect, it } from "vitest";
 import { createEngine, createManualClock } from "../../src/core/index.ts";
-import { createThreeWriter } from "../../src/three/index.ts";
+import { createThreeWriter, type ThreeWriter } from "../../src/three/index.ts";
 
 describe("E63: custom keys on createThreeWriter", () => {
   it("writes a uniform only through its function, with the pose's value", () => {
@@ -173,5 +173,71 @@ describe("E63: custom key edge cases", () => {
     expect(() => writer.write(obj, { u: 1 })).toThrow("boom");
     writer.write(obj, { u: 1 });
     expect(calls).toBe(2);
+  });
+});
+
+describe("E125: addCustom on createThreeWriter", () => {
+  it("adds custom keys after creation, overrides built-ins, restores first value on drop, and renders on flush", () => {
+    let renders = 0;
+    const material = new MeshBasicMaterial({ opacity: 0.9 });
+    const mesh = new Mesh(new BoxGeometry(), material);
+    mesh.position.set(1, 2, 3);
+    const writer: ThreeWriter = createThreeWriter({ render: () => (renders += 1) });
+    writer.write(mesh, { x: 4, opacity: 0.5 });
+    expect(mesh.position.x).toBe(5);
+    expect(mesh.material).not.toBe(material);
+
+    const seen: Array<[string, number]> = [];
+    writer.addCustom({
+      u: (_o, value) => seen.push(["u", value]),
+      x: (_o, value) => seen.push(["x", value]),
+      opacity: (_o, value) => seen.push(["opacity", value]),
+    });
+    writer.write(mesh, { u: 3, x: 9, opacity: 0 });
+    writer.flush?.();
+    expect(renders).toBe(1);
+    expect(seen).toEqual([
+      ["u", 3],
+      ["x", 9],
+      ["opacity", 0],
+    ]);
+    expect(mesh.position.x).toBe(1);
+    expect(mesh.visible).toBe(true);
+
+    writer.write(mesh, { u: 6 });
+    writer.write(mesh, {});
+    writer.write(mesh, {});
+    expect(seen).toEqual([
+      ["u", 3],
+      ["x", 9],
+      ["opacity", 0],
+      ["u", 6],
+      ["x", 9],
+      ["opacity", 0],
+      ["u", 3],
+    ]);
+  });
+
+  it("replaces an existing custom key and calls the new writer even when the value is unchanged", () => {
+    const obj = new Object3D();
+    const first: number[] = [];
+    const second: number[] = [];
+    const writer = createThreeWriter({
+      render: () => {},
+      custom: { u: (_o, value) => first.push(value) },
+    });
+    writer.write(obj, { u: 2 });
+    writer.write(obj, { u: 5 });
+    writer.addCustom({ u: (_o, value) => second.push(value) });
+    writer.write(obj, { u: 5 });
+    writer.write(obj, {});
+    expect(first).toEqual([2, 5]);
+    expect(second).toEqual([5, 2]);
+  });
+
+  it("throws after dispose", () => {
+    const writer = createThreeWriter({ render: () => {} });
+    writer.dispose?.();
+    expect(() => writer.addCustom({ u: () => {} })).toThrow("gerak: addCustom after dispose");
   });
 });

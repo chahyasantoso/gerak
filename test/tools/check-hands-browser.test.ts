@@ -110,7 +110,7 @@ describe("a real session that stops half way", () => {
     try {
       const bursts = [[["#go", 0]], [["#gone", 0]]];
       const script = parseScript(JSON.stringify({ ...track, bursts, settle: 300, stall: 800 }));
-      const session = await realSession(browser, new URL(PAGE, served.url).href, script, false);
+      const session = await realSession(browser, new URL(PAGE, served.url).href, script);
       expect(session.frames.length).toBeGreaterThan(20);
       expect(session.settled).toHaveLength(1);
       expect(session.errors).toEqual([expect.stringContaining("the session stopped in burst 1")]);

@@ -27,6 +27,8 @@ const PAGE = `<!doctype html>
     <div id="probe"></div>
     <div id="card3d" style="width: 40px; height: 40px"></div>
     <div id="counter"></div>
+    <div id="transform-probe"></div>
+    <div id="late-custom"></div>
     <svg width="60" height="60">
       <path id="svg-path" d="M0 0 L40 40" />
       <path id="svg-custom" d="M0 0 L40 40" />
@@ -123,6 +125,85 @@ const PAGE = `<!doctype html>
           transform: target.style.transform,
           opacity: target.style.opacity,
           zIndex: target.style.zIndex,
+        };
+      };
+      window.checkTransformSkip = () => {
+        const target = document.getElementById("transform-probe");
+        const writer = createDomWriter();
+        const observer = new MutationObserver(() => {});
+        observer.observe(target, { attributes: true, attributeFilter: ["style"] });
+        try {
+          writer.write(target, { x: 10 });
+          const firstMutations = observer.takeRecords().length;
+          writer.write(target, { x: 10 });
+          const sameMutations = observer.takeRecords().length;
+          const afterSame = target.style.transform;
+          writer.write(target, { x: 10, opacity: 0.5 });
+          const withOpacity = target.style.transform;
+          observer.takeRecords();
+          writer.write(target, { x: 10, opacity: 0.8 });
+          const opacityChangeMutations = observer.takeRecords().length;
+          const afterOpacityChange = target.style.transform;
+          writer.write(target, { x: 20, opacity: 0.8 });
+          const changedMutations = observer.takeRecords().length;
+          const afterChange = target.style.transform;
+          writer.write(target, { glow: 0.5 });
+          const afterDrop = target.style.transform;
+          const glow = target.style.getPropertyValue("--glow");
+          return {
+            firstMutations,
+            sameMutations,
+            afterSame,
+            withOpacity,
+            opacityChangeMutations,
+            afterOpacityChange,
+            changedMutations,
+            afterChange,
+            afterDrop,
+            glow,
+          };
+        } finally {
+          observer.disconnect();
+          writer.dispose();
+        }
+      };
+      window.checkDomAddCustom = () => {
+        const target = document.getElementById("late-custom");
+        const writer = createDomWriter();
+        const calls = [];
+        writer.write(target, { foo: 2, opacity: 0.4 });
+        const beforeFoo = target.style.getPropertyValue("--foo");
+        const beforeOpacity = target.style.opacity;
+        writer.addCustom({
+          foo: (_node, value) => calls.push(["foo", value === undefined ? null : value]),
+          opacity: (_node, value) => calls.push(["opacity", value === undefined ? null : value]),
+        });
+        writer.write(target, { foo: 5, opacity: 0.8 });
+        const afterFoo = target.style.getPropertyValue("--foo");
+        const afterOpacity = target.style.opacity;
+        const firstCalls = [...calls];
+        calls.length = 0;
+        writer.write(target, {});
+        const dropCalls = [...calls];
+        calls.length = 0;
+        writer.write(target, {});
+        const secondDropCalls = [...calls];
+        writer.dispose();
+        let afterDispose = "";
+        try {
+          writer.addCustom({ late: () => {} });
+        } catch (error) {
+          afterDispose = error instanceof Error ? error.message : String(error);
+        }
+        return {
+          beforeFoo,
+          beforeOpacity,
+          afterFoo,
+          afterOpacity,
+          firstCalls,
+          dropCalls,
+          secondDropCalls,
+          afterDispose,
         };
       };
       window.ready = true;
@@ -420,5 +501,47 @@ describe("E8: the DOM writer writes the pose, and the loop asks no frame while i
         ),
       ),
     ).toMatchObject({ withinTolerance: true });
+  });
+
+  it("E129: skips unchanged style.transform writes while updating and clearing when needed", async () => {
+    const raw = await page.evaluate(() => {
+      const fn = Reflect.get(window, "checkTransformSkip");
+      return typeof fn === "function" ? JSON.stringify(fn()) : "";
+    });
+    expect(JSON.parse(raw)).toEqual({
+      firstMutations: 1,
+      sameMutations: 0,
+      afterSame: "translate(10px, 0px)",
+      withOpacity: "translate(10px, 0px)",
+      opacityChangeMutations: 1,
+      afterOpacityChange: "translate(10px, 0px)",
+      changedMutations: 1,
+      afterChange: "translate(20px, 0px)",
+      afterDrop: "",
+      glow: "0.5",
+    });
+  });
+
+  it("E125: addCustom delegates late keys, clears prior CSS vars and built-ins, drops once, and throws after dispose", async () => {
+    const raw = await page.evaluate(() => {
+      const fn = Reflect.get(window, "checkDomAddCustom");
+      return typeof fn === "function" ? JSON.stringify(fn()) : "";
+    });
+    expect(JSON.parse(raw)).toEqual({
+      beforeFoo: "2",
+      beforeOpacity: "0.4",
+      afterFoo: "",
+      afterOpacity: "",
+      firstCalls: [
+        ["foo", 5],
+        ["opacity", 0.8],
+      ],
+      dropCalls: [
+        ["foo", null],
+        ["opacity", null],
+      ],
+      secondDropCalls: [],
+      afterDispose: "gerak: addCustom after dispose",
+    });
   });
 });

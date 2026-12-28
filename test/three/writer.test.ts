@@ -1,17 +1,33 @@
+import { readFileSync } from "node:fs";
 import {
+  Bone,
+  Box3,
   BoxGeometry,
   Euler,
+  Float32BufferAttribute,
   Group,
+  InstancedMesh,
+  Line,
+  LineBasicMaterial,
+  Matrix4,
   Mesh,
   MeshBasicMaterial,
   Object3D,
+  Points,
+  PointsMaterial,
   Quaternion,
   Scene,
+  Skeleton,
+  SkinnedMesh,
+  Sprite,
+  SpriteMaterial,
+  Uint16BufferAttribute,
 } from "three";
 import { describe, expect, it, vi } from "vitest";
 import { createEngine, createManualClock } from "../../src/core/index.ts";
 import { EULER_ORDER_3D } from "../../src/moves/index.ts";
 import { createThreeWriter } from "../../src/three/index.ts";
+import { ownBox } from "../../src/three/writer.ts";
 
 describe("E36: createThreeWriter", () => {
   it("captures rest on first write and leaves object at rest for an empty pose", () => {
@@ -455,5 +471,164 @@ describe("E83/E84: Three.js writer kept places and dispose", () => {
     writer.detach(b);
     writer.flush?.();
     expect(render).not.toHaveBeenCalled();
+  });
+});
+
+describe("E124: tree-shakeable Three.js guards and type-only imports", () => {
+  it("computes ownBox for Mesh, InstancedMesh, SkinnedMesh, Points, Line, Sprite, and empty Object3D", () => {
+    const out = new Box3();
+    const geometry = new BoxGeometry(2, 4, 6);
+    const material = new MeshBasicMaterial();
+
+    const mesh = new Mesh(geometry, material);
+    mesh.updateMatrixWorld(true);
+    expect(ownBox(mesh, out)).toBe(true);
+    expect(out.min.toArray()).toEqual([-1, -2, -3]);
+    expect(out.max.toArray()).toEqual([1, 2, 3]);
+
+    const instanced = new InstancedMesh(geometry, material, 2);
+    instanced.setMatrixAt(0, new Matrix4());
+    instanced.setMatrixAt(1, new Matrix4().makeTranslation(10, 0, 0));
+    instanced.updateMatrixWorld(true);
+    expect(ownBox(instanced, out)).toBe(true);
+    expect(out.min.x).toBeCloseTo(-1, 9);
+    expect(out.max.x).toBeCloseTo(11, 9);
+
+    const skinnedGeometry = geometry.clone();
+    const position = skinnedGeometry.attributes["position"];
+    if (position === undefined) throw new Error("missing position attribute");
+    const count = position.count;
+    const weights = new Float32Array(count * 4);
+    for (let i = 0; i < count; i += 1) weights[i * 4] = 1;
+    skinnedGeometry.setAttribute(
+      "skinIndex",
+      new Uint16BufferAttribute(new Uint16Array(count * 4), 4),
+    );
+    skinnedGeometry.setAttribute("skinWeight", new Float32BufferAttribute(weights, 4));
+    const bone = new Bone();
+    const skinned = new SkinnedMesh(skinnedGeometry, material);
+    skinned.add(bone);
+    skinned.bind(new Skeleton([bone]));
+    bone.position.set(5, 0, 0);
+    skinned.updateMatrixWorld(true);
+    expect(ownBox(skinned, out)).toBe(true);
+    expect(out.min.x).toBeCloseTo(4, 9);
+    expect(out.max.x).toBeCloseTo(6, 9);
+
+    const points = new Points(geometry, new PointsMaterial());
+    points.updateMatrixWorld(true);
+    expect(ownBox(points, out)).toBe(true);
+    expect(out.max.toArray()).toEqual([1, 2, 3]);
+
+    const line = new Line(geometry, new LineBasicMaterial());
+    line.updateMatrixWorld(true);
+    expect(ownBox(line, out)).toBe(true);
+    expect(out.max.toArray()).toEqual([1, 2, 3]);
+
+    const sprite = new Sprite(new SpriteMaterial());
+    sprite.updateMatrixWorld(true);
+    expect(ownBox(sprite, out)).toBe(true);
+    expect(out.isEmpty()).toBe(false);
+
+    const empty = new Object3D();
+    empty.updateMatrixWorld(true);
+    expect(ownBox(empty, out)).toBe(false);
+  });
+
+  it("never runtime-imports guarded Three.js classes or Material in src or dist", () => {
+    const forbidden = [
+      "InstancedMesh",
+      "SkinnedMesh",
+      "Mesh",
+      "Points",
+      "Line",
+      "Sprite",
+      "Material",
+    ];
+    for (const rel of ["../../src/three/writer.ts", "../../dist/three/writer.js"]) {
+      const source = readFileSync(new URL(rel, import.meta.url), "utf8");
+      expect(source).not.toMatch(/import\s+(?!\{)[\s\S]*?from\s+["']three["']/);
+      const matches = [...source.matchAll(/import\s*\{([^}]*)\}\s*from\s*["']three["']/g)];
+      expect(matches).toHaveLength(1);
+      const runtimeImports = (matches[0]?.[1] ?? "")
+        .split(",")
+        .map((part) => part.trim())
+        .filter((part) => part !== "" && !part.startsWith("type "));
+      for (const name of forbidden) expect(runtimeImports).not.toContain(name);
+      expect(runtimeImports.sort()).toEqual(["Box3", "Euler", "Object3D", "Quaternion", "Vector3"]);
+    }
+  });
+});
+
+describe("E126: defer material cloning until effective opacity < 1", () => {
+  it("keeps strict material identity while opaque, clones only when < 1, and restores on detach/dispose", () => {
+    const writer = createThreeWriter({ render: () => {} });
+    const original = new MeshBasicMaterial({ opacity: 1, transparent: false });
+    const mesh = new Mesh(new BoxGeometry(), original);
+
+    writer.write(mesh, {});
+    expect(mesh.material).toBe(original);
+    writer.write(mesh, { opacity: 1 });
+    expect(mesh.material).toBe(original);
+    writer.write(mesh, { opacity: 2 });
+    expect(mesh.material).toBe(original);
+
+    writer.write(mesh, { opacity: 0.5 });
+    const cloned = mesh.material;
+    expect(cloned).not.toBe(original);
+    expect(original.opacity).toBe(1);
+    expect(cloned.opacity).toBeCloseTo(0.5, 9);
+    expect(cloned.transparent).toBe(true);
+
+    writer.write(mesh, { opacity: 1 });
+    expect(mesh.material).toBe(cloned);
+    expect(cloned.opacity).toBeCloseTo(1, 9);
+    expect(cloned.transparent).toBe(false);
+
+    const disposeClone = vi.spyOn(cloned, "dispose");
+    const replacement = new MeshBasicMaterial({ opacity: 0.7, transparent: false });
+    mesh.material = replacement;
+    writer.write(mesh, { opacity: 1 });
+    expect(disposeClone).toHaveBeenCalledTimes(1);
+    expect(mesh.material).toBe(replacement);
+
+    writer.write(mesh, { opacity: 0.5 });
+    const replacedClone = mesh.material;
+    expect(replacedClone).not.toBe(replacement);
+    expect(replacement.opacity).toBeCloseTo(0.7, 9);
+    expect(replacedClone.opacity).toBeCloseTo(0.35, 9);
+
+    writer.detach(mesh);
+    expect(mesh.material).toBe(replacement);
+
+    const group = new Group();
+    const keptMat = new MeshBasicMaterial({ opacity: 1 });
+    const keptMesh = new Mesh(new BoxGeometry(), keptMat);
+    group.add(keptMesh);
+    writer.write(keptMesh, { opacity: 0.4 });
+    expect(keptMesh.material).not.toBe(keptMat);
+    writer.detach(keptMesh, { keep: true });
+    writer.dispose?.();
+    expect(keptMesh.material).toBe(keptMat);
+  });
+});
+
+describe("E131: Three.js non-finite rotations", () => {
+  it("drops non-finite rotate, rotateX, and rotateY without introducing NaN into quaternion", () => {
+    const writer = createThreeWriter({ render: () => {} });
+    const obj = new Object3D();
+    const restQuat = new Quaternion().setFromEuler(new Euler(0.2, -0.3, 0.4, EULER_ORDER_3D));
+    obj.quaternion.copy(restQuat);
+
+    for (const pose of [
+      { rotate: Number.NaN },
+      { rotateX: Number.POSITIVE_INFINITY },
+      { rotateY: Number.NEGATIVE_INFINITY },
+      { rotateX: Number.NaN, rotateY: Number.POSITIVE_INFINITY, rotate: Number.NEGATIVE_INFINITY },
+    ]) {
+      writer.write(obj, pose);
+      expect(obj.quaternion.toArray().every(Number.isFinite)).toBe(true);
+      expect(obj.quaternion.toArray()).toEqual(restQuat.toArray());
+    }
   });
 });

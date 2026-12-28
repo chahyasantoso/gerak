@@ -47,11 +47,16 @@ rest pose (`engine.element(card, { perspective: 800 })`), or set CSS `perspectiv
 vanishing point; back faces, `transform-style` and `transform-origin` stay the page's CSS.
 
 - `createDomWriter({ custom? })` accepts HTML and SVG elements, sets inline `transform`, `opacity`, `z-index` and `--n`,
-  delegates keys in `custom` exclusively (passing `undefined` once when dropped), and clears properties when a pose
-  stops carrying them. Do not set `transform` or `opacity` yourself on a moved element and give it no CSS
-  `transition` on them; a layout transform goes on a wrapper. `detach(node, { keep: true })` leaves an empty comment
-  node in its place; `dispose()` removes the comments and the reader, and nodes still in the page keep their last
-  styles.
+  delegates keys in `custom` exclusively (passing `undefined` once when dropped), accepts late registrations through
+  `addCustom(writers)`, and clears properties when a pose stops carrying them. Do not set `transform` or `opacity`
+  yourself on a moved element and give it no CSS `transition` on them; a layout transform goes on a wrapper.
+  `detach(node, { keep: true })` leaves an empty comment node in its place; `dispose()` removes the comments and the
+  reader, and nodes still in the page keep their last styles.
+- `writer.addCustom(writers)` (on `createDomWriter` and `createThreeWriter`) registers or replaces custom pose key
+  writers for subsequent writes, using the same shape as `options.custom`. After `dispose()` it throws
+  `"gerak: addCustom after dispose"`. On DOM, a key that previously wrote `--n` clears that CSS variable automatically
+  on the next write; on Three.js, replacing a key's writer invokes the new writer on the next write even when the
+  value is unchanged.
 - `writer.drawing(node, how)` on a `createDomWriter` sets when the browser draws `node` and holds the drawing in memory,
   until it is set again (`Drawing`). `node` may be one the engine writes or any other, such as a section's wrapper:
   - `"auto"` (every node's start): as the browser decides. Chromium lets go at opacity 0, unless the CSS says
@@ -64,13 +69,23 @@ vanishing point; back faces, `transform-style` and `transform-origin` stay the p
   - `"near"`: hidden while its own box is more than half a view off screen. For pictures, not for links or text: what is
     hidden leaves the tab order and screen readers. What it holds outside its own box does not count, a node with no box
     is never hidden, and one that jumps in from further away shows a frame late.
-  - `"none"`: hidden, and so is all in it that sets no `visibility` of its own. For what an opaque panel covers: gerak
-    cannot know what covers what, so the page says it once the panel is over it.
+  - `"none"`: hidden (`visibility: hidden`), and so is all in it that sets no `visibility` of its own. For what an
+    opaque panel covers: gerak cannot know what covers what, so the page says it once the panel is over it. `"none"`
+    frees GPU drawing memory only, not network downloads or image decoding: off-screen `<img src>` and CSS
+    `background-image` / `mask` URLs still fetch unless held back (for example with `data-src` / `[data-warm]` or lazy
+    mounting).
 
   The writer owns the inline `visibility` of a node it was told about, and its inline `will-change` while it is drawn
   ahead. An app's own browser on a phone can have little
   memory for drawings and leaves out what does not fit; start Chromium with `--force-gpu-mem-available-mb=56` to see that
   on a computer.
+- `createWriterRouter()` from `gerak/dom` (re-exported by `gerak/browser`) returns a `WriterRouter`, a dynamic writer
+  router for code-split pages keeping one engine. `add(is, writer)` registers routes in order and returns an idempotent
+  remove function that stops forwarding to the route without disposing its writer. `write` routes to the first match
+  and throws a `TypeError` when no route matches; `cut` and `detach` (forwarding `{ keep }`) do nothing when unmatched.
+  `flush()` and `dispose()` call each distinct registered writer once in registration order; `dispose()` is idempotent
+  and clears routes. After `dispose()`, `write` throws `"gerak: write after dispose"` and `add` throws
+  `"gerak: add after dispose"`.
 - `composeWriters(...writers)` combines writers across `write`, `detach` (forwarding `{ keep }`), optional `flush` and
   optional `dispose` (calling each distinct writer's `dispose` once; `routeWriters`, under 3D, picks one writer per
   node instead). Custom `Writer`s may implement `flush()` to run once at the end of dirty ticks after all writes and
@@ -517,7 +532,12 @@ together, less in a `derive`. Late frames with a small `script` are the browser 
 - **What appears all at once** is drawn in that frame: `writer.drawing(node, "ahead")` a moment before. Waiting just off
   screen does not draw it.
 - **What an opaque panel covers** still takes memory: `writer.drawing(node, "none")` once the panel is over it. Too little
-  memory shows as parts that are missing.
+  memory shows as parts that are missing. `"none"` (`visibility: hidden`) frees GPU drawing memory only, not network
+  downloads or image decoding; hold off-screen `<img src>` and CSS `background-image` / `mask` URLs back with
+  `data-src` / `[data-warm]` or lazy mounting.
+- **First frame:** split boot into two stages. Mount only what shows at initial scroll (`v = 0`), reveal the opening
+  DOM text and LCP element immediately, and dynamically `import()` later scenes (keeping an upfront path for deep links
+  and restored scroll). Fade loading overlays with `opacity` only rather than animating `visibility`.
 - **The address bar comes and goes in the middle of a scroll,** and the height with it. Lay the page out for the height
   with the bar (`100svh`), let what fills the screen or waits below reach the height without it (`100lvh`), and do not lay
   out again on such a `resize`.
@@ -556,7 +576,8 @@ together, less in a `derive`. Late frames with a small `script` are the browser 
 
 - `createThreeWriter({ render, view?, custom? })` from `gerak/three` writes `Object3D` poses (`three` is an optional
   peer dependency; `gerak/browser` leaves it out):
-  - **Custom keys:** `custom: { [key]: (object, value) => void }` (`ThreePropertyWriter`). A custom key goes to its
+  - **Custom keys:** `custom: { [key]: (object, value) => void }` (`ThreePropertyWriter`), plus `writer.addCustom(writers)`
+    on `ThreeWriter` to register or replace custom keys after creation. A custom key goes to its
     function only, never read as a transform or opacity; one named like a built-in (`x`, `opacity`) replaces it, so
     that built-in reads as absent and a custom `opacity` leaves materials and `visible` untouched. The function is
     called only when the value differs from the last one written for that object, and never for a non-finite value.
@@ -567,15 +588,18 @@ together, less in a `derive`. Late frames with a small `script` are the browser 
     so `engine.element(object, {})` leaves the object where the app put it.
   - **Transform:** every write sets from rest (dropped keys return to rest). `x`, `y`, `z` add to position in the
     parent's units and axes (`y` up, `z` toward the viewer). `rotateX`, `rotateY`, `rotate` (degrees, order
-    `EULER_ORDER_3D` = `"ZXY"`) multiply after rest in the object's own axes (`rotate` counter-clockwise from `+z`).
+    `EULER_ORDER_3D` = `"ZXY"`) multiply after rest in the object's own axes (`rotate` counter-clockwise from `+z`);
+    non-finite rotations are ignored (stay at rest), matching `x`/`y`/`z`/`scale*` and DOM.
     `scale` × (`scaleX`, `scaleY`, `scaleZ`) multiplies rest scale. Other keys are ignored.
   - **Opacity:** clamps `opacity` to `[0, 1]`; a non-finite `opacity` counts as dropped, and a custom key never
-    reaches the reader's opacity. The first write carrying `opacity` clones every material of the object's meshes
-    (`Material[]` element by element), skipping any descendant this writer also writes. Only `Mesh` materials fade;
-    `Points`, `Line` and `Sprite` only hide at 0. Each clone gets `opacity = captured * u` and
-    `transparent = captured || u < 1` (setting `needsUpdate` when `transparent` changes); dropping `opacity` restores
-    both. A mesh whose material the app replaced is captured again. `detach`
-    removes the object from its parent and disposes its clones.
+    reaches the reader's opacity. Writing `opacity: 1` (or omitting `opacity`) leaves `mesh.material` uncloned. Cloning
+    runs only once effective opacity drops below `1`, cloning every material of the object's meshes (`Material[]`
+    element by element) while skipping any descendant this writer also writes. Only `Mesh` materials fade; `Points`,
+    `Line` and `Sprite` only hide at 0. Each clone gets `opacity = captured * u` and
+    `transparent = captured || u < 1` (setting `needsUpdate` when `transparent` changes). Once captured, returning to
+    `1` restores the captured opacity and transparency on that single clone without re-cloning; if the app replaced
+    `mesh.material` while opaque (`1`), the stale clone is released without re-cloning until the next fade below `1`.
+    `detach` removes the object from its parent and disposes its clones.
   - **Visible:** the writer writes `visible` only when an object crosses opacity 0: at `u === 0` it remembers
     `visible` and sets it `false`; once `u > 0` or `opacity` is dropped, it puts the remembered value back, unless
     `visible` is already `true` (the page showed it). Writes that stay at 0 or above 0, and poses without `opacity`,
@@ -588,8 +612,10 @@ together, less in a `derive`. Late frames with a small `script` are the browser 
     still in the scene stay as last drawn.
   - **View:** with `view: { camera, canvas }`, the writer registers a reader (`registerReader`): `gerak check` and
     `gerak replay` follow written objects by `name` at their world position projected onto the canvas in CSS px,
-    keyed `name#n` (`n` counts first writes, so a model loaded in another order keeps its key), and skip them
-    while hidden, behind the camera, or detached.
+    keyed `name#n` (`n` starts at `0` and counts first writes, matching DOM and canvas, so a model loaded in another
+    order keeps its key), and skip them while hidden, behind the camera, or detached. `ownBox` identifies Three.js
+    objects through their `is*` prototype flags rather than `instanceof`, so unused object classes tree-shake out of
+    consumer bundles.
 - `renderOnce(render)` from `gerak/three` returns a writer that writes nothing, plus a bound `mark()`, so
   `render: frame.mark` works. Its `flush` calls `render()` once when `mark` ran since the last flush. Writers sharing a
   renderer take `render: frame.mark`, a `watch` that sets a uniform calls `frame.mark()`, and the page puts the frame
@@ -603,7 +629,8 @@ together, less in a `derive`. Late frames with a small `script` are the browser 
   drawn box (centre `x`, `y`, `width`, `height` in viewport CSS px), drawn `opacity`, `hidden`, the last `pose`
   written, the `surface` element that draws it, and `differs`, a reason when what is drawn is not the written pose.
   `readNode(node)` reads one node it wrote.
-  `createDomWriter` (by `id`; `differs` on overridden opacity or transform, or `display: none` under a shown pose),
+  `createDomWriter` (by `id`; `differs` on overridden opacity or transform, naming any running CSS transition, CSS
+  animation or script animation that sets it, or `display: none` under a shown pose),
   `createThreeWriter` with `view` (`differs` when `visible` is false under a shown pose) and `createCanvasWriter`
   register one each; a custom writer calls it itself:
 
@@ -895,7 +922,8 @@ check is enough: write no other browser test.
     waiting on the network may load for up to 30 s), closes the tab and ends the command with an error naming the
     pass, the burst, the step and the time (`... in the overlapping pass, at burst 0, step 1 (click), time 250 ms`).
     `check` is not clean (the error is in `errors`), `replay` is not the same (the error is in `differences`), and
-    `render` exits 1, naming the frame; `render` takes `--stall ms`.
+    `render` exits 1, naming the frame; `render` takes `--stall ms`. When a page's `ready()` promises time out, the
+    error reports the configured timeout duration (default 15 s).
   - The page is 1280 by 800. `--sizes 1280x800,390x844` checks at each size and reports
     `{ "clean": ..., "sizes": { "1280x800": ... } }`, clean when every size is.
 - **The report** is JSON. Exit 0 when `clean`.
@@ -918,7 +946,8 @@ check is enough: write no other browser test.
   - `realErrors` are the page errors of the `--real` session.
   - `diagnostics` (with `--diagnostics`) holds, per pass, `frames` (the frames drawn), and on the real session
     `idleFrames` (the animation frames the page asked for in the last second of its final settle; 0 when nothing
-    moves, so the page sleeps) and `real.spans`.
+    moves, so the page sleeps), `real.spans` and `real.boot` (startup boot metrics from navigation start through load
+    completion, before burst 0).
 - **Each failure and its fix:**
   - A `track` selector or a `follow` name matches no node in any frame: an error naming it, or `nothing followed`
     when none matches. Fix the selector or the name. A node the page adds later is no error; matching nothing at
@@ -955,7 +984,11 @@ check is enough: write no other browser test.
 - **`--diagnostics`** adds `diagnostics`. With `--real` it also reports the frame cost per span of the scroll, in
   `diagnostics.real.spans`: each tenth of the scroll range, or the element each `spans` selector names (the span
   its box holds at the viewport's middle). A span has `span`, `frames`, `medianMs`, `p95Ms` and `over33` (frames
-  over 1/30 s). Frame cost depends on the machine and the renderer; it never decides `clean`.
+  over 1/30 s). It also populates `diagnostics.real.boot` from navigation start through load completion before burst 0:
+  `longTasks` (`count`, `maxMs`, `blockingMs` over 50 ms), `transfer` (`bytes`, `requests`, `byType`, `largest` up to
+  5 heaviest resources), optional `lcp` (`ms`, `element`), and `nonComposited` (up to 20 active initial animations
+  outside the compositor property set: `{ element, property, animation }`). Boot and frame-cost metrics depend on the
+  machine and renderer; they are info-only and never decide `clean`.
 - **A check is not a reason to ship.** `clean` says the rules found nothing. Look at the sheet: `--sheet sheet.png`
   with `frame` steps.
 - **A reel:** `npx gerak render . index.html --ms 3000 --fps 30 --size 640x360 --out frames --verify --sheet sheet.png`

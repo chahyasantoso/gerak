@@ -2,19 +2,20 @@ import { HIDDEN_OPACITY } from "../core/reader.ts";
 import {
   Box3,
   Euler,
-  InstancedMesh,
-  Line,
-  Material,
-  Mesh,
   Object3D,
-  Points,
   Quaternion,
-  SkinnedMesh,
-  Sprite,
   Vector3,
+  type InstancedMesh,
+  type Line,
+  type Material,
+  type Mesh,
   type PerspectiveCamera,
+  type Points,
+  type SkinnedMesh,
+  type Sprite,
 } from "three";
 import { registerReader, type Pose, type ReaderEntry, type Writer } from "../core/index.ts";
+import { createNodeTracker, finiteOr } from "../core/writer-state.ts";
 import { clamp, project3d, type Lens3d } from "../moves/index.ts";
 import { EULER_ORDER_3D, radiansOf } from "../moves/math/space3d.ts";
 import { lensOf } from "./lens.ts";
@@ -33,10 +34,16 @@ export interface ThreeWriterOptions {
 /** Writes one custom pose key's finite value onto an object. */
 export type ThreePropertyWriter = (object: Object3D, value: number) => void;
 
+export type ThreeWriter = Writer<Object3D> & {
+  /** Registers or replaces custom pose key writers for subsequent writes. */
+  addCustom(writers: Readonly<Record<string, ThreePropertyWriter>>): void;
+};
+
 interface CustomRecord {
   readonly first: number;
   last: number;
   carried: boolean;
+  writer: ThreePropertyWriter;
 }
 
 interface ClonedMaterial {
@@ -64,8 +71,36 @@ interface ObjectState {
   pose: Pose;
 }
 
-function finiteOr(value: number | undefined, fallback: number): number {
-  return value !== undefined && Number.isFinite(value) ? value : fallback;
+function hasFlag(value: object, flag: string): boolean {
+  return Reflect.get(value, flag) === true;
+}
+
+function isSkinnedMesh(node: Object3D): node is SkinnedMesh {
+  return hasFlag(node, "isSkinnedMesh");
+}
+
+function isInstancedMesh(node: Object3D): node is InstancedMesh {
+  return hasFlag(node, "isInstancedMesh");
+}
+
+function isMesh(node: Object3D): node is Mesh {
+  return hasFlag(node, "isMesh");
+}
+
+function isPoints(node: Object3D): node is Points {
+  return hasFlag(node, "isPoints");
+}
+
+function isLine(node: Object3D): node is Line {
+  return hasFlag(node, "isLine");
+}
+
+function isSprite(node: Object3D): node is Sprite {
+  return hasFlag(node, "isSprite");
+}
+
+function isMaterial(value: unknown): value is Material {
+  return typeof value === "object" && value !== null && hasFlag(value, "isMaterial");
 }
 
 interface ScreenRect {
@@ -100,17 +135,12 @@ function projectedRect(
 }
 
 /** Sets `out` to the world box of the node's own geometry, without its children; false when it draws none. */
-function ownBox(node: Object3D, out: Box3): boolean {
-  if (node instanceof SkinnedMesh || node instanceof InstancedMesh) {
+export function ownBox(node: Object3D, out: Box3): boolean {
+  if (isSkinnedMesh(node) || isInstancedMesh(node)) {
     if (node.boundingBox === null) node.computeBoundingBox();
     if (node.boundingBox === null) return false;
     out.copy(node.boundingBox);
-  } else if (
-    node instanceof Mesh ||
-    node instanceof Points ||
-    node instanceof Line ||
-    node instanceof Sprite
-  ) {
+  } else if (isMesh(node) || isPoints(node) || isLine(node) || isSprite(node)) {
     const geometry = node.geometry;
     if (geometry.boundingBox === null) geometry.computeBoundingBox();
     if (geometry.boundingBox === null) return false;
@@ -150,7 +180,7 @@ function captureMesh(mesh: Mesh): MeshRecord | undefined {
     mesh.material = clones;
     return { original: current, assigned: clones, entries };
   }
-  if (current instanceof Material) {
+  if (isMaterial(current)) {
     const entry = cloneOf(current);
     mesh.material = entry.clone;
     return { original: current, assigned: entry.clone, entries: [entry] };
@@ -169,16 +199,6 @@ function applyOpacity(record: MeshRecord, u: number): void {
   }
 }
 
-function restoreOpacity(record: MeshRecord): void {
-  for (const entry of record.entries) {
-    entry.clone.opacity = entry.baseOpacity;
-    if (entry.clone.transparent !== entry.baseTransparent) {
-      entry.clone.transparent = entry.baseTransparent;
-      entry.clone.needsUpdate = true;
-    }
-  }
-}
-
 /** Ends the writer's hide: puts back the `visible` it found, unless the page showed the object since. */
 function showAgain(object: Object3D, state: ObjectState): void {
   if (!state.hidden) return;
@@ -188,19 +208,17 @@ function showAgain(object: Object3D, state: ObjectState): void {
 
 /** A writer for Three.js `Object3D`s: offsets from captured rest, clones materials for opacity,
  * removes on detach, and calls `render()` once per dirty flush. */
-export function createThreeWriter(options: ThreeWriterOptions): Writer<Object3D> {
-  const customNames = options.custom === undefined ? [] : Object.keys(options.custom);
+export function createThreeWriter(options: ThreeWriterOptions): ThreeWriter {
+  const customs = new Map<string, ThreePropertyWriter>(
+    options.custom === undefined ? undefined : Object.entries(options.custom),
+  );
   const states = new WeakMap<Object3D, ObjectState>();
   const owners = new WeakMap<Mesh, ObjectState>();
   const scratchEuler = new Euler(0, 0, 0, EULER_ORDER_3D);
   const scratchQuat = new Quaternion();
   const written = options.view !== undefined ? new Set<Object3D>() : undefined;
-  // A read names an object `name#n` by its first write, as the DOM and canvas readers do.
-  const firstWrite = new WeakMap<Object3D, number>();
-  const cuts = new WeakMap<Object3D, number>();
-  const places = new Map<Object3D, Object3D>();
+  const tracker = createNodeTracker<Object3D, Object3D>();
   let unregister: (() => void) | undefined;
-  let writes = 0;
   let dirty = false;
   let disposed = false;
 
@@ -217,12 +235,12 @@ export function createThreeWriter(options: ThreeWriterOptions): Writer<Object3D>
       const lens = hasSize ? lensOf(view.camera) : undefined;
       for (const object of written) {
         if (object.name === "" || !wanted.has(object.name)) continue;
-        const key = `${object.name}#${firstWrite.get(object) ?? 0}`;
+        const key = `${object.name}#${tracker.labelOf(object) ?? 0}`;
         const state = states.get(object);
         const opacity = state?.opacity ?? 1;
         const pose = { ...state?.pose };
         const surface = view.canvas;
-        const cutCount = cuts.get(object) ?? 0;
+        const cutCount = tracker.cuts(object);
         if (!hasSize || lens === undefined) {
           out[key] = {
             x: 0,
@@ -288,7 +306,7 @@ export function createThreeWriter(options: ThreeWriterOptions): Writer<Object3D>
   const collectMeshes = (root: Object3D, out: Mesh[]): void => {
     const visit = (node: Object3D): void => {
       if (node !== root && states.has(node)) return;
-      if (node instanceof Mesh) out.push(node);
+      if (isMesh(node)) out.push(node);
       for (const child of node.children) visit(child);
     };
     visit(root);
@@ -317,17 +335,13 @@ export function createThreeWriter(options: ThreeWriterOptions): Writer<Object3D>
   return {
     write: (object: Object3D, pose: Pose) => {
       if (disposed) throw new Error("gerak: write after dispose");
-      const placeholder = places.get(object);
-      if (placeholder !== undefined) {
-        places.delete(object);
-        if (placeholder.parent !== null) {
-          const parent = placeholder.parent;
-          const index = parent.children.indexOf(placeholder);
-          placeholder.removeFromParent();
-          insertAt(parent, object, index);
-        }
+      const placeholder = tracker.take(object);
+      if (placeholder !== undefined && placeholder.parent !== null) {
+        const parent = placeholder.parent;
+        const index = parent.children.indexOf(placeholder);
+        placeholder.removeFromParent();
+        insertAt(parent, object, index);
       }
-      const { custom } = options;
       let state = states.get(object);
       if (state === undefined) {
         state = {
@@ -349,9 +363,14 @@ export function createThreeWriter(options: ThreeWriterOptions): Writer<Object3D>
       }
 
       state.pose = { ...pose };
-      if (customNames.some((name) => Object.hasOwn(pose, name))) {
-        pose = { ...pose };
-        for (const name of customNames) delete pose[name];
+      if (customs.size > 0) {
+        let stripped: Pose | undefined;
+        for (const name of customs.keys()) {
+          if (!Object.hasOwn(pose, name)) continue;
+          stripped ??= { ...pose };
+          delete stripped[name];
+        }
+        if (stripped !== undefined) pose = stripped;
       }
       state.shows = pose.opacity === undefined || pose.opacity > 0;
       const x = finiteOr(pose.x, 0);
@@ -359,9 +378,9 @@ export function createThreeWriter(options: ThreeWriterOptions): Writer<Object3D>
       const z = finiteOr(pose.z, 0);
       object.position.set(state.position.x + x, state.position.y + y, state.position.z + z);
 
-      const rx = radiansOf(pose.rotateX ?? 0);
-      const ry = radiansOf(pose.rotateY ?? 0);
-      const rz = radiansOf(pose.rotate ?? 0);
+      const rx = radiansOf(finiteOr(pose.rotateX, 0));
+      const ry = radiansOf(finiteOr(pose.rotateY, 0));
+      const rz = radiansOf(finiteOr(pose.rotate, 0));
       if (rx === 0 && ry === 0 && rz === 0) {
         object.quaternion.copy(state.quaternion);
       } else {
@@ -377,9 +396,9 @@ export function createThreeWriter(options: ThreeWriterOptions): Writer<Object3D>
       object.scale.set(state.scale.x * s * sx, state.scale.y * s * sy, state.scale.z * s * sz);
 
       const opacity = pose.opacity;
-      if (opacity !== undefined && Number.isFinite(opacity)) {
-        const u = clamp(opacity, 0, 1);
-        state.opacity = u;
+      const u = opacity !== undefined && Number.isFinite(opacity) ? clamp(opacity, 0, 1) : 1;
+      state.opacity = u;
+      if (u < 1) {
         const meshes: Mesh[] = [];
         collectMeshes(object, meshes);
         for (const mesh of meshes) {
@@ -397,66 +416,59 @@ export function createThreeWriter(options: ThreeWriterOptions): Writer<Object3D>
           }
           if (record !== undefined) applyOpacity(record, u);
         }
-        if (u === 0) {
-          if (!state.hidden) {
-            state.foundVisible = object.visible;
-            state.hidden = true;
-            object.visible = false;
-          }
-        } else showAgain(object, state);
       } else {
-        state.opacity = 1;
         for (const [mesh, record] of state.meshes) {
-          if (isReplaced(mesh, record)) {
-            release(mesh);
-          } else {
-            restoreOpacity(record);
-          }
+          if (isReplaced(mesh, record)) release(mesh);
+          else applyOpacity(record, 1);
         }
-        showAgain(object, state);
       }
+      if (u === 0) {
+        if (!state.hidden) {
+          state.foundVisible = object.visible;
+          state.hidden = true;
+          object.visible = false;
+        }
+      } else showAgain(object, state);
 
-      if (custom !== undefined) {
-        for (const name of customNames) {
-          const fn = custom[name];
-          if (fn === undefined) continue;
-          const value = state.pose[name];
-          const record = state.customs.get(name);
-          if (value === undefined) {
-            if (record !== undefined && record.carried) {
-              fn(object, record.first);
-              record.carried = false;
-              record.last = record.first;
-            }
-          } else if (Number.isFinite(value)) {
-            if (record === undefined) {
-              fn(object, value);
-              state.customs.set(name, { first: value, last: value, carried: true });
-            } else {
-              if (record.last !== value) fn(object, value);
-              record.carried = true;
-              record.last = value;
-            }
+      for (const [name, fn] of customs) {
+        const value = state.pose[name];
+        const record = state.customs.get(name);
+        if (value === undefined) {
+          if (record !== undefined && record.carried) {
+            fn(object, record.first);
+            record.carried = false;
+            record.last = record.first;
+            record.writer = fn;
+          }
+        } else if (Number.isFinite(value)) {
+          if (record === undefined) {
+            fn(object, value);
+            state.customs.set(name, { first: value, last: value, carried: true, writer: fn });
+          } else {
+            if (record.last !== value || record.writer !== fn) fn(object, value);
+            record.carried = true;
+            record.last = value;
+            record.writer = fn;
           }
         }
       }
 
       if (written !== undefined) {
         written.add(object);
-        if (!firstWrite.has(object)) firstWrite.set(object, (writes += 1));
+        tracker.label(object);
       }
       dirty = true;
     },
 
     cut: (object: Object3D) => {
       if (disposed) return;
-      cuts.set(object, (cuts.get(object) ?? 0) + 1);
+      tracker.cut(object);
     },
 
     detach: (object: Object3D, detachOptions) => {
       if (disposed) return;
       if (detachOptions?.keep) {
-        if (places.has(object)) return;
+        if (tracker.hasKept(object)) return;
         if (written !== undefined) written.delete(object);
         if (object.parent !== null) {
           const parent = object.parent;
@@ -464,16 +476,14 @@ export function createThreeWriter(options: ThreeWriterOptions): Writer<Object3D>
           object.removeFromParent();
           const placeholder = new Object3D();
           insertAt(parent, placeholder, index);
-          places.set(object, placeholder);
+          tracker.keep(object, placeholder);
         }
         dirty = true;
         return;
       }
-      const placeholder = places.get(object);
-      if (placeholder !== undefined) {
-        placeholder.removeFromParent();
-        places.delete(object);
-      }
+      const placeholder = tracker.take(object);
+      if (placeholder !== undefined) placeholder.removeFromParent();
+      tracker.forget(object);
       if (written !== undefined) written.delete(object);
       const state = states.get(object);
       if (state !== undefined) {
@@ -485,6 +495,15 @@ export function createThreeWriter(options: ThreeWriterOptions): Writer<Object3D>
       dirty = true;
     },
 
+    addCustom: (writers) => {
+      if (disposed) throw new Error("gerak: addCustom after dispose");
+      for (const name in writers) {
+        if (!Object.hasOwn(writers, name)) continue;
+        const writer = writers[name];
+        if (writer !== undefined) customs.set(name, writer);
+      }
+    },
+
     flush: () => {
       if (disposed || !dirty) return;
       dirty = false;
@@ -493,7 +512,7 @@ export function createThreeWriter(options: ThreeWriterOptions): Writer<Object3D>
 
     dispose: () => {
       if (disposed) return;
-      for (const [object, placeholder] of places) {
+      for (const [object, placeholder] of tracker.kept()) {
         placeholder.removeFromParent();
         const state = states.get(object);
         if (state !== undefined) {
@@ -502,7 +521,7 @@ export function createThreeWriter(options: ThreeWriterOptions): Writer<Object3D>
           states.delete(object);
         }
       }
-      places.clear();
+      tracker.clear();
       unregister?.();
       written?.clear();
       disposed = true;

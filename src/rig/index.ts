@@ -35,6 +35,26 @@ function clampUnit(n: number): number {
   return n < -1 ? -1 : n > 1 ? 1 : n;
 }
 
+function originOf(
+  driverPose: Pose,
+  parentPose: Pose | undefined,
+): { readonly x: number; readonly y: number; readonly deg: number } {
+  const source = parentPose ?? driverPose;
+  return { x: source.x ?? 0, y: source.y ?? 0, deg: source.rotate ?? 0 };
+}
+
+function targetOf(
+  targetPose: Pose | undefined,
+  targetPoint: { readonly x: number; readonly y: number } | undefined,
+): { readonly x: number; readonly y: number } {
+  const source = targetPose ?? targetPoint;
+  return { x: source?.x ?? 0, y: source?.y ?? 0 };
+}
+
+function jointPose(x: number, y: number, length: number, rad: number, rotate: number): Pose {
+  return { x: x + length * Math.cos(rad), y: y + length * Math.sin(rad), rotate };
+}
+
 /**
  * Builds a 2D joint chain of derived elements driven by `driver`, optionally solving two chained
  * joints with two-bone IK from rest each frame.
@@ -91,30 +111,24 @@ export function rig<N>(
       const l2 = lowerLength;
       const bend = ik.bend;
       elements[joint.name] = engine.derive(nodeOf(joint.name), inputs, (...poses: Pose[]): Pose => {
-        const driverPose = poses[0] ?? {};
-        const parentPose = parentEl !== undefined ? (poses[1] ?? {}) : undefined;
-        const targetPose =
-          targetEl !== undefined ? (poses[parentEl !== undefined ? 2 : 1] ?? {}) : undefined;
-        const sx = parentPose !== undefined ? (parentPose.x ?? 0) : (driverPose.x ?? 0);
-        const sy = parentPose !== undefined ? (parentPose.y ?? 0) : (driverPose.y ?? 0);
-        const parentDeg =
-          parentPose !== undefined ? (parentPose.rotate ?? 0) : (driverPose.rotate ?? 0);
-        const tx = targetPose !== undefined ? (targetPose.x ?? 0) : (targetPoint?.x ?? 0);
-        const ty = targetPose !== undefined ? (targetPose.y ?? 0) : (targetPoint?.y ?? 0);
-        const dx = tx - sx;
-        const dy = ty - sy;
+        const origin = originOf(
+          poses[0] ?? {},
+          parentEl !== undefined ? (poses[1] ?? {}) : undefined,
+        );
+        const target = targetOf(
+          targetEl !== undefined ? (poses[parentEl !== undefined ? 2 : 1] ?? {}) : undefined,
+          targetPoint,
+        );
+        const dx = target.x - origin.x;
+        const dy = target.y - origin.y;
         const d = Math.hypot(dx, dy);
-        const base = d === 0 ? (parentDeg + joint.rest) * DEG_TO_RAD : Math.atan2(dy, dx);
+        const base = d === 0 ? (origin.deg + joint.rest) * DEG_TO_RAD : Math.atan2(dy, dx);
         let theta = base;
         if (Math.abs(l1 - l2) < d && d < l1 + l2) {
           const a = Math.acos(clampUnit((l1 * l1 + d * d - l2 * l2) / (2 * l1 * d)));
           theta = bend === "cw" ? base - a : base + a;
         }
-        return {
-          x: sx + l1 * Math.cos(theta),
-          y: sy + l1 * Math.sin(theta),
-          rotate: theta * RAD_TO_DEG,
-        };
+        return jointPose(origin.x, origin.y, l1, theta, theta * RAD_TO_DEG);
       });
     } else if (ik !== undefined && joint.name === ik.lower && parentEl !== undefined) {
       const inputs: Element<N>[] =
@@ -123,45 +137,30 @@ export function rig<N>(
       const l2 = lowerLength;
       elements[joint.name] = engine.derive(nodeOf(joint.name), inputs, (...poses: Pose[]): Pose => {
         const upperPose = poses[1] ?? {};
-        const targetPose = targetEl !== undefined ? (poses[2] ?? {}) : undefined;
+        const target = targetOf(targetEl !== undefined ? (poses[2] ?? {}) : undefined, targetPoint);
         const ex = upperPose.x ?? 0;
         const ey = upperPose.y ?? 0;
         const upperRad = (upperPose.rotate ?? 0) * DEG_TO_RAD;
         const sx = ex - l1 * Math.cos(upperRad);
         const sy = ey - l1 * Math.sin(upperRad);
-        const tx = targetPose !== undefined ? (targetPose.x ?? 0) : (targetPoint?.x ?? 0);
-        const ty = targetPose !== undefined ? (targetPose.y ?? 0) : (targetPoint?.y ?? 0);
-        const dx = tx - sx;
-        const dy = ty - sy;
+        const dx = target.x - sx;
+        const dy = target.y - sy;
         const d = Math.hypot(dx, dy);
-        let theta: number;
-        if (Math.abs(l1 - l2) < d && d < l1 + l2) {
-          theta = Math.atan2(ty - ey, tx - ex);
-        } else {
-          theta = d === 0 ? upperRad : Math.atan2(dy, dx);
-        }
-        return {
-          x: ex + l2 * Math.cos(theta),
-          y: ey + l2 * Math.sin(theta),
-          rotate: theta * RAD_TO_DEG,
-        };
+        const theta =
+          Math.abs(l1 - l2) < d && d < l1 + l2
+            ? Math.atan2(target.y - ey, target.x - ex)
+            : d === 0
+              ? upperRad
+              : Math.atan2(dy, dx);
+        return jointPose(ex, ey, l2, theta, theta * RAD_TO_DEG);
       });
     } else {
       const inputs: Element<N>[] = parentEl === undefined ? [driver] : [driver, parentEl];
       elements[joint.name] = engine.derive(nodeOf(joint.name), inputs, (...poses: Pose[]): Pose => {
         const driverPose = poses[0] ?? {};
-        const parentPose = parentEl !== undefined ? (poses[1] ?? {}) : undefined;
-        const sx = parentPose !== undefined ? (parentPose.x ?? 0) : (driverPose.x ?? 0);
-        const sy = parentPose !== undefined ? (parentPose.y ?? 0) : (driverPose.y ?? 0);
-        const parentDeg =
-          parentPose !== undefined ? (parentPose.rotate ?? 0) : (driverPose.rotate ?? 0);
-        const deg = parentDeg + joint.rest + (driverPose[joint.name] ?? 0);
-        const rad = deg * DEG_TO_RAD;
-        return {
-          x: sx + joint.length * Math.cos(rad),
-          y: sy + joint.length * Math.sin(rad),
-          rotate: deg,
-        };
+        const origin = originOf(driverPose, parentEl !== undefined ? (poses[1] ?? {}) : undefined);
+        const deg = origin.deg + joint.rest + (driverPose[joint.name] ?? 0);
+        return jointPose(origin.x, origin.y, joint.length, deg * DEG_TO_RAD, deg);
       });
     }
   }

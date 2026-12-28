@@ -1,5 +1,6 @@
 import { HIDDEN_OPACITY } from "../core/reader.ts";
 import { registerReader, type Pose, type ReaderEntry, type Writer } from "../core/index.ts";
+import { createNodeTracker, finiteOr } from "../core/writer-state.ts";
 import { clamp } from "../moves/math/numbers.ts";
 
 export interface CanvasWriterOptions<N extends object> {
@@ -37,10 +38,6 @@ export function turnedSize(
   return { width: width * cos + height * sin, height: width * sin + height * cos };
 }
 
-function finiteOr(value: number | undefined, fallback: number): number {
-  return value !== undefined && Number.isFinite(value) ? value : fallback;
-}
-
 /** A 2D canvas writer: stores poses, draws in z then first-write order on dirty flush or redraw,
  * scales by the canvas buffer-to-CSS ratio, and forgets detached nodes. */
 export function createCanvasWriter<N extends object>(
@@ -51,9 +48,7 @@ export function createCanvasWriter<N extends object>(
   if (context === null) throw new TypeError("canvas has no 2D context");
 
   const entries = new Map<N, Entry<N>>();
-  const kept = new Map<N, number>();
-  let cuts = new WeakMap<N, number>();
-  let nextOrder = 0;
+  const tracker = createNodeTracker<N, number>();
   let dirty = false;
   let disposed = false;
   /** The canvas's CSS width as last measured; undefined until the first drawing. */
@@ -79,7 +74,7 @@ export function createCanvasWriter<N extends object>(
       hidden: !shown || opacity < HIDDEN_OPACITY,
       pose: { ...pose },
       surface: canvas,
-      cuts: cuts.get(entry.node) ?? 0,
+      cuts: tracker.cuts(entry.node),
     };
   };
   const canvasShown = (rect: DOMRect): boolean =>
@@ -115,9 +110,20 @@ export function createCanvasWriter<N extends object>(
     const ratio = cssWidth === 0 ? 1 : canvas.width / cssWidth;
     context.setTransform(ratio, 0, 0, ratio, 0, 0);
 
-    const ordered = [...entries.values()].sort(
-      (a, b) => finiteOr(a.pose.z, 0) - finiteOr(b.pose.z, 0) || a.order - b.order,
-    );
+    let needsSort = false;
+    let lastOrder = -1;
+    for (const entry of entries.values()) {
+      if (finiteOr(entry.pose.z, 0) !== 0 || entry.order < lastOrder) {
+        needsSort = true;
+        break;
+      }
+      lastOrder = entry.order;
+    }
+    const ordered = needsSort
+      ? [...entries.values()].sort(
+          (a, b) => finiteOr(a.pose.z, 0) - finiteOr(b.pose.z, 0) || a.order - b.order,
+        )
+      : entries.values();
     for (const { node, pose } of ordered) {
       const opacity = clamp(finiteOr(pose.opacity, 1), 0, 1);
       if (opacity === 0) continue;
@@ -157,21 +163,15 @@ export function createCanvasWriter<N extends object>(
       if (existing !== undefined) {
         existing.pose = { ...pose };
       } else {
-        const savedOrder = kept.get(node);
-        if (savedOrder !== undefined) {
-          kept.delete(node);
-          entries.set(node, { node, pose: { ...pose }, order: savedOrder });
-        } else {
-          entries.set(node, { node, pose: { ...pose }, order: nextOrder });
-          nextOrder += 1;
-        }
+        const order = tracker.take(node) ?? tracker.label(node);
+        entries.set(node, { node, pose: { ...pose }, order });
       }
       dirty = true;
     },
 
     cut: (node) => {
       if (disposed) return;
-      cuts.set(node, (cuts.get(node) ?? 0) + 1);
+      tracker.cut(node);
     },
 
     detach: (node, detachOptions) => {
@@ -180,12 +180,12 @@ export function createCanvasWriter<N extends object>(
         const existing = entries.get(node);
         if (existing !== undefined) {
           entries.delete(node);
-          kept.set(node, existing.order);
+          tracker.keep(node, existing.order);
           dirty = true;
         }
         return;
       }
-      kept.delete(node);
+      tracker.forget(node);
       if (entries.delete(node)) dirty = true;
     },
 
@@ -203,10 +203,9 @@ export function createCanvasWriter<N extends object>(
     dispose: () => {
       if (disposed) return;
       entries.clear();
-      kept.clear();
+      tracker.clear();
       unregister();
       observer.disconnect();
-      cuts = new WeakMap();
       disposed = true;
     },
   };

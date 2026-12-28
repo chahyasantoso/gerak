@@ -107,3 +107,4 @@ Once that is clean, `npx gerak check . index.html page.json --sheet sheet.png`, 
 ```
 
 A second thing that moves is a second element in the same module, with inputs of its own. Never a second engine.
+For a code-split page that loads later writers after first paint, `createWriterRouter` attaches them to the same engine.

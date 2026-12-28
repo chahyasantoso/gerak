@@ -125,6 +125,7 @@ describe("E46: check and replay follow Three.js objects", () => {
       });
       expect(result).not.toBeNull();
       if (result === null) return;
+      expect(result.expKey).toBe("cube#0");
       expect(result.keys).toEqual([result.expKey]);
       expect(typeof result.gotX).toBe("number");
       expect(typeof result.gotY).toBe("number");

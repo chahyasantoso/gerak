@@ -19,7 +19,7 @@ what to do with its report.
 | A page that must work at phone width too | the same with `--sizes 1280x800,390x844` | Checking a page |
 | A page for the public, once it is wired | the same with `--reduced`: the page as a visitor sees it who asked for less motion | Reduced motion |
 | A reel or video | `npx gerak render . index.html --ms <n> --verify --sheet sheet.png` | Checking a page (A reel) |
-| A page that feels slow on a computer | `--real --diagnostics` on the page check, for frame cost per span of the scroll | Checking a page |
+| A page that feels slow on a computer | `--real --diagnostics` on the page check, for frame cost per span of the scroll and startup boot metrics (long tasks, initial transfer, LCP, non-composited animations) | Checking a page |
 | A page that feels slow on a phone | no check can say: `createFrameRecorder`, on the phone itself | On a phone |
 
 `replay` compares 60 and 30 fps on the page. The motion check already compares them on the module, so run `replay`

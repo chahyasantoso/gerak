@@ -25,9 +25,10 @@ import {
   type Viewport,
   type Visitor,
 } from "./page.ts";
+import type { BootDiagnostics } from "./boot.ts";
 import { coverageOf } from "./coverage.ts";
 import { drawnDiffersIn } from "./drawn.ts";
-import { findingOf, rounded, type Finding, type Pass } from "./finding.ts";
+import { findingOf, isRecord, rounded, type Finding, type Pass } from "./finding.ts";
 import { spanCosts, type SpanCost } from "./frames.ts";
 import { heldOverTextIn } from "./held.ts";
 import { jumpsIn } from "./jumps.ts";
@@ -38,8 +39,15 @@ import { StallError } from "./stall.ts";
 import type { Pose } from "../core/types.ts";
 import type { Browser } from "playwright-core";
 
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === "object" && value !== null;
+async function writeSheet(
+  browser: Browser,
+  path: string,
+  tiles: Parameters<typeof contactSheet>[1],
+  deterministic = false,
+): Promise<void> {
+  const sheetPng = await contactSheet(browser, tiles, deterministic);
+  await mkdir(dirname(path), { recursive: true });
+  await writeFile(path, sheetPng);
 }
 
 function optionalNumber(value: unknown, field: string): number | undefined {
@@ -245,6 +253,14 @@ export function parseScript(text: string): Script {
   return script;
 }
 
+export type {
+  BootDiagnostics,
+  BootLcp,
+  BootLongTasks,
+  BootNonComposited,
+  BootResource,
+  BootTransfer,
+} from "./boot.ts";
 export type { Finding, Pass } from "./finding.ts";
 
 export interface PassDiagnostics {
@@ -252,6 +268,8 @@ export interface PassDiagnostics {
   readonly idleFrames?: number;
   /** Frame time per span of the scroll; the real-time session only. */
   readonly spans?: readonly SpanCost[];
+  /** Startup metrics read before the first burst; the real-time session only. */
+  readonly boot?: BootDiagnostics;
 }
 
 export interface CheckReport {
@@ -279,7 +297,7 @@ export interface CheckOptions {
   readonly sheet?: string;
   /** Adds a real-time session with the overlapping timing; its findings go to `info`. */
   readonly real?: boolean;
-  /** Adds frame counts and `idleFrames` per pass, and with `real` its frame time per span. */
+  /** Adds frame counts and `idleFrames` per pass, and with `real` boot metrics and frame time per span. */
   readonly diagnostics?: boolean;
   /** Opens the page as a visitor who asked for reduced motion, and finds what still moves by itself. */
   readonly reduced?: boolean;
@@ -365,8 +383,9 @@ export async function checkPage(
         options,
       );
       if (options?.sheet !== undefined && shots.length > 0) {
-        const sheetPng = await contactSheet(
+        await writeSheet(
           browser,
+          options.sheet,
           shots.map((shot) => ({
             label: shot.label,
             png: shot.png,
@@ -374,8 +393,6 @@ export async function checkPage(
             height: size.height,
           })),
         );
-        await mkdir(dirname(options.sheet), { recursive: true });
-        await writeFile(options.sheet, sheetPng);
         return { ...report, sheet: options.sheet };
       }
       return report;
@@ -476,7 +493,9 @@ async function playCheck(
   let realStopped: string | undefined;
   if (options?.real === true)
     try {
-      real = await realSession(browser, url, script, false, visitor);
+      real = await realSession(browser, url, script, visitor, {
+        boot: options?.diagnostics === true,
+      });
     } catch (error) {
       realStopped = `the real session stopped: ${error instanceof Error ? error.message : String(error)}`;
     }
@@ -545,7 +564,11 @@ async function playCheck(
     const diagnostics: Partial<Record<Pass, PassDiagnostics>> = {};
     for (const { pass, session } of played) diagnostics[pass] = diagnosticsOf(session);
     if (real !== undefined)
-      diagnostics.real = { ...diagnosticsOf(real), spans: spanCosts(real.frames, real.spanBoxes) };
+      diagnostics.real = {
+        ...diagnosticsOf(real),
+        spans: spanCosts(real.frames, real.spanBoxes),
+        ...(real.boot === undefined ? {} : { boot: real.boot }),
+      };
     report.diagnostics = diagnostics;
   }
   return { report, shots: overlapping.shots ?? [] };
@@ -589,9 +612,7 @@ export async function checkPageSizes(
         }
       }
       if (options?.sheet !== undefined && tiles.length > 0) {
-        const sheetPng = await contactSheet(browser, tiles);
-        await mkdir(dirname(options.sheet), { recursive: true });
-        await writeFile(options.sheet, sheetPng);
+        await writeSheet(browser, options.sheet, tiles);
         return { clean, sizes: results, sheet: options.sheet };
       }
       return { clean, sizes: results };
@@ -847,8 +868,9 @@ export async function renderPage(
         },
       );
       if (options.sheet !== undefined && picked.length > 0) {
-        const sheetPng = await contactSheet(
+        await writeSheet(
           browser,
+          options.sheet,
           picked.map((tile) => ({
             label: `frame-${String(tile.index).padStart(5, "0")} · ${tile.ms} ms`,
             png: tile.png,
@@ -857,8 +879,6 @@ export async function renderPage(
           })),
           true,
         );
-        await mkdir(dirname(options.sheet), { recursive: true });
-        await writeFile(options.sheet, sheetPng);
       }
       const pageErrors = [...first.errors];
       const verifyDifferences: string[] = [];

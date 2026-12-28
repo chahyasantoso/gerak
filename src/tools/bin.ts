@@ -26,7 +26,7 @@ const USAGE = `usage: gerak <render | replay | check | docs | skills>
   gerak check <folder> <page> <script.json> [--sizes WxH,WxH] [--sheet sheet.png] [--real] [--diagnostics] [--reduced]
       play on virtual time, overlapping and (when a step waits) slow; report jumps
       --real adds a real-time session reported as info; --diagnostics adds frame counts,
-      and with --real the real frame time per span of the scroll (tenths, or the script's spans)
+      and with --real the startup boot metrics (boot) and real frame time per span of the scroll (tenths, or the script's spans)
       --reduced opens it for a visitor who asked for reduced motion and names what still moves by itself
   gerak replay <folder> <page> <script.json> [--sizes WxH,WxH]   play on virtual time at 60 and 30 fps; compare
   gerak render <folder> <page> --ms <n> [--fps 30] [--out frames] [--size 1280x720] [--verify] [--loop] [--sheet sheet.png] [--stall ms]

@@ -296,6 +296,40 @@ function keptSteps(
   return { steps: kept, times };
 }
 
+interface JumpTally {
+  count: number;
+  largest: number;
+  firstTime: number;
+}
+
+function tallyJumps(
+  tally: JumpTally,
+  steps: readonly JumpStep[],
+  times: readonly number[],
+  leaps: readonly Leap[],
+): void {
+  for (const k of jumpsIn(steps)) {
+    const step = steps[k];
+    const time = times[k];
+    if (step === undefined || time === undefined || leapt(leaps, time)) continue;
+    if (tally.count === 0) tally.firstTime = time;
+    tally.count += 1;
+    if (step.size > tally.largest) tally.largest = step.size;
+  }
+}
+
+function formatJump(
+  name: string,
+  group: string,
+  tally: JumpTally,
+  passName: string,
+  gridLabel?: string,
+): string {
+  const timesWord = tally.count === 1 ? "time" : "times";
+  const grid = gridLabel === undefined ? "" : ` on the ${gridLabel} fps grid`;
+  return `${name} ${group} jumps ${tally.count} ${timesWord}, the largest ${formatNumber(tally.largest)}, the first at ${Math.round(tally.firstTime)} ms, ${passName} pass${grid}`;
+}
+
 export function collectJumps(
   pass: PassResult,
   passName: string,
@@ -347,9 +381,7 @@ export function collectJumps(
     for (const group of groups) {
       const rawLimit = elementLimits?.[group];
       const limit = typeof rawLimit === "number" ? rawLimit : undefined;
-      let count = 0;
-      let largest = 0;
-      let firstTime = 0;
+      const tally: JumpTally = { count: 0, largest: 0, firstTime: 0 };
 
       for (const run of runs) {
         const { steps, times } = keptSteps(
@@ -361,22 +393,10 @@ export function collectJumps(
           run.times,
           dropped,
         );
-        const indices = jumpsIn(steps);
-        for (const k of indices) {
-          const step = steps[k];
-          const time = times[k];
-          if (step === undefined || time === undefined || leapt(pass.leaps, time)) continue;
-          if (count === 0) firstTime = time;
-          count += 1;
-          if (step.size > largest) largest = step.size;
-        }
+        tallyJumps(tally, steps, times, pass.leaps);
       }
 
-      if (count > 0) {
-        findings.push(
-          `${name} ${group} jumps ${count} ${count === 1 ? "time" : "times"}, the largest ${formatNumber(largest)}, the first at ${Math.round(firstTime)} ms, ${passName} pass`,
-        );
-      }
+      if (tally.count > 0) findings.push(formatJump(name, group, tally, passName));
     }
 
     if (steppedByKey.size > 0) {
@@ -403,12 +423,8 @@ export function collectJumps(
         const gridLabel = fpsList.join("/");
         const rawLimit = elementLimits?.[groupStr];
         const limit = typeof rawLimit === "number" ? rawLimit : undefined;
-        let gridCount = 0;
-        let gridLargest = 0;
-        let gridFirstTime = 0;
-        let otherCount = 0;
-        let otherLargest = 0;
-        let otherFirstTime = 0;
+        const gridTally: JumpTally = { count: 0, largest: 0, firstTime: 0 };
+        const otherTally: JumpTally = { count: 0, largest: 0, firstTime: 0 };
 
         for (const run of runs) {
           const distance = (a: Pose, b: Pose) => steppedGroupDistance(group, keys, a, b);
@@ -437,34 +453,13 @@ export function collectJumps(
             }
           }
 
-          for (const k of jumpsIn(gridSteps)) {
-            const step = gridSteps[k];
-            const time = gridTimes[k];
-            if (step === undefined || time === undefined || leapt(pass.leaps, time)) continue;
-            if (gridCount === 0) gridFirstTime = time;
-            gridCount += 1;
-            if (step.size > gridLargest) gridLargest = step.size;
-          }
-          for (const k of jumpsIn(otherSteps)) {
-            const step = otherSteps[k];
-            const time = otherTimes[k];
-            if (step === undefined || time === undefined || leapt(pass.leaps, time)) continue;
-            if (otherCount === 0) otherFirstTime = time;
-            otherCount += 1;
-            if (step.size > otherLargest) otherLargest = step.size;
-          }
+          tallyJumps(gridTally, gridSteps, gridTimes, pass.leaps);
+          tallyJumps(otherTally, otherSteps, otherTimes, pass.leaps);
         }
 
-        if (gridCount > 0) {
-          findings.push(
-            `${name} ${groupStr} jumps ${gridCount} ${gridCount === 1 ? "time" : "times"}, the largest ${formatNumber(gridLargest)}, the first at ${Math.round(gridFirstTime)} ms, ${passName} pass on the ${gridLabel} fps grid`,
-          );
-        }
-        if (otherCount > 0) {
-          findings.push(
-            `${name} ${groupStr} jumps ${otherCount} ${otherCount === 1 ? "time" : "times"}, the largest ${formatNumber(otherLargest)}, the first at ${Math.round(otherFirstTime)} ms, ${passName} pass`,
-          );
-        }
+        if (gridTally.count > 0)
+          findings.push(formatJump(name, groupStr, gridTally, passName, gridLabel));
+        if (otherTally.count > 0) findings.push(formatJump(name, groupStr, otherTally, passName));
       }
     }
   }

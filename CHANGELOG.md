@@ -6,6 +6,47 @@ the details. How to use anything named here: `npx gerak docs <name>`.
 
 **Change your code** marks an update that can break or alter a page that already works.
 
+## 28 December 2026: faster first paint, late writers and leaner internals
+
+Everything here came with [#56](https://github.com/chahyasantoso/gerak/pull/56).
+
+**New**
+
+- `createWriterRouter()` from `gerak/dom` (and `gerak/browser`) lets code-split pages attach later writers to the same
+  engine as chunks load, remove routes without disposing writers, and flush or dispose each distinct writer once.
+- `writer.addCustom(writers)` on DOM and Three.js writers registers or replaces custom pose keys after creation.
+- `gerak check --real --diagnostics` now reports startup boot metrics in `diagnostics.real.boot` (long tasks, initial
+  transfer bytes and largest requests, LCP, and non-composited initial animations), info-only before burst 0.
+- The `gerak` skill references (`phone.md`, `3d.md`, `start.md`) now cover two-stage boot, WebGL boot budgets, per-act
+  asset warming, and the `writer.drawing(node, "none")` network-fetch caveat; `gerak-check` covers startup boot metrics
+  under `--real --diagnostics`.
+
+**Better**
+
+- `createThreeWriter` identifies Three.js object and material classes through prototype flags instead of runtime
+  `instanceof` checks, so unused Three.js classes tree-shake out of consumer bundles.
+- `createThreeWriter` leaves shared mesh materials uncloned while `opacity` stays at `1`, cloning only once opacity
+  drops below `1` and keeping that single clone without re-cloning on later returns to `1`.
+- `createDomWriter` does one pass per write and skips writing `style.transform` when unchanged, `scrollValue` resolves
+  axis helpers once instead of per scroll event, and `createCanvasWriter` skips sorting when nothing has a non-zero `z`
+  and order is intact.
+- DOM, canvas and Three.js writers share one tracker for labels, cuts and kept placeholders, and the check tools share
+  one record guard, draw-and-read path, contact-sheet writer and jump formatter.
+
+**Fixed**
+
+- When a page's `ready()` promises time out, the error now names the configured timeout duration instead of always
+  saying 15 s.
+- Non-finite rotations (`rotate`, `rotateX`, `rotateY`) in `createThreeWriter` are ignored instead of passing `NaN`
+  through.
+
+**Change your code**
+
+- The Three.js reader now numbers repeated object names from `0` (`name#0`) instead of `1`, matching DOM and canvas,
+  and assigns a fresh index when a plain-detached object is written again.
+- Code that relied on `createThreeWriter` cloning materials at `opacity: 1` now shares the original material until
+  effective opacity drops below `1`; updating a template material while an object stays opaque now updates the live mesh.
+
 ## 24 December 2026: hands, reduced motion, phones and big pages
 
 Everything here came with [#55](https://github.com/chahyasantoso/gerak/pull/55). No page has to change for it.

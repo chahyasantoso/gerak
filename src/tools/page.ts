@@ -1,7 +1,8 @@
 import { readdirSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
-import type { Centred } from "./finding.ts";
+import { BOOT_OBSERVER, toBootDiagnostics, type BootDiagnostics } from "./boot.ts";
+import { isRecord, type Centred } from "./finding.ts";
 import type { SpanBox } from "./frames.ts";
 import { jumpsIn, type JumpStep } from "./jumps.ts";
 import type { Browser, CDPSession, Page } from "playwright-core";
@@ -162,6 +163,8 @@ export interface Session {
   readonly renderer?: string;
   /** The page box of each `spans` selector's first match, read at the end; real sessions read it. */
   readonly spanBoxes?: readonly SpanBox[];
+  /** Startup metrics read right after load completion when requested on a real session. */
+  readonly boot?: BootDiagnostics;
 }
 
 const WEBGL_ARGS = [
@@ -552,10 +555,6 @@ export function followOf(script: Script): readonly string[] {
   return [...new Set([...(script.follow ?? []), ...(script.three ?? [])])];
 }
 
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === "object" && value !== null;
-}
-
 function toSeen(value: unknown): Seen {
   const seen: Seen = {};
   if (!isRecord(value)) return seen;
@@ -822,6 +821,7 @@ async function open(
   { viewport = DEFAULT_VIEWPORT, reduced = false }: Visitor,
   script: Script,
   pass: string,
+  boot = false,
 ): Promise<[Page, string[], Guard]> {
   const visitor = {
     viewport,
@@ -838,6 +838,7 @@ async function open(
   page.on("pageerror", (error) => errors.push(String(error)));
   try {
     if (virtual) await page.addInitScript(VIRTUAL_TIME);
+    if (boot) await page.addInitScript(BOOT_OBSERVER);
     await page.addInitScript(READ);
     await loaded(page, guard, url, errors);
   } catch (error) {
@@ -852,6 +853,11 @@ const NAVIGATION_MS = 30_000;
 
 /** ms a page gets to be ready by itself, before its loading screen is drawn. */
 const LOADS_WITHIN = 500;
+
+/** Formats a timeout duration in whole seconds when exact, otherwise in milliseconds. */
+export function formatTimeout(ms: number): string {
+  return ms >= 1000 && ms % 1000 === 0 ? `${ms / 1000} s` : `${ms} ms`;
+}
 
 /** Opens the page and waits until network, fonts, and window.__gerakReady promises settle. A page that is slower gets
  * frames meanwhile, for a loading screen that must play to its end; the tool's time 0 comes after them. */
@@ -915,7 +921,7 @@ async function loaded(
   );
   if (result.timedOut) {
     throw new Error(
-      "gerak: the page's ready() promises did not settle in 15 s, though its requestAnimationFrame callbacks ran meanwhile",
+      `gerak: the page's ready() promises did not settle in ${formatTimeout(readyTimeoutMs)}, though its requestAnimationFrame callbacks ran meanwhile`,
     );
   }
   for (const failure of result.failures) if (!errors.includes(failure)) errors.push(failure);
@@ -1065,19 +1071,27 @@ function slowWait(step: Step, settle: number): number {
   return waitsInSlow(step) ? settle : step.after;
 }
 
-/** Plays the script in real time, reading the followed elements on every animation frame; `slow`
- * spaces every step by the settle time, so nothing overlaps. */
+/** Plays the script in real time, reading the followed elements on every animation frame. */
 export async function realSession(
   browser: Browser,
   url: string,
   script: Script,
-  slow: boolean,
   visitor: Visitor = {},
+  options: { readonly boot?: boolean } = {},
 ): Promise<Session> {
-  const [page, errors, guard] = await open(browser, url, false, visitor, script, "real");
+  const [page, errors, guard] = await open(
+    browser,
+    url,
+    false,
+    visitor,
+    script,
+    "real",
+    options.boot === true,
+  );
   const frames: Frame[] = [];
   const settled: Seen[] = [];
   let playing = 0;
+  let boot: BootDiagnostics | undefined;
   /** Takes the frames the page has kept since the last time, so a tab that crashes loses only those after it. */
   const take = async (): Promise<void> => {
     const kept: unknown = await guard.call(() =>
@@ -1089,6 +1103,9 @@ export async function realSession(
     frames.push(...toFrames(kept));
   };
   try {
+    if (options.boot === true) {
+      boot = toBootDiagnostics(await guard.call(() => callPage(page, "__gerakReadBoot", [])));
+    }
     const began = Date.now();
     await guard.call(() =>
       callPage(page, "__gerakFollow", [
@@ -1104,7 +1121,7 @@ export async function realSession(
     for (const [burst, steps] of script.bursts.entries()) {
       playing = burst;
       for (const [index, step] of steps.entries()) {
-        await page.waitForTimeout(slow ? slowWait(step, settle) : step.after);
+        await page.waitForTimeout(step.after);
         guard.mark({ burst, step: index, kind: step.kind, time: Date.now() - began });
         switch (step.kind) {
           case "click": {
@@ -1164,8 +1181,15 @@ export async function realSession(
       }, settleStart),
     );
     await take();
+    const base = {
+      frames,
+      settled,
+      errors,
+      idleFrames,
+      ...(boot === undefined ? {} : { boot }),
+    };
     const spans = script.spans;
-    if (spans === undefined) return { frames, settled, errors, idleFrames };
+    if (spans === undefined) return base;
     const boxes = await guard.call(() =>
       page.evaluate((selectors) => {
         return selectors.map((selector) => {
@@ -1180,14 +1204,14 @@ export async function realSession(
       const box = boxes[i];
       return box === null || box === undefined ? { span } : { span, box };
     });
-    return { frames, settled, errors, idleFrames, spanBoxes };
+    return { ...base, spanBoxes };
   } catch (error) {
     if (frames.length === 0) throw error;
     const reason = error instanceof Error ? error.message : String(error);
     errors.push(
       `the session stopped in burst ${playing} (${reason}); its ${frames.length} frames before that are kept`,
     );
-    return { frames, settled, errors };
+    return { frames, settled, errors, ...(boot === undefined ? {} : { boot }) };
   } finally {
     await guard.close();
   }
@@ -1224,22 +1248,16 @@ export async function virtualSession(
     const frameStep = 1000 / fps;
     let drawn = 0;
     let position: Position = {};
-    const drawUntil = async (time: number): Promise<void> => {
-      let end = drawn;
-      while ((end + 1) * frameStep <= time + 1e-6) end += 1;
-      if (end <= drawn) return;
-      const start = drawn + 1;
-      drawn = end;
-      guard.mark({ ...position, time: start * frameStep });
+    const drawTimes = async (times: readonly number[], driven = false): Promise<Frame[]> => {
+      if (times.length === 0) return [];
       const raw: unknown = await guard.call(() =>
         page.evaluate(
-          ({ start, end, frameStep, track, name, leaving, follow }) => {
+          ({ times, track, name, leaving, follow }) => {
             const timeFn: unknown = Reflect.get(window, "__gerakTime");
             const readFn: unknown = Reflect.get(window, "__gerakReadCheck");
             if (typeof timeFn !== "function" || typeof readFn !== "function") return [];
             const batch: { t: number; seen: unknown; scrollY: number; scrollX: number }[] = [];
-            for (let i = start; i <= end; i += 1) {
-              const t = i * frameStep;
+            for (const t of times) {
               Reflect.apply(timeFn, window, [t, true]);
               batch.push({
                 t,
@@ -1251,9 +1269,7 @@ export async function virtualSession(
             return batch;
           },
           {
-            start,
-            end,
-            frameStep,
+            times,
             track: script.track,
             name: script.name,
             leaving: script.leaving,
@@ -1261,7 +1277,19 @@ export async function virtualSession(
           },
         ),
       );
-      frames.push(...toDrawnFrames(raw));
+      const batch = toDrawnFrames(raw);
+      return driven ? batch.map((frame) => ({ ...frame, driven: true })) : batch;
+    };
+    const drawUntil = async (time: number): Promise<void> => {
+      let end = drawn;
+      while ((end + 1) * frameStep <= time + 1e-6) end += 1;
+      if (end <= drawn) return;
+      const start = drawn + 1;
+      drawn = end;
+      guard.mark({ ...position, time: start * frameStep });
+      const times: number[] = [];
+      for (let i = start; i <= end; i += 1) times.push(i * frameStep);
+      frames.push(...(await drawTimes(times)));
     };
     /** Sets the page's time, never to before the last frame, whose own time may be a rounding later. */
     const setTime = (time: number): Promise<unknown> =>
@@ -1277,51 +1305,12 @@ export async function virtualSession(
         const t = drawn * frameStep;
         guard.mark({ ...position, time: t });
         await guard.call(() => input(Math.min(1, Math.max(0, (t - from) / ms)), t));
-        frames.push(...(await drawOne(t)));
+        frames.push(...(await drawTimes([t], true)));
       }
-    };
-    /** Draws one frame while the script acts on the page. */
-    const drawOne = async (t: number): Promise<Frame[]> => {
-      const raw: unknown = await guard.call(() =>
-        page.evaluate(
-          ({ t, track, name, leaving, follow }) => {
-            const timeFn: unknown = Reflect.get(window, "__gerakTime");
-            const readFn: unknown = Reflect.get(window, "__gerakReadCheck");
-            if (typeof timeFn !== "function" || typeof readFn !== "function") return [];
-            Reflect.apply(timeFn, window, [t, true]);
-            const seen: unknown = Reflect.apply(readFn, window, [track, name, leaving, follow]);
-            return [{ t, seen, scrollY: window.scrollY, scrollX: window.scrollX }];
-          },
-          {
-            t,
-            track: script.track,
-            name: script.name,
-            leaving: script.leaving,
-            follow: followOf(script),
-          },
-        ),
-      );
-      return toDrawnFrames(raw).map((frame) => ({ ...frame, driven: true }));
     };
     // Frame 0 is drawn and read before any step, so a step at time 0 is seen moving.
     guard.mark({ time: 0 });
-    await guard.call(() => callPage(page, "__gerakTime", [0, true]));
-    frames.push(
-      ...toDrawnFrames([
-        {
-          t: 0,
-          seen: await guard.call(() =>
-            callPage(page, "__gerakReadCheck", [
-              script.track,
-              script.name,
-              script.leaving,
-              followOf(script),
-            ]),
-          ),
-          scrollY: await guard.call(() => page.evaluate(() => window.scrollY)),
-        },
-      ]),
-    );
+    frames.push(...(await drawTimes([0])));
     const settle = script.settle ?? DEFAULTS.settle;
     let at = 0;
     for (const [burst, steps] of script.bursts.entries()) {

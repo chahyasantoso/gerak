@@ -66,4 +66,16 @@ describe("cssTransform", () => {
       .join(" ");
     expect(cssTransform({ rotateY: 30, rotateX: 20, rotate: 10 })).toBe(expected);
   });
+
+  it("E129: handles empty poses and single-part combinations without extra spaces", () => {
+    expect(cssTransform({})).toBe("");
+    expect(cssTransform({ x: 5 })).toBe("translate(5px, 0px)");
+    expect(cssTransform({ scale: 1.5 })).toBe("scale(1.5)");
+    expect(cssTransform({ scaleX: 2 })).toBe("scaleX(2)");
+    expect(cssTransform({ scaleY: 0.25 })).toBe("scaleY(0.25)");
+    expect(cssTransform({ perspective: 500, rotate: 30 })).toBe("perspective(500px) rotate(30deg)");
+    expect(cssTransform({ perspective: 500, scaleY: 0.5 })).toBe("perspective(500px) scaleY(0.5)");
+    expect(cssTransform({ y: 6, depth: -10 })).toBe("translate3d(0px, 6px, -10px)");
+    expect(cssTransform({ rotate: 45, scale: 0.8 })).toBe("rotate(45deg) scale(0.8)");
+  });
 });

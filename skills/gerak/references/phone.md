@@ -42,7 +42,9 @@ function sectionInView() {
 - A scrim or anything that fades over the page: `will-change: opacity`.
 - A font that changes width: write the width in steps (a `custom` key that rounds) and make up the rest with `scaleX`.
 - Under an opaque panel: `writer.drawing(section, "none")`, and `"auto"` before the panel leaves. Parts missing on an app's
-  own browser mean too little memory; `--force-gpu-mem-available-mb=56` shows it in Chromium.
+  own browser mean too little memory; `--force-gpu-mem-available-mb=56` shows it in Chromium. `"none"` sets
+  `visibility: hidden` and frees GPU drawing memory only, not network downloads or image decoding — pair off-screen
+  sections with lazy asset hydration (`data-src` / `[data-warm]`).
 
 A large panel that the scroll brings in, over a section it then covers:
 
@@ -56,6 +58,19 @@ scroll.cross(0.9, (way) => {
   writer.drawing(covered, way === "forward" ? "none" : "auto");
 });
 ```
+
+## First frame
+
+- **Two-stage boot:** mount only what shows at initial scroll (`v = 0`), reveal the opening DOM text and LCP at once,
+  and load later scenes with `import()` on first interaction (keeping an upfront path for deep links and restored
+  scroll).
+- **Per-act asset warming:** cold / warm / on — keep `writer.drawing(node, "none")` paired with `data-src` /
+  `[data-warm]` hydration a few screens ahead, `decoding="async"`, explicit width and height attributes, and
+  `display: none` on hidden decorative fallbacks while the animated stage runs.
+- **Composited overlays and network hints:** fade loading overlays with `opacity` only plus `pointer-events: none`
+  (never transition or animate `visibility: hidden`), and add preconnect links lazily for hosts used only after Stage 1.
+- **Audit it:** `npx gerak check . index.html script.json --real --diagnostics` reports startup boot long tasks,
+  initial transfer bytes, LCP, and non-composited animations in `diagnostics` (`diagnostics.real.boot`).
 
 ## What only a phone does
 
