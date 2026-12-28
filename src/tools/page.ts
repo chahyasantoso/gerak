@@ -1125,12 +1125,14 @@ function firstInputMeter(page: Page, guard: Guard) {
       if (!started) return undefined;
       const deadline = Date.now() + QUIET_WITHIN_MS;
       for (;;) {
-        const raw = await guard
-          .call(() => callPage(page, "__gerakReadFirstInput", []))
-          .catch((error: unknown) => {
-            if (wasNavigation(error)) return undefined;
-            throw error;
-          });
+        let raw: unknown;
+        try {
+          raw = await guard.call(() => callPage(page, "__gerakReadFirstInput", []));
+        } catch (error) {
+          // Asks again until the new page answers, so the session's next call does not land between the two.
+          if (wasNavigation(error) && Date.now() < deadline) continue;
+          throw error;
+        }
         const found = toFirstInput(raw);
         if (found === undefined) return undefined;
         const quiet =
