@@ -38,35 +38,41 @@ interface ScrollAxis {
   windowSize(): number;
 }
 
+const AXIS_Y: ScrollAxis = {
+  scrollOffset: (target) => target.scrollTop,
+  scrollSize: (target) => target.scrollHeight,
+  clientSize: (target) => target.clientHeight,
+  rectStart: (rect) => rect.top,
+  rectEnd: (rect) => rect.bottom,
+  rectSize: (rect) => rect.height,
+  windowSize: () => window.innerHeight,
+};
+
+const AXIS_X: ScrollAxis = {
+  scrollOffset: (target) => target.scrollLeft,
+  scrollSize: (target) => target.scrollWidth,
+  clientSize: (target) => target.clientWidth,
+  rectStart: (rect) => rect.left,
+  rectEnd: (rect) => rect.right,
+  rectSize: (rect) => rect.width,
+  windowSize: () => window.innerWidth,
+};
+
 function axisOf(axis: "x" | "y"): ScrollAxis {
   switch (axis) {
     case "y":
-      return {
-        scrollOffset: (target) => target.scrollTop,
-        scrollSize: (target) => target.scrollHeight,
-        clientSize: (target) => target.clientHeight,
-        rectStart: (rect) => rect.top,
-        rectEnd: (rect) => rect.bottom,
-        rectSize: (rect) => rect.height,
-        windowSize: () => window.innerHeight,
-      };
+      return AXIS_Y;
     case "x":
-      return {
-        scrollOffset: (target) => target.scrollLeft,
-        scrollSize: (target) => target.scrollWidth,
-        clientSize: (target) => target.clientWidth,
-        rectStart: (rect) => rect.left,
-        rectEnd: (rect) => rect.right,
-        rectSize: (rect) => rect.width,
-        windowSize: () => window.innerWidth,
-      };
+      return AXIS_X;
   }
 }
 
-function readScroll(options?: ScrollOptions): number {
-  const container = options?.container;
-  const section = options?.section;
-  const axis = axisOf(options?.axis ?? "y");
+function readScroll(
+  axis: ScrollAxis,
+  container: Element | undefined,
+  section: Element | undefined,
+  span: "pass" | "pin",
+): number {
   if (section === undefined) {
     const target = container ?? document.scrollingElement ?? document.documentElement;
     const range = axis.scrollSize(target) - axis.clientSize(target);
@@ -79,7 +85,6 @@ function readScroll(options?: ScrollOptions): number {
   const rect = section.getBoundingClientRect();
   const rectStart = axis.rectStart(rect);
   const rectSize = axis.rectSize(rect);
-  const span = options?.span ?? "pass";
   switch (span) {
     case "pass": {
       const denom = rectSize + viewSize;
@@ -112,7 +117,11 @@ export function scrollValue(
   },
   options?: ScrollOptions,
 ): ScrollValue {
-  let current = readScroll(options);
+  const container = options?.container;
+  const section = options?.section;
+  const span = options?.span ?? "pass";
+  const axis = axisOf(options?.axis ?? "y");
+  let current = readScroll(axis, container, section, span);
   const value = engine.value(current);
   const stops = new Set<() => void>();
   const listeners = new Set<{ readonly fn: (n: number) => void }>();
@@ -120,7 +129,7 @@ export function scrollValue(
 
   const update = (): void => {
     if (stopped) return;
-    const next = readScroll(options);
+    const next = readScroll(axis, container, section, span);
     if (next === current) return;
     current = next;
     let caught: { readonly error: unknown } | undefined;
@@ -129,19 +138,21 @@ export function scrollValue(
     } catch (error) {
       caught = { error };
     }
-    for (const entry of [...listeners]) {
-      if (!listeners.has(entry)) continue;
-      try {
-        entry.fn(next);
-      } catch (error) {
-        listeners.delete(entry);
-        caught ??= { error };
+    if (listeners.size > 0) {
+      for (const entry of [...listeners]) {
+        if (!listeners.has(entry)) continue;
+        try {
+          entry.fn(next);
+        } catch (error) {
+          listeners.delete(entry);
+          caught ??= { error };
+        }
       }
     }
     if (caught !== undefined) throw caught.error;
   };
 
-  const scrollTarget: EventTarget = options?.container ?? window;
+  const scrollTarget: EventTarget = container ?? window;
   scrollTarget.addEventListener("scroll", update, { passive: true });
   window.addEventListener("resize", update, { passive: true });
 
@@ -150,8 +161,8 @@ export function scrollValue(
     observer = new ResizeObserver(update);
     const observed = new Set<Element>();
     if (document.documentElement !== null) observed.add(document.documentElement);
-    if (options?.container !== undefined) observed.add(options.container);
-    if (options?.section !== undefined) observed.add(options.section);
+    if (container !== undefined) observed.add(container);
+    if (section !== undefined) observed.add(section);
     for (const target of observed) observer.observe(target);
   }
 

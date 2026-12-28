@@ -1,5 +1,12 @@
 import { HIDDEN_OPACITY } from "../core/reader.ts";
-import { registerReader, type Pose, type ReaderEntry, type Writer } from "../core/index.ts";
+import {
+  registerReader,
+  type DetachOptions,
+  type Pose,
+  type ReaderEntry,
+  type Writer,
+} from "../core/index.ts";
+import { createNodeTracker } from "../core/writer-state.ts";
 import { EULER_ORDER_3D } from "../moves/math/space3d.ts";
 import { createDrawings, type DomNode, type Drawing } from "./drawing.ts";
 
@@ -25,7 +32,8 @@ const TRANSFORM = [
   "scaleX",
   "scaleY",
 ] as const;
-type TransformName = (typeof TRANSFORM)[number];
+const TRANSFORM_SET: ReadonlySet<string> = new Set(TRANSFORM);
+const SCALE_KEYS = ["scale", "scaleX", "scaleY"] as const;
 
 type TurnAxis = "X" | "Y" | "Z";
 type TurnKey = "rotate" | "rotateX" | "rotateY";
@@ -45,50 +53,46 @@ function turnKey(axis: TurnAxis): TurnKey {
   }
 }
 
-function isTransform(name: string): name is TransformName {
-  return TRANSFORM.some((candidate) => candidate === name);
-}
+const TURN_KEYS: readonly TurnKey[] = TURN_AXES.map(turnKey);
 
 /** The pose as one CSS transform: perspective, translate/translate3d, EULER_ORDER_3D turns, then
  * scale, scaleX and scaleY. */
 export function cssTransform(pose: Pose): string {
-  const parts: string[] = [];
+  let out = "";
   if (pose.perspective !== undefined && Number.isFinite(pose.perspective) && pose.perspective > 0) {
-    parts.push(`perspective(${pose.perspective}px)`);
+    out = `perspective(${pose.perspective}px)`;
   }
   if (pose.depth !== undefined) {
-    parts.push(`translate3d(${pose.x ?? 0}px, ${pose.y ?? 0}px, ${pose.depth}px)`);
+    const part = `translate3d(${pose.x ?? 0}px, ${pose.y ?? 0}px, ${pose.depth}px)`;
+    out = out === "" ? part : `${out} ${part}`;
   } else if (pose.x !== undefined || pose.y !== undefined) {
-    parts.push(`translate(${pose.x ?? 0}px, ${pose.y ?? 0}px)`);
+    const part = `translate(${pose.x ?? 0}px, ${pose.y ?? 0}px)`;
+    out = out === "" ? part : `${out} ${part}`;
   }
-  for (const axis of TURN_AXES) {
-    const key = turnKey(axis);
+  for (const key of TURN_KEYS) {
     const value = pose[key];
-    if (value !== undefined) parts.push(`${key}(${value}deg)`);
+    if (value !== undefined) {
+      const part = `${key}(${value}deg)`;
+      out = out === "" ? part : `${out} ${part}`;
+    }
   }
-  for (const name of ["scale", "scaleX", "scaleY"] as const) {
+  for (const name of SCALE_KEYS) {
     const value = pose[name];
-    if (value !== undefined) parts.push(`${name}(${value})`);
+    if (value !== undefined) {
+      const part = `${name}(${value})`;
+      out = out === "" ? part : `${out} ${part}`;
+    }
   }
-  return parts.join(" ");
+  return out;
 }
 
-function cssEntry(name: string, value: number): readonly [string, string] {
-  switch (name) {
-    case "opacity":
-      return ["opacity", String(value)];
-    case "z":
-      return ["z-index", String(Math.round(value) || 0)];
-    default:
-      return [`--${name}`, String(value)];
-  }
-}
-
-interface DomRecord {
-  readonly n: number;
+interface DomRecord<N extends DomNode> {
+  readonly node: N;
   pose: Pose;
   styled: Pose;
   transform: string;
+  written: Set<string>;
+  writtenCustom: Set<string> | undefined;
 }
 
 /** True when the pose leaves a node shown: no opacity written, or one above 0. */
@@ -128,7 +132,11 @@ function setBy(node: Element, property: "opacity" | "transform"): string {
 }
 
 /** Reads a written DOM node: its centre, size, opacity up the chain, and why it differs from its pose. */
-function readDom(node: Element, record: DomRecord, cutCount: number): ReaderEntry {
+function readDom<N extends DomNode>(
+  node: Element,
+  record: DomRecord<N>,
+  cutCount: number,
+): ReaderEntry {
   const box = node.getBoundingClientRect();
   let shown = box.width > 0 && box.height > 0;
   let opacity = 1;
@@ -178,6 +186,8 @@ export interface DomWriterOptions<N extends DomNode = DomNode> {
 export type DomWriter<N extends DomNode = DomNode> = Writer<N> & {
   /** Sets when the browser draws `node`, a node the engine writes or any other; it holds until it is set again. */
   drawing(node: N, drawing: Drawing): void;
+  /** Registers or replaces custom pose key writers for subsequent writes. */
+  addCustom(writers: Readonly<Record<string, PropertyWriter<N>>>): void;
 };
 
 /** A writer for HTML and SVG nodes: transforms, opacity, rounded z-index, CSS vars and optional
@@ -185,18 +195,16 @@ export type DomWriter<N extends DomNode = DomNode> = Writer<N> & {
 export function createDomWriter<N extends DomNode = DomNode>(
   options?: DomWriterOptions<N>,
 ): DomWriter<N> {
-  const custom = options?.custom;
-  let written = new WeakMap<N, Set<string>>();
-  let writtenCustom = new WeakMap<N, Set<string>>();
-  let records = new WeakMap<Element, DomRecord>();
-  let cuts = new WeakMap<Element, number>();
-  const refs = new Set<WeakRef<Element>>();
-  const places = new Map<N, Comment>();
+  const customs = new Map<string, PropertyWriter<N>>(
+    options?.custom === undefined ? undefined : Object.entries(options.custom),
+  );
+  let records = new WeakMap<Element, DomRecord<N>>();
+  const refs = new Set<WeakRef<N>>();
+  const tracker = createNodeTracker<N, Comment>();
   const drawings = createDrawings((node) => {
     const opacity = records.get(node)?.styled.opacity;
     if (opacity !== undefined) node.style.opacity = String(drawings.opacity(node, opacity));
   });
-  let count = 0;
   let disposed = false;
   const unregister = registerReader(
     (names) => {
@@ -210,7 +218,7 @@ export function createDomWriter<N extends DomNode = DomNode>(
           continue;
         }
         if (node.id === "" || !wanted.has(node.id)) continue;
-        out[`${node.id}#${record.n}`] = readDom(node, record, cuts.get(node) ?? 0);
+        out[`${node.id}#${tracker.labelOf(node) ?? 0}`] = readDom(node, record, tracker.cuts(node));
       }
       return out;
     },
@@ -219,79 +227,119 @@ export function createDomWriter<N extends DomNode = DomNode>(
       const record = records.get(node);
       return record === undefined || !node.isConnected
         ? undefined
-        : readDom(node, record, cuts.get(node) ?? 0);
+        : readDom(node, record, tracker.cuts(record.node));
     },
   );
   return {
     write: (node, given) => {
       if (disposed) throw new Error("gerak: write after dispose");
-      const placeholder = places.get(node);
-      if (placeholder !== undefined) {
-        places.delete(node);
-        if (placeholder.parentNode !== null) placeholder.replaceWith(node);
+      const placeholder = tracker.take(node);
+      if (placeholder !== undefined && placeholder.parentNode !== null) {
+        placeholder.replaceWith(node);
       }
+      const record = records.get(node);
+      const prevWritten = record?.written;
+      const prevWrittenCustom = record?.writtenCustom;
       const pose: Pose = {};
       const stylePose: Pose = {};
-      const nowCustom = new Set<string>();
-      for (const [name, value] of Object.entries(given)) {
-        if (!Number.isFinite(value)) continue;
-        pose[name] = value;
-        if (custom !== undefined && Object.hasOwn(custom, name)) nowCustom.add(name);
-        else stylePose[name] = value;
-      }
       const now = new Set<string>();
-      const transform = cssTransform(stylePose);
-      if (transform !== "") {
-        node.style.transform = transform;
-        now.add("transform");
-      }
-      for (const [name, value] of Object.entries(stylePose)) {
-        if (isTransform(name)) continue;
-        const shown = name === "opacity" ? drawings.opacity(node, value) : value;
-        const [property, cssValue] = cssEntry(name, shown);
+      const nowCustom = customs.size > 0 ? new Set<string>() : undefined;
+      let hasTransform = false;
+      for (const name in given) {
+        if (!Object.hasOwn(given, name)) continue;
+        const value = given[name];
+        if (value === undefined || !Number.isFinite(value)) continue;
+        pose[name] = value;
+        if (nowCustom !== undefined && customs.has(name)) {
+          nowCustom.add(name);
+          continue;
+        }
+        stylePose[name] = value;
+        if (TRANSFORM_SET.has(name)) {
+          hasTransform = true;
+          continue;
+        }
+        let property: string;
+        let cssValue: string;
+        switch (name) {
+          case "opacity":
+            property = "opacity";
+            cssValue = String(drawings.opacity(node, value));
+            break;
+          case "z":
+            property = "z-index";
+            cssValue = String(Math.round(value) || 0);
+            break;
+          default:
+            property = `--${name}`;
+            cssValue = String(value);
+            break;
+        }
         node.style.setProperty(property, cssValue);
         now.add(property);
       }
-      for (const property of written.get(node) ?? [])
-        if (!now.has(property)) node.style.removeProperty(property);
-      written.set(node, now);
-      const record = records.get(node);
+      const transform = hasTransform ? cssTransform(stylePose) : "";
+      if (transform !== "") {
+        if (record === undefined || transform !== record.transform) {
+          node.style.transform = transform;
+        }
+        now.add("transform");
+      }
+      if (prevWritten !== undefined) {
+        for (const property of prevWritten) {
+          if (!now.has(property)) node.style.removeProperty(property);
+        }
+      }
+      let active: DomRecord<N>;
       if (record === undefined) {
-        records.set(node, { n: count, pose, styled: stylePose, transform });
+        tracker.label(node);
+        active = {
+          node,
+          pose,
+          styled: stylePose,
+          transform,
+          written: now,
+          writtenCustom: undefined,
+        };
+        records.set(node, active);
         refs.add(new WeakRef(node));
-        count += 1;
       } else {
         record.pose = pose;
         record.styled = stylePose;
         record.transform = transform;
+        record.written = now;
+        active = record;
       }
-      if (custom !== undefined) {
-        for (const name of nowCustom) custom[name]?.(node, pose[name], pose);
-        for (const name of writtenCustom.get(node) ?? [])
-          if (!nowCustom.has(name)) custom[name]?.(node, undefined, pose);
-        writtenCustom.set(node, nowCustom);
+      if (nowCustom !== undefined) {
+        for (const name of nowCustom) customs.get(name)?.(node, pose[name], pose);
       }
+      if (prevWrittenCustom !== undefined) {
+        for (const name of prevWrittenCustom) {
+          if (nowCustom === undefined || !nowCustom.has(name)) {
+            customs.get(name)?.(node, undefined, pose);
+          }
+        }
+      }
+      active.writtenCustom = nowCustom;
     },
     cut: (node) => {
       if (disposed) return;
-      cuts.set(node, (cuts.get(node) ?? 0) + 1);
+      tracker.cut(node);
     },
     detach: (node, detachOptions) => {
       if (disposed) return;
       if (detachOptions?.keep) {
-        if (places.has(node)) return;
+        if (tracker.hasKept(node)) return;
         if (node.parentNode !== null) {
           const placeholder = document.createComment("");
           node.replaceWith(placeholder);
-          places.set(node, placeholder);
+          tracker.keep(node, placeholder);
         }
         return;
       }
-      const placeholder = places.get(node);
-      if (placeholder !== undefined) {
-        placeholder.remove();
-        places.delete(node);
-      }
+      const placeholder = tracker.take(node);
+      if (placeholder !== undefined) placeholder.remove();
+      tracker.forget(node);
       records.delete(node);
       drawings.set(node, "auto");
       node.remove();
@@ -300,17 +348,22 @@ export function createDomWriter<N extends DomNode = DomNode>(
       if (disposed) throw new Error("gerak: drawing after dispose");
       drawings.set(node, drawing);
     },
+    addCustom: (writers) => {
+      if (disposed) throw new Error("gerak: addCustom after dispose");
+      for (const name in writers) {
+        if (!Object.hasOwn(writers, name)) continue;
+        const writer = writers[name];
+        if (writer !== undefined) customs.set(name, writer);
+      }
+    },
     dispose: () => {
       if (disposed) return;
-      for (const placeholder of places.values()) placeholder.remove();
-      places.clear();
+      for (const [, placeholder] of tracker.kept()) placeholder.remove();
+      tracker.clear();
       drawings.dispose();
       unregister();
       refs.clear();
       records = new WeakMap();
-      written = new WeakMap();
-      writtenCustom = new WeakMap();
-      cuts = new WeakMap();
       disposed = true;
     },
   };
@@ -388,6 +441,103 @@ export function routeWriters<A, B>(
     };
   }
   return routed;
+}
+
+export interface WriterRouter<N = unknown> extends Writer<N> {
+  add<T extends N>(is: (node: N) => node is T, writer: Writer<T>): () => void;
+  add(is: (node: N) => boolean, writer: Writer<N>): () => void;
+}
+
+interface Route<N> {
+  readonly key: object;
+  readonly tryWrite: (node: N, pose: Pose) => boolean;
+  readonly tryCut: (node: N) => boolean;
+  readonly tryDetach: (node: N, options?: DetachOptions) => boolean;
+  readonly flush: (() => void) | undefined;
+  readonly dispose: (() => void) | undefined;
+}
+
+/** Creates a writer that dispatches to routes registered in order, deduplicating flush and dispose. */
+export function createWriterRouter<N = unknown>(): WriterRouter<N> {
+  const routes: Route<N>[] = [];
+  let disposed = false;
+
+  function add<T extends N>(is: (node: N) => node is T, writer: Writer<T>): () => void;
+  function add(is: (node: N) => boolean, writer: Writer<N>): () => void;
+  function add(is: (node: N) => boolean, writer: Writer<never> | Writer<N>): () => void {
+    if (disposed) throw new Error("gerak: add after dispose");
+    const route: Route<N> = {
+      key: writer,
+      tryWrite: (node, pose) => {
+        if (!is(node)) return false;
+        Reflect.apply(writer.write, writer, [node, pose]);
+        return true;
+      },
+      tryCut: (node) => {
+        if (!is(node)) return false;
+        if (writer.cut !== undefined) Reflect.apply(writer.cut, writer, [node]);
+        return true;
+      },
+      tryDetach: (node, options) => {
+        if (!is(node)) return false;
+        Reflect.apply(writer.detach, writer, options === undefined ? [node] : [node, options]);
+        return true;
+      },
+      flush: writer.flush === undefined ? undefined : () => writer.flush?.(),
+      dispose: writer.dispose === undefined ? undefined : () => writer.dispose?.(),
+    };
+    routes.push(route);
+    let removed = false;
+    return () => {
+      if (removed) return;
+      removed = true;
+      const index = routes.indexOf(route);
+      if (index !== -1) routes.splice(index, 1);
+    };
+  }
+
+  return {
+    add,
+    write: (node, pose) => {
+      if (disposed) throw new Error("gerak: write after dispose");
+      for (const route of routes) {
+        if (route.tryWrite(node, pose)) return;
+      }
+      throw new TypeError("gerak: no writer matched node");
+    },
+    cut: (node) => {
+      if (disposed) return;
+      for (const route of routes) {
+        if (route.tryCut(node)) return;
+      }
+    },
+    detach: (node, options) => {
+      if (disposed) return;
+      for (const route of routes) {
+        if (route.tryDetach(node, options)) return;
+      }
+    },
+    flush: () => {
+      if (disposed) return;
+      const seen = new Set<object>();
+      for (const route of routes) {
+        if (route.flush === undefined || seen.has(route.key)) continue;
+        seen.add(route.key);
+        route.flush();
+      }
+    },
+    dispose: () => {
+      if (disposed) return;
+      disposed = true;
+      const snapshot = routes.splice(0);
+      const seen = new Set<object>();
+      for (const route of snapshot) {
+        if (route.dispose === undefined || seen.has(route.key)) continue;
+        seen.add(route.key);
+        route.dispose();
+      }
+    },
+  };
 }
 
 export { createCanvasWriter, type CanvasWriter, type CanvasWriterOptions } from "./canvas.ts";

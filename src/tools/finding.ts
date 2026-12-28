@@ -26,6 +26,11 @@ export interface Centred {
   readonly height: number;
 }
 
+/** Whether `value` is a non-null, non-array object. */
+export function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
 /** Rounds to `step`, dropping float noise and `-0`. */
 export function rounded(value: number, step: number): number {
   const result = Math.round(value / step) * step;

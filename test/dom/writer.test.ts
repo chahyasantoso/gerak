@@ -6,7 +6,12 @@ import {
   type Writer,
 } from "../../src/core/index.ts";
 import { READERS } from "../../src/core/reader.ts";
-import { composeWriters, isDomNode, routeWriters } from "../../src/dom/index.ts";
+import {
+  composeWriters,
+  createWriterRouter,
+  isDomNode,
+  routeWriters,
+} from "../../src/dom/index.ts";
 
 describe("composeWriters", () => {
   it("forwards write and detach to each writer in order and omits flush when none define it", () => {
@@ -286,5 +291,121 @@ describe("E83/E84: detach options, dispose and registerReader removal", () => {
       if (hadBefore) Reflect.set(globalThis, READERS, prevList);
       else Reflect.deleteProperty(globalThis, READERS);
     }
+  });
+});
+
+describe("E125: createWriterRouter", () => {
+  it("always exposes cut, flush and dispose and throws TypeError on unmatched write", () => {
+    const router = createWriterRouter<string>();
+    expect(typeof router.cut).toBe("function");
+    expect(typeof router.flush).toBe("function");
+    expect(typeof router.dispose).toBe("function");
+    expect(() => router.write("missing", { x: 1 })).toThrow(TypeError);
+    expect(() => router.write("missing", { x: 1 })).toThrow("gerak: no writer matched node");
+    expect(() => router.cut?.("missing")).not.toThrow();
+    expect(() => router.detach("missing")).not.toThrow();
+    expect(() => router.flush?.()).not.toThrow();
+  });
+
+  it("routes in registration order, supports late addition, and forwards detach options", () => {
+    const log: string[] = [];
+    const checks: string[] = [];
+    const router = createWriterRouter<string | number>();
+    const first: Writer<string> = {
+      write: (node, pose) => log.push(`first:write:${node}:${pose.x}`),
+      cut: (node) => log.push(`first:cut:${node}`),
+      detach: (node, options) => log.push(`first:detach:${node}:${String(options?.keep)}`),
+    };
+    const second: Writer<string | number> = {
+      write: (node, pose) => log.push(`second:write:${node}:${pose.x}`),
+      cut: (node) => log.push(`second:cut:${node}`),
+      detach: (node, options) => log.push(`second:detach:${node}:${String(options?.keep)}`),
+    };
+    const noCut: Writer<number> = {
+      write: (node) => log.push(`nocut:write:${node}`),
+      detach: (node) => log.push(`nocut:detach:${node}`),
+    };
+
+    const isString = (node: string | number): node is string => {
+      checks.push(`str:${String(node)}`);
+      return typeof node === "string";
+    };
+    router.add(isString, first);
+    router.add((node): node is number => typeof node === "number", noCut);
+    router.add(() => true, second);
+
+    router.write("card", { x: 10 });
+    router.cut?.("card");
+    router.detach("card", { keep: true });
+    router.cut?.(7);
+    router.write(7, { x: 20 });
+
+    expect(log).toEqual([
+      "first:write:card:10",
+      "first:cut:card",
+      "first:detach:card:true",
+      "nocut:write:7",
+    ]);
+    expect(checks).toEqual(["str:card", "str:card", "str:card", "str:7", "str:7"]);
+  });
+
+  it("removes only the removed route without disposing its writer and is idempotent", () => {
+    const log: string[] = [];
+    const shared: Writer<string> = {
+      write: (node) => log.push(`write:${node}`),
+      detach: () => {},
+      flush: () => log.push("flush"),
+      dispose: () => log.push("dispose"),
+    };
+    const router = createWriterRouter<string>();
+    const removeA = router.add((node) => node.startsWith("a"), shared);
+    router.add((node) => node.startsWith("b"), shared);
+
+    removeA();
+    removeA();
+    expect(log).toEqual([]);
+    expect(() => router.write("alpha", {})).toThrow(TypeError);
+    router.write("beta", {});
+    router.flush?.();
+    expect(log).toEqual(["write:beta", "flush"]);
+  });
+
+  it("flushes and disposes each distinct registered writer once in registration order", () => {
+    const log: string[] = [];
+    const a: Writer<string> = {
+      write: () => {},
+      detach: () => {},
+      flush: () => log.push("a:flush"),
+      dispose: () => log.push("a:dispose"),
+    };
+    const b: Writer<string> = {
+      write: () => {},
+      detach: () => {},
+      flush: () => log.push("b:flush"),
+      dispose: () => log.push("b:dispose"),
+    };
+    const removed: Writer<string> = {
+      write: () => {},
+      detach: () => {},
+      flush: () => log.push("removed:flush"),
+      dispose: () => log.push("removed:dispose"),
+    };
+    const router = createWriterRouter<string>();
+    router.add((node) => node === "1", a);
+    const off = router.add((node) => node === "r", removed);
+    router.add((node) => node === "2", b);
+    router.add((node) => node === "3", a);
+    off();
+
+    router.flush?.();
+    router.dispose?.();
+    router.dispose?.();
+    router.flush?.();
+    router.cut?.("1");
+    router.detach("1");
+
+    expect(log).toEqual(["a:flush", "b:flush", "a:dispose", "b:dispose"]);
+    expect(() => router.write("1", {})).toThrow("gerak: write after dispose");
+    expect(() => router.add(() => true, a)).toThrow("gerak: add after dispose");
   });
 });

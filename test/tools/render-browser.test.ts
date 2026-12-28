@@ -619,7 +619,7 @@ describe("E25: loaded() awaits window.__gerakReady before frame 0", () => {
           out: join(dir, "frames"),
           readyTimeoutMs: 200,
         }),
-      ).rejects.toThrow(/ready\(\) promises did not settle in 15 s.*requestAnimationFrame/i);
+      ).rejects.toThrow(/ready\(\) promises did not settle in 200 ms.*requestAnimationFrame/i);
     } finally {
       await rm(dir, { recursive: true, force: true });
     }

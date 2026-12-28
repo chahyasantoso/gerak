@@ -4,5 +4,6 @@ export {
   createThreeWriter,
   type ThreePropertyWriter,
   type ThreeView,
+  type ThreeWriter,
   type ThreeWriterOptions,
 } from "./writer.ts";

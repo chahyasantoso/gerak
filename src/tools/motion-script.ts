@@ -1,3 +1,7 @@
+import { isRecord } from "./finding.ts";
+
+export { isRecord };
+
 /** ms a script waits at most for rest between two slow steps and at a burst's end, unless it says. */
 const DEFAULT_SETTLE = 3000;
 
@@ -40,10 +44,6 @@ export interface MotionScript {
   readonly limits?: Readonly<Record<string, ElementLimits>>;
   /** Whether to play it once more with reduced motion and report what still moves by itself. */
   readonly reduced?: boolean;
-}
-
-export function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 
 function isNonNegativeFinite(value: unknown): value is number {

@@ -438,7 +438,18 @@ describe("E42: createCanvasWriter in Chromium", () => {
       writer.write(p0, { x: 100, y: 100, z: 0 });
       writer.write(p1, { x: 100, y: 100, z: 0 });
       writer.write(p2, { x: 100, y: 100, z: 0 });
-      writer.flush?.();
+      const realSort = Array.prototype.sort;
+      let sortsWithoutZ = 0;
+      Array.prototype.sort = function (...args) {
+        sortsWithoutZ += 1;
+        return Reflect.apply(realSort, this, args);
+      };
+      try {
+        writer.flush?.();
+      } finally {
+        Array.prototype.sort = realSort;
+      }
+      if (sortsWithoutZ !== 0) throw new Error(`expected 0 sorts without z, got ${sortsWithoutZ}`);
       const pixelBefore = [...context.getImageData(100, 100, 1, 1).data];
 
       // Keep-detach p0 and p1, restore in reverse order: p2 must still be on top.

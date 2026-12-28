@@ -9,18 +9,8 @@ export interface ScrubberOptions {
 export function scrubber(timeline: Timeline, options?: ScrubberOptions): () => void {
   const parent = options?.parent ?? document.body;
   const bar = document.createElement("div");
-  bar.style.position = "fixed";
-  bar.style.left = "0";
-  bar.style.right = "0";
-  bar.style.bottom = "0";
-  bar.style.zIndex = "2147483647";
-  bar.style.display = "flex";
-  bar.style.alignItems = "center";
-  bar.style.gap = "8px";
-  bar.style.padding = "8px 12px";
-  bar.style.background = "rgba(18, 18, 18, 0.9)";
-  bar.style.color = "#fff";
-  bar.style.font = "12px/1 monospace";
+  bar.style.cssText =
+    "position:fixed;left:0;right:0;bottom:0;z-index:2147483647;display:flex;align-items:center;gap:8px;padding:8px 12px;background:rgba(18, 18, 18, 0.9);color:#fff;font:12px/1 monospace";
 
   const button = document.createElement("button");
   button.type = "button";

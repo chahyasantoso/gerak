@@ -42,13 +42,37 @@ export function createPausableState(id: number, at: number, running: boolean): P
   return { kind: "pausable", id, history: [{ at, n: 0, running }] };
 }
 
+function latestAt<T extends { readonly at: number }>(
+  entries: readonly T[],
+  time: number,
+): T | undefined {
+  for (let i = entries.length - 1; i >= 0; i -= 1) {
+    const entry = entries[i];
+    if (entry !== undefined && entry.at <= time) return entry;
+  }
+  return undefined;
+}
+
+function pruneBefore<T extends { readonly at: number }>(
+  entries: T[],
+  keepFrom: number,
+  stop?: (entry: T) => boolean,
+): T[] {
+  let first = 0;
+  for (let i = 0; i < entries.length; i += 1) {
+    const entry = entries[i];
+    if (entry === undefined || entry.at >= keepFrom) continue;
+    if (stop?.(entry)) break;
+    first = i;
+  }
+  return first > 0 ? entries.slice(first) : entries;
+}
+
 /** The ms the time has run by `time`, 0 before it was made, and whether it runs then. */
 function pausableAt(value: PausableTimeState, time: number): { n: number; running: boolean } {
-  for (let i = value.history.length - 1; i >= 0; i -= 1) {
-    const entry = value.history[i];
-    if (entry !== undefined && entry.at <= time)
-      return { n: entry.running ? entry.n + time - entry.at : entry.n, running: entry.running };
-  }
+  const entry = latestAt(value.history, time);
+  if (entry !== undefined)
+    return { n: entry.running ? entry.n + time - entry.at : entry.n, running: entry.running };
   return { n: value.history[0]?.n ?? 0, running: false };
 }
 
@@ -102,19 +126,16 @@ export function createSmoothState(
 }
 
 function smoothSegmentAt(value: SmoothValueState, time: number): SmoothSegment {
-  for (let i = value.segments.length - 1; i >= 0; i -= 1) {
-    const entry = value.segments[i];
-    if (entry !== undefined && entry.at <= time) return entry;
-  }
-  const first = value.segments[0];
-  if (first !== undefined) return first;
-  return {
-    at: Number.NEGATIVE_INFINITY,
-    offset: 0,
-    speed: 0,
-    to: 0,
-    lands: Number.NEGATIVE_INFINITY,
-  };
+  return (
+    latestAt(value.segments, time) ??
+    value.segments[0] ?? {
+      at: Number.NEGATIVE_INFINITY,
+      offset: 0,
+      speed: 0,
+      to: 0,
+      lands: Number.NEGATIVE_INFINITY,
+    }
+  );
 }
 
 function smoothStateAt(
@@ -130,13 +151,8 @@ function smoothStateAt(
 /** The number the value had at `time`. */
 export function valueAt(value: ValueState, time: number): number {
   switch (value.kind) {
-    case "set": {
-      for (let i = value.history.length - 1; i >= 0; i -= 1) {
-        const entry = value.history[i];
-        if (entry !== undefined && entry.at <= time) return entry.n;
-      }
-      return value.history[0]?.n ?? 0;
-    }
+    case "set":
+      return (latestAt(value.history, time) ?? value.history[0])?.n ?? 0;
     case "smooth":
       return smoothStateAt(value, time).n;
     case "pausable":
@@ -233,23 +249,21 @@ function setSmooth(
   keepFrom: number,
   land: boolean,
 ): void {
-  const last = value.segments.at(-1);
-  if (last !== undefined && last.at === at) value.segments.pop();
+  if (value.segments.at(-1)?.at === at) value.segments.pop();
   if (land) {
     value.segments.push({ at, offset: 0, speed: 0, to, lands: at });
   } else {
     const current = smoothStateAt(value, at);
     const offset = current.n - to;
-    const speed = current.speed;
-    const lands = at + springLanding(offset, speed, value.options);
-    value.segments.push({ at, offset, speed, to, lands });
+    value.segments.push({
+      at,
+      offset,
+      speed: current.speed,
+      to,
+      lands: at + springLanding(offset, current.speed, value.options),
+    });
   }
-  let first = 0;
-  for (let i = 0; i < value.segments.length; i += 1) {
-    const entry = value.segments[i];
-    if (entry !== undefined && entry.at < keepFrom) first = i;
-  }
-  if (first > 0) value.segments = value.segments.slice(first);
+  value.segments = pruneBefore(value.segments, keepFrom);
 }
 
 /** Sets the value at `at` and updates its smoothed values, forgetting history before `keepFrom`. With `land` the
@@ -262,17 +276,12 @@ export function setValue(
   jump = false,
   land = jump,
 ): void {
-  const last = value.history.at(-1);
-  if (last !== undefined && last.at === at) value.history.pop();
+  if (value.history.at(-1)?.at === at) value.history.pop();
   value.history.push({ at, n, jump });
-  let first = 0;
-  for (let i = 0; i < value.history.length; i += 1) {
-    const entry = value.history[i];
-    if (entry !== undefined && entry.at < keepFrom) {
-      if (entry.jump && entry.at >= at - SPEED_WINDOW) break;
-      first = i;
-    }
-  }
-  if (first > 0) value.history = value.history.slice(first);
+  value.history = pruneBefore(
+    value.history,
+    keepFrom,
+    (entry) => entry.jump && entry.at >= at - SPEED_WINDOW,
+  );
   for (const child of value.smoothed) setSmooth(child, at, n, keepFrom, land);
 }

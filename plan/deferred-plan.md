@@ -60,7 +60,7 @@ Built items keep their row; git and the pull request hold their spec. Build-next
 | D35 | The browser `check` sees only DOM boxes and `createThreeWriter` | `engine.md` (`registerReader`, Checking a page) | Built ([PR #24](https://github.com/chahyasantoso/gerak/pull/24), `E57`) |
 | D36 | A writer's reader stays registered for the page's life | `engine.md` (Pose, 3D, Particles) | Built ([PR #33](https://github.com/chahyasantoso/gerak/pull/33), `E83`, `E84`) |
 | D37 | A page that busy-waits on the frozen `performance.now()` hangs the page tools and leaves a renderer spinning | `engine.md` (Checking a page) | Built ([writers-plan.md](writers-plan.md), `E71`) |
-| D38 | A time value that pauses and resumes with its elapsed time kept | plan only | Built ([timing-plan.md](timing-plan.md), T4) |
+| D38 | A time value that pauses and resumes with its elapsed time kept | `engine.md` (Values, `pausableTime`, `pauseWhenHidden`) | Built ([timing-plan.md](timing-plan.md), T4) |
 | D39 | A motion module fed by `scrollValue` trails the scroll by one frame | `gerak` skill (scroll reference) | Built ([timing-plan.md](timing-plan.md), T5 and T6) |
 | D40 | A 3D object's drawn box counts a shadow catcher under it | plan only | On a brief |
 | D41 | A `kick` on a `kick` still ringing settles away from rest | `engine.md` (Moves, `kick`'s `rest`) | Built (`E72`) |
@@ -90,7 +90,7 @@ Built items keep their row; git and the pull request hold their spec. Build-next
 | D65 | A second `remove` while an exit plays does nothing, and no call stops every run on a lane | `engine.md` (Elements and runs) | Built (`E95`, `E96`) |
 | D66 | `loop` throws when its move ends before `ms`; `oscillate` with a `phase` jumps on its first frame | `engine.md` (Moves) | Built (`E97`, `E98`) |
 | D67 | `place` reads only the layout box, never where the node is drawn | `engine.md` (Layout) | Built (`E99`) |
-| D68 | A `drawnDiffers` finding does not name the CSS transition or animation behind it | plan only | Built ([timing-plan.md](timing-plan.md), T3) |
+| D68 | A `drawnDiffers` finding does not name the CSS transition or animation behind it | `engine.md` (Checking a page, `differs`) | Built ([timing-plan.md](timing-plan.md), T3) |
 | D69 | A page with a derived element never sleeps, and works every derived pose out again each frame | `engine.md` (Values, `derive`) | Built (`E100`, `E101`) |
 | D70 | A move's read of another element throws when rounding puts its time just under the horizon | nowhere | Built (`E102`) |
 | D71 | The canvas writer measures its canvas at every draw, which makes the browser lay out the page | `engine.md` (Particles) | Built (`E103`) |
@@ -105,6 +105,12 @@ Built items keep their row; git and the pull request hold their spec. Build-next
 | D80 | A page script cannot drag or press a key | `engine.md` (Checking a page) | Built ([reach-plan.md](reach-plan.md), `E122`) |
 | D81 | A camera for a set of elements: one move for many nodes, by depth | plan only | On a brief |
 | D82 | An element that changes size keeps its corners and text unstretched | plan only | On a brief |
+| D83 | `createThreeWriter` pulls unused Three.js object classes via `instanceof` in `ownBox()` | `engine.md` (3D, View); `gerak` skill (3d reference) | Built ([boot-plan.md](boot-plan.md), `E124`) |
+| D84 | Late-registered writers and dynamic `custom` keys for code-split pages | `engine.md` (Pose, 3D); `gerak` skill (3d, start references) | Built ([boot-plan.md](boot-plan.md), `E125`) |
+| D85 | `createThreeWriter` clones mesh materials on `opacity: 1` | `engine.md` (3D, Opacity); `gerak` skill (3d reference) | Built ([boot-plan.md](boot-plan.md), `E126`) |
+| D86 | `writer.drawing(node, "none")` frees GPU layers (`visibility: hidden`) but still downloads off-screen assets | `engine.md` (Pose, On a phone); `gerak` skill (phone reference) | Built ([boot-plan.md](boot-plan.md), `E128`) |
+| D87 | Startup / boot-budget audit in `gerak check` (boot long tasks, initial payload, LCP delay, non-composited overlays) | `engine.md` (Checking a page); `gerak-check` skill | Built ([boot-plan.md](boot-plan.md), `E127`) |
+| D88 | First-frame and WebGL boot-budget guidance in `skills/gerak` (`phone.md` and `3d.md`) | `engine.md` (On a phone); `gerak` skill (phone, 3d references) | Built ([boot-plan.md](boot-plan.md), `E128`) |
 
 Every plan named here is built, and the items left wait on their
 trigger.
@@ -156,6 +162,19 @@ a warning for a widget no element writes. The owner asked on 2026-12-17 to log D
 then on the same day to build D65–D67; D68 stays proposed.
 
 D73 comes from items 21, 28 and 30 of the same file. The owner asked for it on 2026-12-24.
+
+## From the DDC / RODA site
+
+D83–D88 come from optimizing the DDC / RODA photo-story site (`C:\Data\dev\ddc`, branch `perf/pagespeed-optimization`,
+2026-12-28): a 10-scene scroll site built on `gerak`, `gerak/dom` and `gerak/three` with Astro, paper props, a 3D wheel
+and dishes, 48 curved 3D photo cards and a flying-sheet album. Before the pass, PageSpeed Insights scored **37 Mobile**
+(**47 Desktop**) with `11.4 s` LCP, `7,080 ms` TBT (`4,381 ms` longest boot task), `7.9 s` Speed Index and `3,548 KiB`
+initial transfer, even though FCP (`0.9 s`), CLS (`0`), Accessibility (`100`), Best Practices (`100`) and SEO (`100`)
+were already green. After splitting boot into two stages, trimming WebGL shaders/geometry, pausing `#gl` across
+per-object shader compiles and warming off-screen acts ahead of scroll, PageSpeed Insights rose to **94 Mobile**
+(**93 Desktop**): `2.3 s` LCP (`0.6 s` Desktop), `210 ms` TBT (`200 ms` Desktop, `193 ms` worst task), `2.6 s` Speed
+Index and `262 KiB` initial transfer (`0` WebPs, `0` Cloudinary fetches at `v = 0`). The items below capture what
+`gerak` itself made harder, hid, or could prevent for future sites.
 
 ### D73: when a node is drawn
 
@@ -243,7 +262,197 @@ scene check names the widget that animates the node besides gerak.
 
 Status:
 
-- [ ] `readDom` adds the running animations' names to `differs`, with a browser test.
+- [x] Built in [timing-plan.md](timing-plan.md) (T3, `E107`): `readDom` adds the running animations' names to `differs`, with a browser test.
+
+## Built (from the DDC / RODA site)
+
+### D83: `createThreeWriter` pulls unused Three.js object classes via `instanceof`
+
+In `src/three/writer.ts` (`ownBox`), the Three.js inspection reader imports `InstancedMesh`, `SkinnedMesh`, `Line`,
+`Points` and `Sprite` from `three` solely to test `node instanceof ...`. Even on a page that removes `InstancedMesh`
+and uses only plain `Mesh` objects in its initial chunk, Rollup/Vite cannot tree-shake those five classes out of
+`gerak/three`'s consumer bundle.
+
+- **Case for.** Three.js defines boolean prototype flags (`isInstancedMesh`, `isSkinnedMesh`, `isMesh`, `isPoints`,
+  `isLine`, `isSprite`) specifically so libraries can identify object types without importing constructors. Switching
+  `ownBox` to typed guard helpers over those flags drops unused Three.js classes from production Stage 1 bundles with
+  zero behavior change. (In `ddc`, Lighthouse still reported ~75 KiB of unused JS in `main.js` after splitting Stage 2
+  and `album` out.)
+- **Case against.** Duck-typing requires small type-guard helpers instead of `instanceof` so `no any` and strict types
+  still hold; the exact byte saving varies by Three.js version and what else the page imports.
+- **Trigger.** Confirmed by the owner, or the next bundle-size / Three.js tree-shaking pass.
+- **Owner & test sketch.** Single owner: `src/three/writer.ts`. Add a unit test covering `ownBox` for plain `Mesh`,
+  `InstancedMesh`, `SkinnedMesh`, `Points`, `Line`, `Sprite`, and a bundle/import check verifying `src/three/writer.ts`
+  does not runtime-import `InstancedMesh`, `SkinnedMesh`, `Line`, `Points` or `Sprite`.
+
+Status:
+
+- [x] Replace `instanceof` checks in `ownBox` with Three.js `is*` type guards, with unit and import/bundle checks.
+
+### D84: late-registered writers and dynamic `custom` keys for code-split pages
+
+`gerak`'s *"never a second engine"* rule (`skills/gerak/references/start.md`) previously forced a page to wire every
+writer and custom pose key before the first frame:
+
+1. `createThreeWriter` (`src/three/writer.ts`) snapshots `const customNames = Object.keys(options.custom)` once at
+   creation time (and `createDomWriter` in `src/dom/index.ts` similarly takes a fixed `options.custom`).
+2. `createCanvasWriter` (`src/dom/canvas.ts`) requires its `draw` callback upfront, and `routeWriters`
+   (`src/dom/index.ts`) is a static binary tree.
+
+On `ddc`, splitting the 3D card gallery (`cards.ts`) and the flying-sheet album (`album/sheet.ts`) out of Stage 1
+required `world.ts` to declare all six card custom keys (`bend`, `axis`, `shown`, `large`, `stands`, `level`) as manual
+delegate stubs upfront and wrap `createCanvasWriter`'s `draw` in a mutable no-op callback (`setCardKeys`,
+`setAirborne`). A page that wanted Stage 1 to boot pure DOM (~10 KiB) and attach `gerak/three` lazily after first
+paint cannot plug a Three.js writer into an existing engine cleanly at all.
+
+- **Case for.** Lets multi-stage / code-split pages keep one engine without leaking Stage 2 stubs or static imports into
+  Stage 1:
+  - A dynamic writer router (e.g., `createWriterRouter()` with `.add(is, writer)` forwarding `write`, `detach`, `cut`,
+    `flush`, `dispose`, including flushing/disposing newly added writers cleanly).
+  - Mutable custom-key registration on `createThreeWriter` and `createDomWriter` (e.g., `writer.addCustom(name, fn)` or
+    `writer.custom(map)`) so Stage 2 chunks register their own shader uniform / style writers when they load.
+- **Case against.** A static router and fixed options keep writer dispatch simple and predictable, and a site can write
+  a 10-line delegating wrapper as `ddc` did. Late registration also has to define what happens if a pose carries a key
+  before its custom writer is registered (ignore until registered, or throw) and how `detach`/`dispose` clean up added
+  writers.
+- **Trigger.** Confirmed by the owner, or a second code-split page that loads Three.js or a canvas feature after first
+  paint.
+- **Owner & test sketch.** Single owners: `src/dom/index.ts` (router + DOM custom keys) and `src/three/writer.ts`
+  (Three.js custom keys). Invariant: a writer or custom key added after engine creation handles subsequent writes,
+  flushes, cuts and disposes identically to one passed at creation, with no duplicate flush/dispose.
+
+Status:
+
+- [x] Decide API (`createWriterRouter` / `addCustom`), write invariant and tests, and document in `engine.md` and
+  `skills/gerak`.
+
+### D85: `createThreeWriter` clones mesh materials on `opacity: 1`
+
+In `src/three/writer.ts`, whenever a pose carries a finite `opacity` key — even `opacity: 1` — `write` traverses all
+child meshes (`collectMeshes`) and runs `captureMesh(mesh)`, which calls `material.clone()` and replaces
+`mesh.material` with the clone.
+
+- **Case for.** Hit two real issues in `ddc`:
+  1. **Silent stale-material trap with lazy textures:** `round.ts` created 3D dishes with a `1x1` placeholder texture
+     and loaded real photos asynchronously. Because `gerak` had already swapped `mesh.material` with a clone at
+     `opacity: 1`, updating `templateMaterial.map = tex` did nothing on live meshes; `round.ts` had to track every cloned
+     mesh and mutate each live `mesh.material` directly.
+  2. **Unnecessary boot work:** Cloning materials for objects that start opaque (`opacity: 1`) allocates extra
+     `Material` instances and breaks material sharing even when an object never fades.
+  Deferring `captureMesh` until `u < 1` (and releasing back to `record.original` once `opacity` returns to `1`, or
+  keeping clones only while fading) avoids both costs.
+- **Case against.** Releasing and re-cloning on repeated fades across `1` could churn materials if an object flickers
+  between `1` and `0.99`; if only initial capture is deferred until `u < 1` (leaving opaque objects untouched until
+  their first fade), repeated fades keep their single clone with zero churn while never-faded or not-yet-faded objects
+  keep their original shared materials.
+- **Trigger.** Confirmed by the owner, or any Three.js page that swaps textures/uniforms on shared materials after
+  first write.
+- **Owner & test sketch.** Single owner: `src/three/writer.ts`. Invariant: writing `opacity: 1` (or omitting `opacity`)
+  never clones or replaces a mesh's `material`; cloning happens only when effective opacity is `< 1`, and `dispose()` /
+  `detach()` still restore originals cleanly. Add a unit test in `test/three/writer.test.ts` checking strict material
+  identity (`mesh.material === original`) after writing `{ opacity: 1 }`, then verifying isolation once `{ opacity: 0.5 }`
+  is written.
+
+Status:
+
+- [x] Defer `captureMesh` in `src/three/writer.ts` until `opacity < 1`, with unit tests in `test/three/writer.test.ts`.
+
+### D86: `writer.drawing(node, "none")` frees GPU layers but still fetches off-screen assets
+
+`writer.drawing(node, "none")` (`src/dom/drawing.ts`) hides a node by setting `node.style.visibility = "hidden"`. That
+releases GPU compositor textures on phones (D73), **but browsers still eagerly download and decode every `<img src>`
+and every CSS `background-image: url(...)` / `mask: url(...)` inside `visibility: hidden` subtrees**.
+
+- **Case for.** On `ddc`, all 10 scenes were mounted inside acts with `writer.drawing(node, "none")` at `v = 0`, yet the
+  browser still downloaded ~692 KiB of off-screen `/roda/*.webp` props and CSS backgrounds (`tebing.webp` 142 KiB,
+  `payung.webp` 105 KiB, etc.) during initial page load. `skills/gerak/references/phone.md` previously recommended
+  `writer.drawing(section, "none")` for off-screen sections without warning about network/decode cost.
+  1. **Docs (high value, low cost):** State clearly in `docs/engine.md` (`writer.drawing`) and
+     `skills/gerak/references/phone.md` that `"none"` frees GPU drawing memory only, not network downloads — off-screen
+     sections still need `data-src` / `[data-warm]` (or `display: none` / lazy mounting) to stop eager fetches.
+  2. **API question (evaluate carefully):** Per the reef-site decision above, asset loading itself is the site's job,
+     and switching `"none"` to `display: none` would break `getBoundingClientRect` / `place` and `"near"` observers. If
+     a helper is ever warranted, keep it separate from `drawing` (or document the 3-state `"cold" | "warm" | "on"` act
+     pattern in `phone.md`).
+- **Case against.** Changing `drawing("none")` from `visibility: hidden` to `display: none` or `content-visibility:
+  hidden` risks breaking layout reads (`readDom`, `place`) and `IntersectionObserver` boxes; documentation + a clean
+  pattern may be enough without growing the runtime API.
+- **Trigger.** Confirmed by the owner (docs update can land immediately; any runtime helper waits for a second
+  multi-section page needing the same warm-ahead lifecycle).
+
+Status:
+
+- [x] Document the `visibility: hidden` network-fetch caveat in `docs/engine.md` and `skills/gerak/references/phone.md`.
+- [x] Decided: warm-ahead asset loading stays a documented pattern (`data-src` / `[data-warm]`), not a runtime helper.
+
+### D87: startup / boot-budget audit in `gerak check`
+
+`gerak check` (`src/tools/page.ts`, `src/tools/stall.ts`, `src/tools/frames.ts`) checks motion quality during scripts
+(jumps, overlaps, settled positions, drawn differs, renderer stalls, and `--real --diagnostics` scroll frame costs), but
+it does not audit **initial page load before the first interaction**.
+
+- **Case for.** `ddc` was clean on motion behavior while scoring **37 Mobile / 47 Desktop** on PageSpeed Insights
+  because of boot-time problems that a short startup probe would have flagged immediately:
+  - A `4,381 ms` boot long task (`7,080 ms` total TBT from synchronous `PMREMGenerator`/`RoomEnvironment` and upfront
+    shader compiles across all 10 scenes).
+  - `3,548 KiB` transferred before the first scroll (48 photo thumbnails + 7 full dish photos + 30+ off-screen props).
+  - `6,860 ms` LCP element render delay behind the loading overlay.
+  - Two non-composited CSS animations animating `visibility` on `#start`.
+  In `gerak check --real` (or a dedicated `--boot` flag), installing a `PerformanceObserver` (`longtask`,
+  `largest-contentful-paint`, `resource`) via `addInitScript` before navigation would report:
+  1. `bootLongTasks`: count, max duration and total blocking time (> 50 ms) before the first burst.
+  2. `initialTransfer`: total transfer bytes and top resource types/origins loaded before the first scroll/interaction.
+  3. `lcp`: LCP time and element snippet (and whether it was delayed behind a loading screen).
+  4. `nonComposited`: active animations on initial elements touching non-composited properties like `visibility`.
+- **Case against.** Real-time ms measurements vary by machine and headless SwiftShader is slower than a hardware GPU,
+  so boot numbers should be reported as **info / diagnostics** (or opt-in budgets in the page script, like `limits`),
+  never flaky default hard failures. Also note that SwiftShader's slowness actually mirrors PageSpeed Insights
+  (which also runs headless Chromium + SwiftShader), making relative regressions easy to spot locally.
+- **Trigger.** Confirmed by the owner, or the next `check` / `tools` round.
+- **Owner & test sketch.** Single owner: `src/tools/` (new `boot.ts` helper wired into `page.ts` under `--real
+  --diagnostics` or `--boot`). Add a browser test against a fixture page with an intentional 200 ms boot stall and an
+  eager off-screen image verifying both are reported.
+
+Status:
+
+- [x] Decide flag/output shape (`--real --diagnostics` vs `--boot`, info vs script budget), write invariant and browser
+  test.
+
+### D88: first-frame and WebGL boot-budget guidance in `skills/gerak`
+
+`skills/gerak/references/phone.md` and `skills/gerak/references/3d.md` cover steady-state scroll smoothness (60 fps,
+56 MB GPU memory, address bar, slanted swipes) well, but say nothing about **initial load (LCP and TBT)** — the exact
+area where a rich `gerak` + Three.js page loses 50+ PageSpeed points.
+
+- **Case for.** Every future agent building a `gerak` site reads `skills/gerak` via `npx gerak skills`. Recording the
+  measured lessons from `ddc` (37 -> 94 Mobile, 47 -> 93 Desktop) in `phone.md` and `3d.md` prevents repeating the same
+  traps:
+  - **Two-stage boot (`phone.md`, `start.md`):** Mount only what is visible at `v = 0`; reveal the opening DOM text/LCP
+    immediately (`show("moving")`) and dynamically `import()` later scenes, galleries and heavy overlays on first
+    interaction (keeping an upfront path for `#section` deep links and non-zero restored scroll).
+  - **Stage 1 WebGL shader budget (`3d.md`):** On mobile GPUs and headless SwiftShader, synchronous
+    `PMREMGenerator.fromScene(new RoomEnvironment())`, `MeshPhysicalMaterial` (`clearcoat`), extra `InstancedMesh`
+    shader variants and multi-light PBR loops block the main thread for 1–4+ s. Keep Stage 1 to 1–2 lightweight shared
+    materials (`MeshPhongMaterial` / `MeshBasicMaterial`, merging static small repeats into one `BufferGeometry` where
+    practical), 2 lights, right-sized geometry and small textures (`64x64` soft shadow, `256x256` canvas details), cap
+    phone DPR around `1.5x`, defer studio env maps to Stage 2, and compile Stage 1 objects **one per animation frame**
+    (`compileAsync` + `rAF` yield) behind a paused canvas while DOM LCP paints.
+  - **Per-act asset warming (`phone.md`):** Explain that `writer.drawing(node, "none")` (`visibility: hidden`) does not
+    stop image/CSS-background downloads; pair it with `data-src` / `[data-warm]` hydration a few screens ahead,
+    `decoding="async"`, explicit `width`/`height`, and `display: none` on `aria-hidden` decorative fallbacks while the
+    animated stage is active.
+  - **Composited overlays and network hints (`phone.md`):** Fade loading overlays with `opacity` only +
+    `pointer-events: none`, `inert` and `hidden` on `transitionend` (never transition/animate `visibility`), and inject
+    `preconnect` hints lazily for third-party image hosts only used after Stage 1.
+- **Case against.** Keep `skills/gerak` short and scannable so agents still read it; add concise tables/bullets rather
+  than long prose, and run `test/tools/skills.test.ts` so every cited symbol name stays verified.
+- **Trigger.** Confirmed by the owner (no runtime dependency; can land as a standalone docs/skills PR or alongside
+  D83–D86).
+
+Status:
+
+- [x] Add a concise "First frame" section to `skills/gerak/references/phone.md` and a "Boot budget" section to
+  `skills/gerak/references/3d.md`, verified with `npm run check`.
 
 ## Build next (kite plan)
 
@@ -500,7 +709,7 @@ kept; the reef site carried elapsed time by hand across stop and start.
 
 Status:
 
-- [ ] Built when a second page needs it.
+- [x] Built in [timing-plan.md](timing-plan.md) (T4, `E108`, `E109`): `engine.pausableTime` and `pauseWhenHidden`.
 
 ### D39: a motion module fed by `scrollValue` trails the scroll by one frame
 

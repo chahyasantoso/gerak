@@ -1,0 +1,81 @@
+<!doctype html>
+<html>
+  <head>
+    <meta charset="utf-8" />
+    <style>
+      body {
+        margin: 0;
+        padding: 24px;
+        font-family: sans-serif;
+        background: #0f172a;
+        color: #f8fafc;
+      }
+      #hero {
+        margin: 0 0 24px;
+        font-size: 48px;
+        line-height: 1.1;
+      }
+      #pulse {
+        width: 24px;
+        height: 24px;
+        margin-bottom: 24px;
+        background: #38bdf8;
+        animation: blink 1s linear infinite;
+      }
+      @keyframes blink {
+        from {
+          visibility: visible;
+        }
+        to {
+          visibility: hidden;
+        }
+      }
+      #go {
+        display: block;
+        margin-bottom: 24px;
+        padding: 8px 16px;
+      }
+      #box {
+        width: 48px;
+        height: 48px;
+        background: #22c55e;
+      }
+      .offscreen {
+        position: absolute;
+        left: -9999px;
+        top: 0;
+        visibility: hidden;
+      }
+    </style>
+    <script type="importmap">
+      {
+        "imports": {
+          "gerak/browser": "/dist/gerak.browser.min.js"
+        }
+      }
+    </script>
+  </head>
+  <body>
+    <h1 id="hero">Boot audit fixture</h1>
+    <div id="pulse"></div>
+    <button id="go">Go</button>
+    <div id="box"></div>
+    <div class="offscreen">
+      <img src="./boot-asset.svg" width="120" height="80" alt="" />
+    </div>
+    <script type="module">
+      import { createDomWriter, createEngine, createFrameClock, easeTo } from "gerak/browser";
+
+      // Uses Date.now so virtual time advances past this boot block too.
+      const end = Date.now() + 120;
+      while (Date.now() < end) {}
+
+      const engine = createEngine({ clock: createFrameClock(), writer: createDomWriter() });
+      const box = engine.element(document.getElementById("box"), { x: 0 });
+      engine.draw();
+      document.getElementById("go").addEventListener("click", () => {
+        box.run(easeTo, { to: { x: 160 }, ms: 300 });
+      });
+    </script>
+  </body>
+</html>

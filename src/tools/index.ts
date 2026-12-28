@@ -23,6 +23,14 @@ export type {
   PassDiagnostics,
   SizedReport,
 } from "./commands.ts";
+export type {
+  BootDiagnostics,
+  BootLcp,
+  BootLongTasks,
+  BootNonComposited,
+  BootResource,
+  BootTransfer,
+} from "./boot.ts";
 export type { SpanCost } from "./frames.ts";
 export { differences, jumps, VIRTUAL_TIME } from "./page.ts";
 export type {

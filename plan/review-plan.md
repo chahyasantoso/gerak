@@ -21,9 +21,9 @@ every low and medium risk cut together saves about 560 lines (about 5%). Speed i
 | --- | --- | --- | --- | --- | --- |
 | A. Engine speed | Remember each element's pose for one frame; sort lanes once per frame | about +15 | follow chain of 60: 3.3 to 0.17 ms a frame | medium | [x] [PR #40](https://github.com/chahyasantoso/gerak/pull/40) |
 | B. Move speed | Check and prepare each params object once; find a loop's end once | about +5 | springs about 20% faster, loops 2.4 times | medium | [x] [PR #41](https://github.com/chahyasantoso/gerak/pull/41) |
-| C. DOM writer speed | One pass per write, no throwaway arrays, skip an unchanged transform string, no new objects per scroll event | about −20 | fewer allocations per write (about 20 down to 8 for 4 keys) | medium | [ ] |
-| D. Check tools tidy | One in-page draw-and-read, shared sheet writing, one jump tally and message formatter, dead parameters out, one `isRecord` | about −300 | a little faster per checked frame | low to medium | [ ] |
-| E. Writers tidy | One owner for cut counters, labels and kept places across DOM, canvas and three.js; `value.ts`, rig and canvas trimmed; style blocks as `cssText` | about −130 | canvas skips its sort when nothing has a `z` | low to medium | [ ] |
+| C. DOM writer speed | One pass per write, skip unchanged `transform`, hoisted `scrollValue` axes (`src/dom/index.ts`, `src/dom/scroll.ts`, alongside D84's `createWriterRouter`/`addCustom`) | single-pass write (alongside D84) | fewer allocations per write; `transform` skip when unchanged | medium | [x] working tree (`E129`) |
+| D. Check tools tidy | Shared `isRecord`, unified `drawTimes`, shared `writeSheet`, single jump tally/formatter, dead `slow` param removed | −33 across `src/tools/` (before D87's `boot.ts`) | a little faster per checked frame | low to medium | [x] working tree (`E130`) |
+| E. Writers tidy | Shared `src/core/writer-state.ts` (0-based labels, cuts, kept places, `finiteOr`), canvas sort skip without `z`, trimmed `value.ts`/`rig/index.ts`/`scrubber.ts` | shared helper + trims | `springs 500` 0.740→0.638 ms/frame, `three lanes 200` 0.596→0.522 ms/frame, `idle draw 1000` 0.060→0.040 ms/draw, `make/kick/remove 500` 4.187→3.176 ms (others within noise) | low to medium | [x] working tree (`E131`) |
 | F. Moves tidy | SVG path reader simplified, 2D-only arc length, one smoothstep, `shift` as a loop | −22 | none | low | [x] [PR #42](https://github.com/chahyasantoso/gerak/pull/42) |
 | G. Engine tidy | One value lookup, `remove`'s arguments through one type, small repeats | −25 | none | low | [x] [PR #43](https://github.com/chahyasantoso/gerak/pull/43) |
 | H. Feature cuts | Drop documented features no example uses: three.js writer (about 560), canvas writer (200), rig (169), scrubber (71), relayout (118), `routeWriters` | up to about −1,100 | none | high: breaks the docs' promises | owner's call |
@@ -43,15 +43,22 @@ every low and medium risk cut together saves about 560 lines (about 5%). Speed i
 
 ### Open packs
 
-- C, D and E touch code only the Chromium tests cover, so GitHub CI is their real check. C's gain needs a browser
-  benchmark to measure; `npm run bench` drives the engine with a writer that does nothing.
-- H is not a cleanup: each cut removes a documented feature, and is built only if the owner drops that feature.
+- Only Pack H remains open; it is the owner's call. Each cut in H removes a documented feature and is built only if the
+  owner drops that feature.
 
 ### Found on the way, not cuts
 
-- E fixes a two-owner defect: the three.js writer numbers labels from 1 while DOM and canvas start at 0.
-- The page check says "did not settle in 15 s" even when a different timeout is set.
-- The three.js writer lets a non-finite rotation through as `NaN`, while the DOM writer drops it.
+- [x] Fixed (`E131`): DOM, canvas and Three.js writers share `src/core/writer-state.ts` and all number labels from `0`.
+- [x] Fixed (`E130`): `loaded()` formats the configured `readyTimeoutMs` (default 15 s) instead of hardcoding `15 s`.
+- [x] Fixed (`E131`): Three.js writer drops non-finite rotations (`rotate`, `rotateX`, `rotateY`) via `finiteOr`, matching DOM.
+
+## Invariants for C, D, E and the three fixes
+
+| # | Invariant | Owner | Test |
+| --- | --- | --- | --- |
+| E129 | `createDomWriter` produces identical inline styles, CSS transforms, custom writes and clears in a single pass, skipping redundant `style.transform` writes when unchanged; `scrollValue` resolves axis accessors once rather than per scroll event. | `dom` (`index.ts`, `scroll.ts`) | `test/dom/e8-dom-browser.test.ts`, `test/dom/css-transform.test.ts`, `test/dom/scroll-browser.test.ts` |
+| E130 | Check tools share one `isRecord`, one in-page draw-and-read path, one contact-sheet writer and one motion jump tally/formatter; `loaded()` reports the actual configured `readyTimeoutMs` when ready promises time out. | `tools` (`finding.ts`, `page.ts`, `commands.ts`, `motion-findings.ts`) | `test/tools/script.test.ts`, `test/tools/render-browser.test.ts` |
+| E131 | DOM, canvas and Three.js writers share one owner for 0-based `#n` labels, cut counters, kept places and `finiteOr`; canvas skips sorting when no entry has non-zero `z` and order is intact; Three.js drops non-finite rotations (`rotate`, `rotateX`, `rotateY`) as DOM does. | `core` (`writer-state.ts`), `dom`, `three` | `test/dom/canvas-reader.test.ts`, `test/dom/canvas-browser.test.ts`, `test/three/writer.test.ts`, `test/tools/three-browser.test.ts` |
 
 ### Behavior B changed
 
