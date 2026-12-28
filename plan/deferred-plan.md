@@ -111,6 +111,10 @@ Built items keep their row; git and the pull request hold their spec. Build-next
 | D86 | `writer.drawing(node, "none")` frees GPU layers (`visibility: hidden`) but still downloads off-screen assets | `engine.md` (Pose, On a phone); `gerak` skill (phone reference) | Built ([boot-plan.md](boot-plan.md), `E128`) |
 | D87 | Startup / boot-budget audit in `gerak check` (boot long tasks, initial payload, LCP delay, non-composited overlays) | `engine.md` (Checking a page); `gerak-check` skill | Built ([boot-plan.md](boot-plan.md), `E127`) |
 | D88 | First-frame and WebGL boot-budget guidance in `skills/gerak` (`phone.md` and `3d.md`) | `engine.md` (On a phone); `gerak` skill (phone, 3d references) | Built ([boot-plan.md](boot-plan.md), `E128`) |
+| D89 | The boot-budget guidance says to simplify 3D before it says to load it later | `engine.md` (On a phone); `gerak` skill (3d, phone references) | Built ([first-input-plan.md](first-input-plan.md)) |
+| D90 | A recipe for a picture that stands in for live 3D and is swapped for it | `gerak` skill (3d reference, a whole example) | Built ([first-input-plan.md](first-input-plan.md), `E134`, `E135`) |
+| D91 | A see-through shadow is drawn over its own opaque object, and changes sides when a fade starts | `engine.md` (3D, Opacity); `gerak` skill (3d reference) | Built ([first-input-plan.md](first-input-plan.md), `E133`) |
+| D92 | `gerak check` does not measure the first input, where a two-stage page puts its work | `engine.md` (Checking a page); `gerak-check` skill | Built ([first-input-plan.md](first-input-plan.md), `E132`) |
 
 Every plan named here is built, and the items left wait on their
 trigger.
@@ -175,6 +179,13 @@ per-object shader compiles and warming off-screen acts ahead of scroll, PageSpee
 (**93 Desktop**): `2.3 s` LCP (`0.6 s` Desktop), `210 ms` TBT (`200 ms` Desktop, `193 ms` worst task), `2.6 s` Speed
 Index and `262 KiB` initial transfer (`0` WebPs, `0` Cloudinary fetches at `v = 0`). The items below capture what
 `gerak` itself made harder, hid, or could prevent for future sites.
+
+D89–D92 come from the site's second pass (branch `perf/mobile-95`, 2026-12-28). The live site still scored about 91
+Mobile. Moving all of Three.js behind the first input, with a picture of the wheel in its place, took the opening
+script from `189 KiB` to about `34 KiB` and the score to **100** on Mobile and Desktop (`1.8 s` Mobile LCP, `0 ms` TBT).
+The wheel that the first pass had simplified then looked worse than its own picture, so the full one came back, and
+Lighthouse still gave 100. The site bundles a `gerak` from before D84, so it adds its Three.js writer through a
+delegating wrapper by hand: a second case for `createWriterRouter`.
 
 ### D73: when a node is drawn
 
@@ -453,6 +464,100 @@ Status:
 
 - [x] Add a concise "First frame" section to `skills/gerak/references/phone.md` and a "Boot budget" section to
   `skills/gerak/references/3d.md`, verified with `npm run check`.
+
+### D89: load 3D later before making it simpler
+
+`skills/gerak/references/3d.md` ("Boot budget") opens with 1–2 lightweight materials, small textures and a phone pixel
+ratio of about 1.5. `ddc` did all of that. It scored about 91, and its wheel lost its roundness, sharp lettering and
+metal. Loading no 3D before the first input scored 100 with the full wheel.
+
+- **Case for.** The guidance spends quality first and gives less back. The order should be: show a picture or DOM, load
+  3D on the first input, and simplify only when 3D has to be in the first frame. After moving 3D to Stage 2, undo
+  earlier cuts, since they no longer help the load.
+- **Case against.** A page whose first frame is live 3D still needs the present list, so it stays as the second choice.
+  Full materials also cost more at the first input (D92).
+- **Trigger.** Confirmed by the owner. No runtime change.
+- **Owner & test sketch.** `skills/gerak/references/3d.md`, "Boot budget", with "On a phone" in `docs/engine.md` kept
+  in step; `test/tools/skills.test.ts` checks the cited names.
+
+Status:
+
+- [x] Reorder the section, and state when simplifying is right.
+
+### D90: a picture that stands in for live 3D
+
+A two-stage page shows a picture first and swaps it for the 3D object. `ddc` got three parts of the swap wrong before
+it could not be seen: the live wheel was a simpler model than the one in the picture; the picture sat at the page's
+scale while the object stood nearer to the camera (about 1.6% larger, and off centre); and the shadow was drawn in a
+different order (D91).
+
+- **Case for.** Any site that follows D89 needs this. A short recipe covers it:
+  1. Render the picture from the same model, lights and tone mapping as the live object.
+  2. Derive both from one pose. Place the picture through the camera with `project3d` and `lensOf`, or scale its offset
+     from the screen's middle by `eye / (eye - z)`, where `z` is how far the object stands in front of the page.
+  3. Load, give the environment map a frame of its own, and compile with the canvas paused. Wait for the opening move
+     to end, then hide the picture and call `render()` in the same task.
+  4. Keep a direct path for deep links and a restored scroll, which skip the picture.
+- **Case against.** A helper would have to know the page's scale, its loading and its opening move, so this is
+  guidance and not an API. `lensOf` comes from `gerak/three`, so importing it in Stage 1 may bring Three.js with it;
+  the plain formula does not.
+- **Trigger.** Confirmed by the owner, together with D89.
+- **Found while building.** `lensOf` alone bundles to about 249 KB minified, `project3d` to 1.1 KB, so the lens is plain
+  numbers. A picture box of 69.5 px is drawn as 70, about 0.3 px off the live object; whole px with a pose `scale` is
+  within 0.02 px.
+
+Status:
+
+- [x] Write the recipe, with the smallest working example.
+
+### D91: a see-through shadow over its own object
+
+Three.js draws opaque objects first and see-through ones after them, and `renderOrder` sorts only within each group.
+A shadow plane with `transparent: true`, `depthTest: false` and `renderOrder: -1` is therefore drawn over an opaque
+object, not under it. On `ddc` it tinted the wheel and the dishes brown from the start, and nobody saw it until the
+wheel stood next to its own picture.
+
+`createThreeWriter` makes this visible as a jump: it sets a material's `transparent` to `captured || u < 1`, so an
+object that starts to fade moves into the see-through group and is then drawn after its shadow. The shadow goes
+from over the object to under it in one frame, and back when the fade ends. Reproduced: a green disc's middle reads
+`0,128,0` at opacity `1`, `0,255,0` at `0.999` and `0,128,0` at `1` again.
+
+- **Case for.** Soft shadow planes are common, and `gerak check` cannot see a change of draw order. `ddc` fixed its
+  own by counting the shadow as opaque: `transparent: false` with `CustomBlending`, whose default factors are the usual
+  ones, plus `blendSrcAlpha: OneFactor` and `blendDstAlpha: OneMinusSrcAlphaFactor`.
+- **Case against.** The draw order belongs to Three.js and the page. Keeping every faded object see-through at
+  `opacity: 1` would give up the saving of D85 and cause sorting faults of its own, so a note is likely enough.
+- **Trigger.** Confirmed by the owner. Reproduce the jump before changing the writer.
+- **Owner & test sketch.** Note in `skills/gerak/references/3d.md`, and "3D", Opacity in `docs/engine.md`; any code in
+  `src/three/writer.ts`. Browser test: an opaque disc over such a shadow, reading a pixel at the disc's middle at
+  opacity `1`, `0.999` and `1` again; the shadow must not change sides.
+
+Status:
+
+- [x] Reproduce, or rule out, the jump when a fade starts.
+- [x] Add the note with the material settings above.
+
+### D92: the cost of the first input
+
+`diagnostics.real.boot` (D87) covers navigation through load. Lighthouse also stops before any input. A page that
+follows D89 moves its heavy work to the first input, where neither sees it: `ddc` scores 100 and still has one task of
+about 0.8 s after the first touch (Chrome with an Intel Iris Xe, 412 x 780, measured from the touch; 0.4–0.7 s with the
+simplified wheel).
+
+- **Case for.** The score rewards moving work without showing where it went. A second probe would report long tasks
+  (count, longest, total over 50 ms) and bytes from the first input until the page is quiet, and could save a
+  screenshot before the input and after the swap, so a visible change is easy to spot.
+- **Case against.** Times vary by machine and by a warm or cold shader cache: the same `ddc` page gave 0.4 s and 0.7 s
+  in two runs. Report it as information, like `real.boot`, and never fail on it by default. Comparing the screenshots
+  automatically would flag pages that are meant to change on the first input.
+- **Trigger.** Confirmed by the owner, or the next `check` / `tools` round.
+- **Owner & test sketch.** `src/tools/`, beside the boot probe, as `diagnostics.real.firstInput`. Browser test: a
+  fixture that blocks for 200 ms on its first `pointerdown` is reported there and not in `real.boot`.
+
+Status:
+
+- [x] Decide the output's shape (`{ quiet, longTasks, transfer }`), and whether screenshots belong in it (no: they change
+  the times).
 
 ## Build next (kite plan)
 

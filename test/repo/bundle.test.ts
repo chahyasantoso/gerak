@@ -87,3 +87,21 @@ describe("a page with a bundler", () => {
     expect(text).not.toContain("var keyframes");
   });
 });
+
+describe("E135: a first load that places a picture for 3D", () => {
+  it("has no Three.js in it", () => {
+    const { metafile } = buildSync({
+      stdin: {
+        contents: `import { createWriterRouter } from "gerak/dom"; import { project3d, unproject3d, viewSize3d } from "gerak/moves"; console.log(createWriterRouter, project3d, unproject3d, viewSize3d);`,
+        resolveDir: ROOT,
+      },
+      bundle: true,
+      format: "esm",
+      metafile: true,
+      write: false,
+    });
+    const inputs = Object.keys(metafile.inputs);
+    expect(inputs.some((path) => path.includes("space3d"))).toBe(true);
+    expect(inputs.filter((path) => path.includes("three"))).toEqual([]);
+  });
+});

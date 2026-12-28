@@ -57,6 +57,7 @@ const ALLOWED: ReadonlySet<string> = new Set([
   "fn",
   // Three.js and DOM names on a node.
   "Object3D",
+  "renderOrder",
   "id",
   "name",
   // CLI commands.

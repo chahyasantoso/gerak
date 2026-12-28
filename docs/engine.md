@@ -538,6 +538,9 @@ together, less in a `derive`. Late frames with a small `script` are the browser 
 - **First frame:** split boot into two stages. Mount only what shows at initial scroll (`v = 0`), reveal the opening
   DOM text and LCP element immediately, and dynamically `import()` later scenes (keeping an upfront path for deep links
   and restored scroll). Fade loading overlays with `opacity` only rather than animating `visibility`.
+- **3D and the first frame:** load Three.js on the first input, with a picture or DOM in its place until then, before
+  making the scene simpler. Simplify only what has to be live in the first frame. `lensOf` imports Three.js; `project3d`,
+  `unproject3d` and `viewSize3d` do not, so they can place the picture. The `gerak` skill's 3D page has a whole example.
 - **The address bar comes and goes in the middle of a scroll,** and the height with it. Lay the page out for the height
   with the bar (`100svh`), let what fills the screen or waits below reach the height without it (`100lvh`), and do not lay
   out again on such a `resize`.
@@ -600,6 +603,11 @@ together, less in a `derive`. Late frames with a small `script` are the browser 
     `1` restores the captured opacity and transparency on that single clone without re-cloning; if the app replaced
     `mesh.material` while opaque (`1`), the stale clone is released without re-cloning until the next fade below `1`.
     `detach` removes the object from its parent and disposes its clones.
+  - **Draw order while it fades:** Three.js draws opaque objects before see-through ones, and `renderOrder` sorts only
+    inside each group. An object below `1` is see-through, so it changes sides with every see-through object that has
+    `depthTest: false`, such as a soft shadow with `renderOrder: -1`: the shadow is over the object at `1` and under it
+    below. Give the shadow `transparent: false`, `blending: CustomBlending`, `blendSrcAlpha: OneFactor` and
+    `blendDstAlpha: OneMinusSrcAlphaFactor`, and it is always under it. `gerak check` does not see draw order.
   - **Visible:** the writer writes `visible` only when an object crosses opacity 0: at `u === 0` it remembers
     `visible` and sets it `false`; once `u > 0` or `opacity` is dropped, it puts the remembered value back, unless
     `visible` is already `true` (the page showed it). Writes that stay at 0 or above 0, and poses without `opacity`,
@@ -946,8 +954,8 @@ check is enough: write no other browser test.
   - `realErrors` are the page errors of the `--real` session.
   - `diagnostics` (with `--diagnostics`) holds, per pass, `frames` (the frames drawn), and on the real session
     `idleFrames` (the animation frames the page asked for in the last second of its final settle; 0 when nothing
-    moves, so the page sleeps), `real.spans` and `real.boot` (startup boot metrics from navigation start through load
-    completion, before burst 0).
+    moves, so the page sleeps), `real.spans`, `real.boot` (startup boot metrics from navigation start through load
+    completion, before burst 0) and `real.firstInput` (what the script's first input sets off).
 - **Each failure and its fix:**
   - A `track` selector or a `follow` name matches no node in any frame: an error naming it, or `nothing followed`
     when none matches. Fix the selector or the name. A node the page adds later is no error; matching nothing at
@@ -987,8 +995,15 @@ check is enough: write no other browser test.
   over 1/30 s). It also populates `diagnostics.real.boot` from navigation start through load completion before burst 0:
   `longTasks` (`count`, `maxMs`, `blockingMs` over 50 ms), `transfer` (`bytes`, `requests`, `byType`, `largest` up to
   5 heaviest resources), optional `lcp` (`ms`, `element`), and `nonComposited` (up to 20 active initial animations
-  outside the compositor property set: `{ element, property, animation }`). Boot and frame-cost metrics depend on the
-  machine and renderer; they are info-only and never decide `clean`.
+  outside the compositor property set: `{ element, property, animation }`). `diagnostics.real.firstInput` has the same
+  `longTasks` and `transfer` for what starts after the script's first click, hover, drag, key or scroll step, up to when
+  that step's burst has settled and the page has had 500 ms with no long task and no load. `quiet` is false when that did
+  not come within 10 s of the settle; the numbers are then a part. It is left out when the page goes to another address first. The real session waits for the
+  quiet before its next burst, and the frames of that wait count in `real.spans`. Later steps of the same burst count too, so put the first
+  input in a burst of its own. A `scroll` step moves the page and fires `scroll` only: a page that waits for a press or a
+  key needs a click, drag or key step. What the page starts by itself between load and the first input is in neither
+  report. Boot, first-input and frame-cost metrics depend on the machine, the renderer and its shader cache; they are
+  info-only and never decide `clean`.
 - **A check is not a reason to ship.** `clean` says the rules found nothing. Look at the sheet: `--sheet sheet.png`
   with `frame` steps.
 - **A reel:** `npx gerak render . index.html --ms 3000 --fps 30 --size 640x360 --out frames --verify --sheet sheet.png`

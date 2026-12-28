@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { BOOT_OBSERVER, toBootDiagnostics } from "../../src/tools/boot.ts";
+import { BOOT_OBSERVER, toBootDiagnostics, toFirstInput } from "../../src/tools/boot.ts";
 
 describe("toBootDiagnostics: startup diagnostics normalization", () => {
   it("normalizes and rounds a complete payload", () => {
@@ -136,5 +136,24 @@ describe("toBootDiagnostics: startup diagnostics normalization", () => {
     expect(parsed.nonComposited).toHaveLength(20);
     expect(parsed.nonComposited[0]?.element).toBe("div#n0");
     expect(parsed.nonComposited[19]?.element).toBe("div#n19");
+  });
+});
+
+describe("E132: toFirstInput", () => {
+  it("rounds a payload, and defaults its malformed parts", () => {
+    expect(
+      toFirstInput({ idleMs: 512.34, longTasks: { count: 1, maxMs: 200.04, blockingMs: 150.04 } }),
+    ).toEqual({
+      idleMs: 512.3,
+      cost: {
+        longTasks: { count: 1, maxMs: 200, blockingMs: 150 },
+        transfer: { bytes: 0, requests: 0, byType: {}, largest: [] },
+      },
+    });
+  });
+
+  it("is undefined when the page measured nothing", () => {
+    expect(toFirstInput(undefined)).toBeUndefined();
+    expect(toFirstInput(null)).toBeUndefined();
   });
 });

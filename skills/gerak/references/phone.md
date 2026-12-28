@@ -63,14 +63,15 @@ scroll.cross(0.9, (way) => {
 
 - **Two-stage boot:** mount only what shows at initial scroll (`v = 0`), reveal the opening DOM text and LCP at once,
   and load later scenes with `import()` on first interaction (keeping an upfront path for deep links and restored
-  scroll).
+  scroll). 3D goes there whole before any of it is simplified: [3d.md](3d.md), "Boot budget".
 - **Per-act asset warming:** cold / warm / on — keep `writer.drawing(node, "none")` paired with `data-src` /
   `[data-warm]` hydration a few screens ahead, `decoding="async"`, explicit width and height attributes, and
   `display: none` on hidden decorative fallbacks while the animated stage runs.
 - **Composited overlays and network hints:** fade loading overlays with `opacity` only plus `pointer-events: none`
   (never transition or animate `visibility: hidden`), and add preconnect links lazily for hosts used only after Stage 1.
 - **Audit it:** `npx gerak check . index.html script.json --real --diagnostics` reports startup boot long tasks,
-  initial transfer bytes, LCP, and non-composited animations in `diagnostics` (`diagnostics.real.boot`).
+  initial transfer bytes, LCP, and non-composited animations in `diagnostics` (`diagnostics.real.boot`), and what
+  the script's first input sets off, where the second stage loads (`diagnostics.real.firstInput`).
 
 ## What only a phone does
 

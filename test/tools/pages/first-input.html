@@ -1,0 +1,64 @@
+<!doctype html>
+<html>
+  <head>
+    <meta charset="utf-8" />
+    <style>
+      body {
+        margin: 0;
+        padding: 24px;
+      }
+      #box {
+        width: 48px;
+        height: 48px;
+        margin-top: 24px;
+        background: #22c55e;
+      }
+    </style>
+    <script type="importmap">
+      {
+        "imports": {
+          "gerak/browser": "/dist/gerak.browser.min.js"
+        }
+      }
+    </script>
+  </head>
+  <body>
+    <button id="go">Go</button>
+    <div id="box"></div>
+    <script type="module">
+      import { createDomWriter, createEngine, createFrameClock, easeTo } from "gerak/browser";
+
+      const engine = createEngine({ clock: createFrameClock(), writer: createDomWriter() });
+      const box = engine.element(document.getElementById("box"), { x: 0 });
+      engine.draw();
+
+      const query = new URLSearchParams(location.search);
+      const fetchAsset = (name) => fetch(`./boot-asset.svg?${name}`).then((r) => r.text());
+
+      addEventListener(
+        "pointerdown",
+        () => {
+          const end = Date.now() + 200;
+          while (Date.now() < end) {}
+          void fetchAsset("pressed");
+          if (query.has("busy")) setInterval(() => fetchAsset("again"), 200);
+          // Leaves while the tool is reading, which a timer would hit only now and then.
+          if (query.has("leave"))
+            window.__gerakReadFirstInput = () => {
+              location.href = location.pathname;
+              return new Promise(() => {});
+            };
+          if (query.has("spin")) {
+            const until = performance.now() + 1100;
+            const spin = () => performance.now() < until && requestAnimationFrame(spin);
+            spin();
+          }
+        },
+        { once: true },
+      );
+      document.getElementById("go").addEventListener("click", () => {
+        box.run(easeTo, { to: { x: 160 }, ms: 300 });
+      });
+    </script>
+  </body>
+</html>
