@@ -115,6 +115,11 @@ Built items keep their row; git and the pull request hold their spec. Build-next
 | D90 | A recipe for a picture that stands in for live 3D and is swapped for it | `gerak` skill (3d reference, a whole example) | Built ([first-input-plan.md](first-input-plan.md), `E134`, `E135`) |
 | D91 | A see-through shadow is drawn over its own opaque object, and changes sides when a fade starts | `engine.md` (3D, Opacity); `gerak` skill (3d reference) | Built ([first-input-plan.md](first-input-plan.md), `E133`) |
 | D92 | `gerak check` does not measure the first input, where a two-stage page puts its work | `engine.md` (Checking a page); `gerak-check` skill | Built ([first-input-plan.md](first-input-plan.md), `E132`) |
+| D93 | Lanes mix a 3D node's turn number by number, not as one turn | plan only | Proposed |
+| D94 | A skinned model's skeleton, its bones turned about the model's axes | `engine.md` (Rigs: 3D is not covered) | Proposed |
+| D95 | A clip from a GLB file as a move | plan only | Proposed |
+| D96 | 3D joint chains and IK with a bend direction and limits | `engine.md` (Rigs: 3D is not covered) | Proposed |
+| D97 | Morph targets by name on `createThreeWriter` | `engine.md` (3D, Custom keys: one function per name) | Proposed |
 
 Every plan named here is built, and the items left wait on their
 trigger.
@@ -186,6 +191,16 @@ script from `189 KiB` to about `34 KiB` and the score to **100** on Mobile and D
 The wheel that the first pass had simplified then looked worse than its own picture, so the full one came back, and
 Lighthouse still gave 100. The site bundles a `gerak` from before D84, so it adds its Three.js writer through a
 delegating wrapper by hand: a second case for `createWriterRouter`.
+
+## From the character studio
+
+D93–D97 come from the Playlift character studio (`C:\Data\dev\playlift\chara`, 2027-01-02): a Three.js page with one
+skinned man of 128 joints, 15 clips from a GLB file, and a face of morph targets. The face is about to run on `gerak`
+(expressions, speech and blinking in lanes of their own) and needs no change to it. The body stays on Three.js'
+`AnimationMixer`, so body and face cannot share one timeline that seeks. These items are what would let the body move
+over. They were read from the code of both; nothing was built with them yet.
+
+motion5 had most of it. Copy from there what an item names, each piece with its tests.
 
 ### D73: when a node is drawn
 
@@ -860,6 +875,96 @@ resizes. A run whose params are made from a value would be re-aimed by the engin
 Status:
 
 - [x] `engine.md` (Layout) states the container pattern and `run.change` for the runs between containers.
+- [ ] Built when the trigger is met.
+
+### D93: a 3D node's turn mixes as one turn
+
+`rotate`, `rotateX` and `rotateY` are three numbers to the engine: a `replace` lane blends each by itself and an `add`
+lane adds each. For one axis that is right. For a shoulder that turns about two or three, the mix passes through turns
+that lie on neither side, and it can go the long way round.
+
+- **Case for.** Every blend between two body poses needs it: a fade from one clip to the next, a wave over a squat, a
+  lane that is released. D94 and D95 are of little use without it.
+- **Case against.** The engine would know that three keys belong together, where today every key stands alone. Springs
+  and carried speed work per number, and a turn has no such speed.
+- **From motion5.** `packages/core/src/geometry/rotation3d.ts` (Z-X-Y Euler to quaternion and back, `slerpQuaternion`
+  by the short arc) and `packages/core/src/blend/mix3d.ts` (`mixPose3d`), with `rotation3d.test.ts`. The order is the
+  same as `EULER_ORDER_3D`. `src/tools/turn.ts` already has a part of it for `check`.
+- **Shape to decide.** Whether the lanes of a 3D element mix turns this way by themselves, which changes what pages
+  draw now, or only where an element asks for it. A `replace` lane takes the short arc by its weight; an `add` lane
+  multiplies its turn into what is below.
+- **Trigger.** The studio's body, or any second page that blends two poses of a 3D node turned about more than one axis.
+
+Status:
+
+- [ ] Decided by the owner.
+
+### D94: a skinned model's skeleton
+
+`createThreeWriter` can turn a bone, since a bone is an `Object3D`, but about the bone's own axes. Exporters roll those
+differently, so `rotateX: -14` nods the head of one model and tilts another's. A page also makes one element per bone.
+
+- **Case for.** A pose written for one model works on the next, and a skeleton is one thing to the page.
+- **Case against.** It is an adapter for one kind of model. A single bone can be moved today.
+- **From motion5.** `packages/rig-three/src/skeleton.ts`: `captureSkeleton` (names, parents first, the rest of each
+  bone), `applyBones` (each turn about the model's axes at rest, carried by the parents; bones left out return to
+  rest) and `attach` (a thing held in a hand), with `skeleton.test.ts`. Decisions: motion5's ADR-182 and ADR-141.
+- **In Dart.** `rigSkeleton` in `gerak_scene` lays the 2D rig onto a model's joints, each turned about one axis.
+- **Trigger.** The studio's body.
+
+Status:
+
+- [ ] Decided by the owner.
+
+### D95: a clip as a move
+
+A GLB file's clip (a squat, a wave) is a set of tracks over time, which is what a move is. As a move it would start, be
+sought, repeat with `loop`, and lie in a lane with a weight beside other moves.
+
+- **Case for.** Body, face and voice play in one timeline, `render` draws the same frames each time, and the same clip
+  runs in Flutter. `AnimationMixer` and flutter_scene's `AnimationClip` each keep a clock of their own.
+- **Case against.** Both already play and blend clips well, and a clip of 128 joints is several hundred numbers a frame.
+- **From motion5.** Nothing: it never played clips.
+- **Needs** D93 and D94. Measure the cost of a frame first, with 128 joints and two clips blending.
+- **Trigger.** A reel or a page that has to seek a body together with something else. The studio's speech trial shows
+  whether it does.
+
+Status:
+
+- [ ] Measured.
+- [ ] Decided by the owner.
+
+### D96: 3D chains and IK
+
+`gerak/rig` solves two joints in a plane. Hands on a barbell and feet on a floor need it in space, with a side for the
+elbow to bend to. The studio does this by hand (`setWide` in its `man.js`).
+
+- **Case for.** Every figure that holds or stands on something needs it. `kite-plan.md` left 3D to a later plan.
+- **Case against.** motion5's solver is about 3,200 lines with its chains. Two joints with a bend direction cover the
+  studio.
+- **From motion5.** First only the closed form for two bones (`solveTwoBone3d` with a pole, `ik/solve3d/analytic.ts`).
+  Later, when a brief has longer chains: `chain3d.ts` (`chainThrough3d`, `fk3d`, `ik3d`, `bonesOf3d`), the limits in
+  `ik/solve3d/constraint.ts` (hinge, cone, swing and twist) and FABRIK, with `chain3d.test.ts`.
+- **Promise.** Solved from rest each frame, as `gerak/rig` is, so it seeks and replays.
+- **Needs** D94.
+- **Trigger.** The studio's body, after D94.
+
+Status:
+
+- [ ] Decided by the owner.
+
+### D97: morph targets by name
+
+A custom key needs one function per name, and a face has 20 to 50 names, often on several meshes at once.
+
+- **Case for.** One option in place of a loop that every page with a face writes.
+- **Case against.** That loop is about 10 lines, and `custom` takes it today.
+- **From motion5.** `packages/three/src/morph.ts`: `morphTargets(root)` sets every mesh that has the name, held between
+  0 and 1, and warns once about a name no mesh has.
+- **Trigger.** A second page with a face. The studio's is the first.
+
+Status:
+
 - [ ] Built when the trigger is met.
 
 ## Limits
